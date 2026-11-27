@@ -40,6 +40,7 @@ class UHALMovementEffectBridge;
 class UHALAbilitySystemComponent;
 class UHALMovementAreaReceiver;
 class UHALHealingAreaReceiver;
+class UHALEnergyAreaReceiver;
 class UHALVehiclePresentationComponent;
 class UHALVehicleStatusFXComponent;
 class UHALDamageFeedbackComponent;
@@ -206,6 +207,8 @@ protected:
 	TObjectPtr<UHALMovementAreaReceiver> MovementAreaReceiver;
 	UPROPERTY(VisibleAnywhere, Category="Vehicle|Components")
 	TObjectPtr<UHALHealingAreaReceiver> HealingAreaReceiver;
+	UPROPERTY(VisibleAnywhere, Category="Vehicle|Components")
+	TObjectPtr<UHALEnergyAreaReceiver> EnergyAreaReceiver;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Vehicle|Components")
 	TObjectPtr<USpringArmComponent> CameraBoom;

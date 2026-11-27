@@ -4,7 +4,7 @@
 #include "Components/SceneComponent.h"
 #include "HALHealingAreaGizmoComponent.generated.h"
 
-/** Editor visualization anchor only. No collision, physics, replication or gameplay state. */
+/** Healing/energy area editor visualization anchor. No collision, physics, replication or gameplay state. */
 UCLASS(NotBlueprintable)
 class HAL_FUTURE_CREATION_API UHALHealingAreaGizmoComponent : public USceneComponent
 {

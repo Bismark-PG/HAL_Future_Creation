@@ -3,6 +3,7 @@
 #include "HALBombActor.h"
 #include "HALExpandingSlipperyArea.h"
 #include "HALExpandingHealingArea.h"
+#include "HALExpandingEnergyArea.h"
 
 UHALDebugSettings::UHALDebugSettings()
 {
@@ -10,4 +11,5 @@ UHALDebugSettings::UHALDebugSettings()
 	DefaultBombClass = AHALBombActor::StaticClass();
 	DefaultSlipperyAreaClass = AHALExpandingSlipperyArea::StaticClass();
 	DefaultHealingAreaClass = AHALExpandingHealingArea::StaticClass();
+	DefaultEnergyAreaClass = AHALExpandingEnergyArea::StaticClass();
 }

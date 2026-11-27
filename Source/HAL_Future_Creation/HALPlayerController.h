@@ -116,6 +116,8 @@ public:
 	UFUNCTION(Exec) void HALSpawnSlipperyArea();
 	/** Development only: server-configured expanding healing area in front of the owned vehicle. */
 	UFUNCTION(Exec) void HALSpawnHealingArea();
+	/** Development only: spawn the authority-configured energy area in front of the owned vehicle. */
+	UFUNCTION(Exec) void HALSpawnEnergyArea();
 	/** Development only: request the server-configured movement boost on this controller's own Avatar. */
 	UFUNCTION(Exec)
 	void HALMovementBoost();
@@ -179,6 +181,8 @@ private:
 	UFUNCTION(Server, Reliable) void ServerSpawnDebugBomb();
 	UFUNCTION(Server, Reliable) void ServerSpawnDebugSlipperyArea();
 	UFUNCTION(Server, Reliable) void ServerSpawnDebugHealingArea();
+	UFUNCTION(Server, Reliable) void ServerSpawnDebugEnergyArea();
+	UFUNCTION(Client, Reliable) void ClientDebugEnergyAreaResult(const FString& Message, bool bSuccess);
 	UFUNCTION(Client, Reliable) void ClientDebugHealingAreaResult(const FString& Message, bool bSuccess);
 	UFUNCTION(Client, Reliable) void ClientDebugSlipperyAreaResult(const FString& Message, bool bSuccess);
 	UFUNCTION(Client, Reliable) void ClientDebugBombResult(const FString& Message, bool bSuccess);

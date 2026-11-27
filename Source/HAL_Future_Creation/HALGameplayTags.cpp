@@ -2,6 +2,8 @@
 
 namespace HALGameplayTags
 {
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_Energy_Area,"State.Energy.Area","One selected area energy source is active; ordinary recharge remains independent.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Effect_Energy_Area,"Effect.Vehicle.EnergyArea","Avatar-scoped state for source-aggregated ultimate energy grants.");
 	UE_DEFINE_GAMEPLAY_TAG(Effect_Ball_Electrified, "Effect.Ball.Electrified");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_Healing_Area,"State.Healing.Area","One selected area HoT is active; independent skill healing is separate.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Effect_Healing_Area,"Effect.Vehicle.HealingArea","Avatar-scoped periodic healing from aggregated area sources.");

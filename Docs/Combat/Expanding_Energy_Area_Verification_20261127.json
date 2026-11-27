@@ -1,0 +1,50 @@
+{
+  "date": "2026-11-27",
+  "base_commit": "516a52d",
+  "branch": "main",
+  "engine": "5.8.2-56702186",
+  "status": "C++ and tests authored; compilation and runtime verification blocked",
+  "defaults": {
+    "expansion_seconds": 2,
+    "hold_seconds": 5,
+    "maximum_radius_cm": 500,
+    "half_height_cm": 200,
+    "additional_points_per_tick": 10,
+    "period_seconds": 1,
+    "instant_entry_grant": false,
+    "overlap": "Highest points/second; shorter period wins ties; no addition",
+    "natural_recharge": "Preserved; every area pulse uses existing GrantUltimateEnergy"
+  },
+  "architecture": {
+    "actor": "AHALExpandingEnergyArea",
+    "receiver": "UHALEnergyAreaReceiver",
+    "effect": "UHALEnergyAreaEffect: infinite Avatar-scoped marker only; no resource modifiers",
+    "core_tick": false,
+    "debug_spawn": "HALSpawnEnergyArea",
+    "debug_draw": "Cyan expansion / yellow hold; accepted energy text via unreliable authority multicast",
+    "editor_gizmo": "Shared existing preview anchor and owner-aware visualizer; healing green / energy yellow",
+    "pillar_integration": false,
+    "new_plugins": false
+  },
+  "validation": {
+    "git_diff_check": "passed",
+    "test_runner_ast_parse": "passed",
+    "build_entry": "BuildAndLaunch.cmd -NoLaunch -NoPopup",
+    "build_target": "HAL_Future_CreationEditor Win64 Development",
+    "build_flags": ["-WaitMutex", "-NoHotReload", "-NoLiveCoding"],
+    "build_result": "Engine Build.bat Source preflight failed, exit 999; no UHT/C++/link executed",
+    "build_logs": "Saved/BuildTool/BuildAndLaunch_20261127_165749_775_1aeebf",
+    "native": "5 tests authored; not run",
+    "network": "Paired listen host/client test authored with 80ms host outgoing lag; not run",
+    "existing_regressions": "Energy/HealingAreas/MovementAreas included in runner; not run this session",
+    "editor_visual_game_target_cook_late_join_four_players": "not run"
+  },
+  "preserved_user_asset": {
+    "path": "Content/Blueprints/MapMechanic/BP_SpringPunch.uasset",
+    "original_status": "MM: staged and unstaged changes",
+    "working_tree_sha256_before_and_after": "B1D3DBB091E4CDD1F5E39A6BAB2AD0DFC758A0428FC18D6B108C8D5E31925D24",
+    "agent_asset_changes": false
+  },
+  "next": "Compile via unified entry in normal team terminal, run Tools/TestEnergyAreas.ps1, then create a lightweight BP child and verify rendered host/client play",
+  "committed_or_pushed": false
+}
