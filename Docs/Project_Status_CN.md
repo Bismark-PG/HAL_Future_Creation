@@ -1,5 +1,11 @@
 # HAL Future Creation：项目状态与接续入口
 
+**2026-11-29　带底色的填充血条已提供配置步骤，尚未修改蓝图。** 当前背景为No Draw Type，需启用深紫背景、浅白填充并去除外层描边／内边距；现有HP接线保留。[配置说明](Presentation/Match_Countdown_HUD_CN.md#playerstatus-health-fill-20261129)
+
+**2026-11-29　纯白正六边形徽章已生成。** 1024×1024透明PNG，六边等长、内角120°，尚未导入UE。[素材入口](Presentation/Match_Countdown_HUD_CN.md#playerstatus-top-strip-20261127)
+
+**2026-11-29　玩家状态条Normal／Local已按指定六色程序重绘。** 两张原名PNG均为1280×256，纯净渐变与纯色右侧装饰，指定色值已核对、透明轮廓保持；UE纹理待Reimport，未改.gitignore。[配色与文件](Presentation/Match_Countdown_HUD_CN.md#playerstatus-light-left-20261129)
+
 **2026-11-29　SkillIcon 不显示已定位，蓝图尚未修正。** 当前保存的 MatchHUD 已有图标控件和 RefreshSkillIcon 函数，但 ReceiveMatchView 执行链停在 RefreshPlayers，未调用图标函数；需继续连接 RefreshSkillIcon 并传入同一 View。原生能量条开关仍为 true。实际 Car04 纹理加载及预载就绪日志正常；本轮通过独立 Editor 只读导出节点／引脚，172/172 份受保护文件保持，用户 WBP 改动保留，未修改／保存资产或运行修正后的画面验证。[根因、最小接线与证据](Presentation/Vehicle_Skill_Icons_CN.md#skill-icon-display-diagnosis-20261129)
 
 **2026-11-29　本局已选车型 SkillIcon 已加入比赛预载。** 在现有参赛车型循环增加 SkillIcon 软引用收集，仅覆盖本局成员已选车型，沿用去重、空值跳过和既有异步加载／纹理持有释放。UE 5.8.3 统一 Editor 增量编译成功，NullRHI UIIntegration 13/13 通过，新增检查覆盖已选图标加入、未选排除及空配置跳过。173/173 份受保护文件保持，前一步目录预填与头文件保留；本次未改资产、HUD 或原生条开关。Game／Cook／PIE／双端旅行未复测。下一入口为 MatchHUD 图标占位接线。[改动范围与验证](Presentation/Vehicle_Skill_Icons_CN.md#skill-icon-preload-20261129)

@@ -576,10 +576,21 @@ MinimumMouseMovement=2.0
 
 两张底图均为1280×256透明PNG，沿用相同横条形状与渐变风格：
 
-- 普通玩家：`SourceArt/UI/HUD/T_PlayerStatus_Row_BG.png`，主色`#451F8FFF`，渐变至`#8660C7FF`。
-- 本机玩家：`SourceArt/UI/HUD/T_PlayerStatus_Row_Local_BG.png`，2026-11-29经用户确认改用程序重绘干净渐变，主色`#73498FFF`至浅紫`#A487B8FF`；保留右侧浅斜面与透明留白，Editor中对原Local纹理执行Reimport后生效。
+- 普通玩家：`SourceArt/UI/HUD/T_PlayerStatus_Row_BG.png`，左至右`#8270E8`→`#5145C8`，右侧装饰`#3929A5`。
+- 本机玩家：`SourceArt/UI/HUD/T_PlayerStatus_Row_Local_BG.png`，左至右`#BC86FF`→`#8945E8`，右侧装饰`#D7ADFF`。
 
 纹理设置沿用UI、Uncompressed (RGBA8)、NoMipmaps、sRGB开启；Image Tint保持白色。不保留imagegen提示词文件。
+
+<a id="playerstatus-health-fill-20261129"></a>
+血条样式（待手动配置）：当前ProgressBar_Health的Background Image为No Draw Type；改为白色方形纹理加深紫Tint `#422776FF`，Fill Image用白色方形纹理、Fill Color用`#F5F2FFFF`，两种Brush均Draw As=Image。外层Border_120关闭绘制、Padding归零，ProgressBar的Border Padding归零，保留原HP比例更新；用已有PreviewHP=0.8预览。2026-11-29仅只读核对并提供步骤，未修改蓝图。
+
+配套徽章：`SourceArt/UI/HUD/T_PlayerStatus_Badge_Hex_White_Regular.png`，1024×1024透明PNG，纯白正六边形，六边等长、内角120°，居中且边缘平滑，尚未导入UE。
+
+<a id="playerstatus-light-left-20261129"></a>
+
+### 2026-11-29：normal／local 指定配色程序版
+
+按上述六个sRGB色值用程序重绘两张原名PNG：纯净水平渐变、纯色右侧斜面，无随机噪点。尺寸仍为1280×256，透明轮廓与原图逐像素一致，六个指定色值已核对。源PNG已更新，UE纹理尚未Reimport；未改.gitignore或保存提示词文件。
 
 <a id="playerstatus-local-strip-20261127"></a>
 ## 本机首行与底图切换（2026-11-29只读诊断）
