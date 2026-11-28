@@ -16,6 +16,8 @@ struct HAL_FUTURE_CREATION_API FHALVehicleCatalogEntry
 	/** Optional presentation metadata; it does not decide driving/config validity. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Display") FText DisplayName;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Display") TSoftObjectPtr<UTexture2D> Icon;
+	/** Optional primary-skill artwork. Presentation only; does not grant or select an ability. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Display|Skill") TSoftObjectPtr<UTexture2D> SkillIcon;
 	/** Optional static selection artwork, loaded locally. Never spawns a preview Pawn. Icon is the fallback. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Display") TSoftObjectPtr<UTexture2D> PreviewImage;
 	/** Request full texture detail on this vehicle's rotating selection preview while it is visible. */

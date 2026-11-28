@@ -268,6 +268,7 @@ bool UHALNetworkGameInstance::UpdateMatchResources(APlayerController* PC)
 			AddMatchResourcePath(Entry->VehicleClass.ToSoftObjectPath());
 			// Match HUD falls back to PreviewImage only when the participant has no dedicated icon.
 			AddMatchResourcePath((Entry->Icon.IsNull()?Entry->PreviewImage:Entry->Icon).ToSoftObjectPath());
+			AddMatchResourcePath(Entry->SkillIcon.ToSoftObjectPath());
 		}
 		bMatchRosterCollected=true;
 	}

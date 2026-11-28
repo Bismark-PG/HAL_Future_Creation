@@ -58,10 +58,13 @@ bool FHALMatchPreloadRosterTest::RunTest(const FString&)
 	auto* Catalog=NewObject<UHALVehicleCatalog>(GI);
 	FHALVehicleCatalogEntry Selected; Selected.VehicleId=TEXT("Selected"); Selected.VehicleClass=ATestVehiclePawn::StaticClass();
 	Selected.Icon=TSoftObjectPtr<UTexture2D>(FSoftObjectPath(TEXT("/Engine/EngineResources/WhiteSquareTexture.WhiteSquareTexture")));
+	Selected.SkillIcon=TSoftObjectPtr<UTexture2D>(FSoftObjectPath(TEXT("/Game/UI/UI_Textures/SkillIcons/T_Skill_BullCharge.T_Skill_BullCharge")));
 	Selected.PreviewImage=TSoftObjectPtr<UTexture2D>(FSoftObjectPath(TEXT("/Game/NotNeededInMatch.SelectionPreview")));
 	FHALVehicleCatalogEntry Unselected=Selected; Unselected.VehicleId=TEXT("Unselected");
 	Unselected.Icon=TSoftObjectPtr<UTexture2D>(FSoftObjectPath(TEXT("/Game/NotNeededInMatch.UnselectedIcon")));
+	Unselected.SkillIcon=TSoftObjectPtr<UTexture2D>(FSoftObjectPath(TEXT("/Game/NotNeededInMatch.UnselectedSkillIcon")));
 	FHALVehicleCatalogEntry Fallback=Selected; Fallback.VehicleId=TEXT("Fallback"); Fallback.Icon.Reset();
+	Fallback.SkillIcon.Reset();
 	Fallback.PreviewImage=TSoftObjectPtr<UTexture2D>(FSoftObjectPath(TEXT("/Engine/EngineResources/DefaultTexture.DefaultTexture")));
 	Catalog->Vehicles={Selected,Unselected,Fallback};
 	FHALWidgetExtensionTestAccess::StartResourceFixture(GI,{});
@@ -69,9 +72,12 @@ bool FHALMatchPreloadRosterTest::RunTest(const FString&)
 	TestFalse(TEXT("Roster resources must finish loading before ready"),GI->UpdateMatchResources(nullptr));
 	const auto& Paths=FHALWidgetExtensionTestAccess::ResourcePaths(GI);
 	TestTrue(TEXT("The participant's HUD icon is preloaded"),Paths.Contains(Selected.Icon.ToSoftObjectPath()));
+	TestTrue(TEXT("The participant's skill icon is preloaded"),Paths.Contains(Selected.SkillIcon.ToSoftObjectPath()));
 	TestFalse(TEXT("PreMatch preview artwork is not preloaded"),Paths.Contains(Selected.PreviewImage.ToSoftObjectPath()));
 	TestFalse(TEXT("Unselected vehicle artwork is not preloaded"),Paths.Contains(Unselected.Icon.ToSoftObjectPath()));
+	TestFalse(TEXT("Unselected vehicle skill artwork is not preloaded"),Paths.Contains(Unselected.SkillIcon.ToSoftObjectPath()));
 	TestTrue(TEXT("A preview used as the participant's actual Match HUD icon is preloaded"),Paths.Contains(Fallback.PreviewImage.ToSoftObjectPath()));
+	TestFalse(TEXT("An optional empty skill icon does not enqueue an empty asset path"),Paths.Contains(FSoftObjectPath()));
 	FHALWidgetExtensionTestAccess::ResetResources(GI);
 	FHALWidgetExtensionTestAccess::StartResourceFixture(GI,{});
 	FHALWidgetExtensionTestAccess::SetResourceRoster(GI,Catalog,{FName(TEXT("Missing"))});

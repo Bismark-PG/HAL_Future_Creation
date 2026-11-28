@@ -1,5 +1,11 @@
 # HAL Future Creation：项目状态与接续入口
 
+**2026-11-29　SkillIcon 不显示已定位，蓝图尚未修正。** 当前保存的 MatchHUD 已有图标控件和 RefreshSkillIcon 函数，但 ReceiveMatchView 执行链停在 RefreshPlayers，未调用图标函数；需继续连接 RefreshSkillIcon 并传入同一 View。原生能量条开关仍为 true。实际 Car04 纹理加载及预载就绪日志正常；本轮通过独立 Editor 只读导出节点／引脚，172/172 份受保护文件保持，用户 WBP 改动保留，未修改／保存资产或运行修正后的画面验证。[根因、最小接线与证据](Presentation/Vehicle_Skill_Icons_CN.md#skill-icon-display-diagnosis-20261129)
+
+**2026-11-29　本局已选车型 SkillIcon 已加入比赛预载。** 在现有参赛车型循环增加 SkillIcon 软引用收集，仅覆盖本局成员已选车型，沿用去重、空值跳过和既有异步加载／纹理持有释放。UE 5.8.3 统一 Editor 增量编译成功，NullRHI UIIntegration 13/13 通过，新增检查覆盖已选图标加入、未选排除及空配置跳过。173/173 份受保护文件保持，前一步目录预填与头文件保留；本次未改资产、HUD 或原生条开关。Game／Cook／PIE／双端旅行未复测。下一入口为 MatchHUD 图标占位接线。[改动范围与验证](Presentation/Vehicle_Skill_Icons_CN.md#skill-icon-preload-20261129)
+
+**2026-11-29　车辆目录已增加可选 SkillIcon 并预填十二车型。** `FHALVehicleCatalogEntry.SkillIcon` 为 Editor 可编辑、蓝图只读的 Texture2D 软引用，默认允许留空；正式 `DA_VehicleCatalog_Default` 已通过 Editor Python 按既有图标对照表保存 Car01–12 引用。UE 5.8.3 统一 Editor 增量编译成功；独立进程从磁盘读回 12/12 正确，其他目录字段保持原值，已有车辆目录回归 1/1 通过。此次仅完成字段和预配置，MatchHUD、原生条开关、预载和实际技能授予均未改；Game／Cook／PIE 未测。下一步为单独接入技能图标占位及对应资源预载。[配置入口、范围与验证](Presentation/Vehicle_Skill_Icons_CN.md#skill-icon-catalog-20261129)
+
 **2026-11-29　Car08 已按用户最新要求恢复原配色、重新生成严格二色版。** 保留截图对应轮廓，蓝色 `#1C70D4` 与深灰 `#292D30` 均取原版主色，不再沿用提亮后的灰色。新文件 `SourceArt/VehiclePortraits/T_Car_08_Icon_ScreenshotFlat_OriginalTwoColor.png` 为 1254 × 1254 透明 PNG；本轮实际读回确认所有可见像素恰含两种 RGB，额外颜色 0。先前提亮黑灰版本的留档含失败校验，不再作为通过证据。旧源图及 UE 纹理不覆盖，本轮未编译／Cook／UMG 实机验收。[本轮色值、通过记录与提示词](Presentation/Car08_OriginalTwoColor_20261129.md)
 
 **2026-11-29　Car04 图标已按新截图轮廓重制。** 以截图的较正面车头、较高驾驶室、车顶双灯和较低尾翼为形状输入，沿用当前 Car04 的青绿／深炭灰平面配色，另存 1254 × 1254 透明 PNG；已核对尺寸与透明通道。原源图及当前 UE 纹理不覆盖，本轮未编译／Cook／UMG 实机验收。[成品、提示词与说明](../SourceArt/VehiclePortraits/Car04_Screenshot_20261129/README.md)
