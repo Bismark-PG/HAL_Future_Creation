@@ -1,5 +1,17 @@
 # HAL Future Creation：项目状态与接续入口
 
+**2026-11-29　Car08 已按用户最新要求恢复原配色、重新生成严格二色版。** 保留截图对应轮廓，蓝色 `#1C70D4` 与深灰 `#292D30` 均取原版主色，不再沿用提亮后的灰色。新文件 `SourceArt/VehiclePortraits/T_Car_08_Icon_ScreenshotFlat_OriginalTwoColor.png` 为 1254 × 1254 透明 PNG；本轮实际读回确认所有可见像素恰含两种 RGB，额外颜色 0。先前提亮黑灰版本的留档含失败校验，不再作为通过证据。旧源图及 UE 纹理不覆盖，本轮未编译／Cook／UMG 实机验收。[本轮色值、通过记录与提示词](Presentation/Car08_OriginalTwoColor_20261129.md)
+
+**2026-11-29　Car04 图标已按新截图轮廓重制。** 以截图的较正面车头、较高驾驶室、车顶双灯和较低尾翼为形状输入，沿用当前 Car04 的青绿／深炭灰平面配色，另存 1254 × 1254 透明 PNG；已核对尺寸与透明通道。原源图及当前 UE 纹理不覆盖，本轮未编译／Cook／UMG 实机验收。[成品、提示词与说明](../SourceArt/VehiclePortraits/Car04_Screenshot_20261129/README.md)
+
+**2026-11-29　Car01／Car02 改为保持原明度、饱和度的小幅色相区分。** 用户已弃用上一轮明暗方案；重新从最初的洋红／青色图标生成，最终按原图逐像素校准，仅使两车的洋红／青色色相反向偏移约 8°，明度和饱和度在 8 位量化精度内保持、alpha 与源图完全一致。Car01 洋红偏紫、青色偏蓝，Car02 洋红偏红、青色偏绿。两个新文件为 1254 × 1254 透明 PNG，位于 `SourceArt/VehiclePortraits/HueVariants_20261129`；原图保留。未导入或修改 UE 纹理、未编译／Cook／UMG 验收。[色值、提示词与交付说明](../SourceArt/VehiclePortraits/HueVariants_20261129/README.md)
+
+**2026-11-29　Car02–12 的双色扁平车辆图标已完成本地源图交付。** 沿用已确认的 Car01 平面色块风格，按各车原图主色制作 11 张独立透明 PNG，逐张读回确认均为 1254 × 1254 且具有透明通道。成品与提示词说明位于 `SourceArt/VehiclePortraits/FlatColor_20261129`，旁附 ZIP 整包；原图完整保留。本轮仅生成源图，未导入或覆盖 UE 纹理、未编译／Cook／UMG 实机验收；沿用既有 SourceArt PNG 忽略规则，未修改 `.gitignore` 或提交。后续入口为团队确认整套配色与小尺寸可读性，再按需导入。[成品说明与提示词](../SourceArt/VehiclePortraits/FlatColor_20261129/README.md)
+
+**2026-11-29　本机玩家底图源PNG已换色并去除杂色。** 经用户确认改用程序绘制纯渐变，主色`#73498FFF`，保留1280×256尺寸、浅斜面和透明留白；Editor中对原Local纹理Reimport后生效。[素材入口](Presentation/Match_Countdown_HUD_CN.md#playerstatus-top-strip-20261127)
+
+**2026-11-29　顶部玩家状态条显示异常已定位，尚未修复。** 本机底图标志未传入、第二次筛选误用第一次循环结果，空位Collapsed使居中容器收缩。当前蓝图临时实例已复现紫色、重复／漏人；应补标志接线、独立筛选并用Hidden保留空位。本轮未改资产或.gitignore，修复后双端画面待验收。[诊断与修正点](Presentation/Match_Countdown_HUD_CN.md#playerstatus-local-strip-20261127)
+
 **2026-11-28　修复 Car05 龙卷风在客户端前进时的顿挫。** 客户端现在按技能设定速度逐帧移动，主机负责判定停墙、击飞和拦球。在本机一主三客、主机出站 80 毫秒延迟、20 毫秒抖动、4% 丢包下，三个客户端直线段速度偏离设定超过 20% 的采样帧从 251/298 降到 0/294。另验了主机施放、8 Hz 稀疏更新和双端实射。UE 5.8.3 Editor、Win64 Development Game 构建及 18 项技能、物理和渲染自动化通过。[四人对照与实测范围](Combat/Car05_Tornado_CN_v0.1.md#client-travel)
 
 **2026-11-27　修复单车测试场连续中拳后无法再次回正的问题。** Car07 连吃四记弹簧拳后血量归零，试车场仍让玩家驾驶原车，旧的回正检查会一直拒绝输入。现在试车玩家在 0 HP 也能用六下按键自救，正式比赛继续按零血淘汰处理。在 `Fred_TestScene` 用原有弹簧拳实测，同一辆 Car07 在 75、50、25、0 HP 均成功从倒扣回正，末轮恢复普通驾驶。UE 5.8.3 Editor 和 Win64 Game 编译通过，26 项专项自动化和独立主机、客户端的常规回正回归均通过。[连续击飞和零血验证](Movement/MVPB_Vehicle_Pose_And_SelfRighting_CN_v0.1.md#recovery-repeat-punch)

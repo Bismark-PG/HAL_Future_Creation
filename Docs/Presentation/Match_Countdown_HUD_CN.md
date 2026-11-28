@@ -577,16 +577,17 @@ MinimumMouseMovement=2.0
 两张底图均为1280×256透明PNG，沿用相同横条形状与渐变风格：
 
 - 普通玩家：`SourceArt/UI/HUD/T_PlayerStatus_Row_BG.png`，主色`#451F8FFF`，渐变至`#8660C7FF`。
-- 本机玩家：`SourceArt/UI/HUD/T_PlayerStatus_Row_Local_BG.png`，主色`#FF0088FF`，渐变至`#FF66B8FF`。
+- 本机玩家：`SourceArt/UI/HUD/T_PlayerStatus_Row_Local_BG.png`，2026-11-29经用户确认改用程序重绘干净渐变，主色`#73498FFF`至浅紫`#A487B8FF`；保留右侧浅斜面与透明留白，Editor中对原Local纹理执行Reimport后生效。
 
 纹理设置沿用UI、Uncompressed (RGBA8)、NoMipmaps、sRGB开启；Image Tint保持白色。不保留imagegen提示词文件。
 
 <a id="playerstatus-local-strip-20261127"></a>
-## 本机首行与底图切换（待接线）
+## 本机首行与底图切换（2026-11-29只读诊断）
 
-各端本机玩家放在`PlayerRow01`，四行均为320×64，不再放大。只需调整两个蓝图，无需修改C++：
+各端本机玩家放在`PlayerRow01`，四行均为320×64；空位应使用`Hidden`保留原位置。当前保存蓝图已接入排序和子行切图，但仍有三处问题：
 
-- `WBP_GF_MatchHUD → RefreshPlayers`：按`LocalNumber`将本机参与者置首，再用显示下标分配四行；编号仍显示玩家真实Number。
-- `WBP_GF_PlayerStatusRow → SetPlayerData`：新增`InIsLocalPlayer`，据此选择粉色或紫色纹理，调用`Image_0.SetBrushFromTexture`，`Match Size=false`。
+- 四个`SetPlayerData.InIsLocalPlayer`均未连接，默认false，始终选择普通底图。应由最后的显示循环传入`LocalNumber > 0 && 当前参与者.Number == LocalNumber`。子行纹理默认值与Select／切图接线正常，直接传true可得到粉色。
+- 第二个筛选循环的NOT引用第一个循环的判断，没有使用第二个循环自己的Number，导致重复或漏人。临时控件中，参与者[1,2]、本机1得到[1,1,2]，本机2只得到[2]；应使用第二个循环自己的Array Element重新判断非本机玩家。
+- 初始化四行的`SetVisibility`和Designer默认值均为`Collapsed`，会释放布局空间；父`PlayerStatus`又启用了Size to Content并居中对齐，所以会收缩后重新居中。两处均应改`Hidden`，已有参与者仍由SetPlayerData设为Visible。
 
-只读检查时，已保存版本仍按Number=1～4分配行，本机置首与切图尚未实施。本次仅交付素材与说明，图片尺寸、色值及透明轮廓已核对；未修改蓝图、未做编译或PIE／双端复测。下一步完成接线后确认各端首行、等大显示与血条刷新。
+UE5.8.3、main/1c398a0，只读导出及临时控件R2验证完成，记录`Saved/MatchHUD/Diagnosis_20261129/RuntimeProbe_R2.json`。未修改蓝图、纹理或.gitignore，未做修复后的PIE／双端画面验收。下一步按上述三点调整蓝图并验证。
