@@ -1,5 +1,23 @@
 # HAL Future Creation：项目状态与接续入口
 
+**2026-11-30　Car06 已按新红框恢复侧进气口和远侧小灯细节。** 在简化版上恢复旧版的进气口内凹轮廓与小灯米白灯心，其他实心简化保持。成品 `SourceArt/VehiclePortraits/T_Car_06_Icon_SolidDetails_Restored.png` 保持 1254 × 1254 透明 PNG 和原二色。逐像素确认仅恢复 3,408 像素；指定区域与旧版完全一致，框外 RGBA 差异 0，全图 alpha 差异 0。两个基准文件及 UE 纹理未覆盖，本轮未编译／Cook／UMG 实机验收。[恢复范围、验证与提示词](Presentation/Car06_Restore_SelectedDetails_20261130.md)
+
+**2026-11-30　Car06 红框指定部件已简化为原蓝灰实心填充。** 去掉进气口、框选灯具和前杠下方的浅色内嵌细节，侧进气口按原外包络补齐。成品 `SourceArt/VehiclePortraits/T_Car_06_Icon_SolidDetails.png` 保持 1254 × 1254 透明 PNG 和米白 `#D6D5D2`／蓝灰 `#344B53` 二色。仅修改 28,766 像素；指定区域外 RGBA 差异 0，全图 alpha 差异 0。未标注灯条等细节保持原样，基准 PNG 和 UE 纹理未覆盖，本轮未编译／Cook／UMG 实机验收。[修改范围、逐像素验证与提示词](Presentation/Car06_SolidDetails_20261130.md)
+
+**2026-11-30　Car11 已按截图剪影和原图最大面积二色重制。** 原图不透明主体三组主色中，金橙占 49.07%、浅绿占 42.70%、深橙占 8.23%；本轮仅保留原金橙 `#F6AC47` 与浅绿 `#AACD58`。保留低车身、三只可见车轮、双顶灯、外露排气组及宽前翼，车窗等细节复用所选二色。新文件 `SourceArt/VehiclePortraits/T_Car_11_Icon_ScreenshotFlat_TwoColor.png` 为 1254 × 1254 透明 PNG；逐像素验证严格两种可见 RGB、额外颜色 0。旧源图及 UE 纹理不覆盖，本轮未编译／Cook／UMG 实机验收。[主色面积、成品、验证与提示词](Presentation/Car11_Screenshot_TwoColor_20261130.md)
+
+**2026-11-30　Car10 已按本次截图重新生成并完成严格二色复核。** 保留圆头驾驶室、与五盏顶灯高度接近的双层尾翼、开放三角支架、外露后部机架和前护杠；原浅灰白 `#CACBC9` 与红色 `#D4263F` 不变。成品 `SourceArt/VehiclePortraits/T_Car_10_Icon_ScreenshotFlat_TwoColor.png` 为 1254 × 1254 透明 PNG；本轮实际读回确认恰含两种可见 RGB、额外颜色 0，已清理轮廓外杂点。旧源图及 UE 纹理不覆盖，本轮未编译／Cook／UMG 实机验收。[本轮成品、色值、验证与提示词](Presentation/Car10_Screenshot_TwoColor_20261130_R2.md)
+
+**2026-11-30　Car09 白框指定的灯具和侧踏板已改为纯蓝填充。** 仅将两盏引擎盖灯、两盏圆形主灯、侧踏板中的六块洋红内嵌区域填为原蓝色 `#0643C2`。新文件 `SourceArt/VehiclePortraits/T_Car_09_Icon_ScreenshotFlat_TwoColor_SolidDetails.png` 保持 1254 × 1254 透明 PNG 和原二色；逐像素验证只改 9,608 像素，指定区域外 RGBA 差异 0、全图 alpha 差异 0。其他车身、格栅横条、轮毂、顶灯及透明开口不变。旧源图与 UE 纹理不覆盖，本轮未编译／Cook／UMG 实机验收。[定点区域、逐像素验证与提示词](Presentation/Car09_SolidBlue_Details_20261130.md)
+
+**2026-11-30　Car09 已按新截图剪影重制为原配色严格二色图标。** 保留高车身、横向尾翼、四盏顶灯、三扇侧窗、分体风挡和复古短车头格栅／护杠；原粉红 `#EC3660` 与蓝色 `#0643C2` 不变。新文件 `SourceArt/VehiclePortraits/T_Car_09_Icon_ScreenshotFlat_TwoColor.png` 为 1254 × 1254 透明 PNG；本轮读回确认恰含两种可见 RGB、额外颜色 0，已清理轮廓外杂点。旧源图及 UE 纹理不覆盖，本轮未编译／Cook／UMG 实机验收。[成品、色值、验证与提示词](Presentation/Car09_Screenshot_TwoColor_20261130.md)
+
+**2026-11-30　Car07 已按新截图剪影重制为原配色严格二色图标。** 保留长尖车头、双层尾翼、三只可见车轮、开放座舱、后部进气装置与分层前翼；原橙色 `#EF6913` 和金黄 `#F5C72E` 不变。新文件 `SourceArt/VehiclePortraits/T_Car_07_Icon_ScreenshotFlat_TwoColor.png` 为 1254 × 1254 透明 PNG；本轮读回确认恰含两种可见 RGB、额外颜色 0，已清理轮廓外杂点。旧源图及 UE 纹理不覆盖，本轮未编译／Cook／UMG 实机验收。[成品、色值、验证与提示词](Presentation/Car07_Screenshot_TwoColor_20261130.md)
+
+**2026-11-30　Car06 已按新截图剪影重制为原配色严格二色图标。** 保留低尾翼、车顶警灯、宽车头、双条纹、中央进气口和双线泪滴形头灯；原米白 `#D6D5D2` 与蓝灰 `#344B53` 不变。新文件 `SourceArt/VehiclePortraits/T_Car_06_Icon_ScreenshotFlat_TwoColor.png` 为 1254 × 1254 透明 PNG；本轮读回确认严格两种可见 RGB、额外颜色 0，已清理轮廓外杂点。旧源图及 UE 纹理不覆盖，本轮未编译／Cook／UMG 实机验收。[成品、色值、验证与提示词](Presentation/Car06_Screenshot_TwoColor_20261130.md)
+
+**2026-11-30　Car12 已按截图剪影重制并收敛二色视觉重点。** 保留原黑灰 `#202325` 与金黄 `#C1A221`；金色集中于车头格栅、灯组和主色带，车轮、窗框及尾翼等次要装饰弱化，以少量透明留空表现车窗／轮心。主体不透明像素的金色占比从 46.74% 降至 11.75%。新文件 `SourceArt/VehiclePortraits/T_Car_12_Icon_ScreenshotFlat_TwoColor.png` 为 1254 × 1254 透明 PNG，逐像素验证严格两种可见 RGB、额外颜色 0。旧源图及 UE 纹理不覆盖，本轮未编译／Cook／UMG 实机验收。[成品、重点分配、验证与提示词](Presentation/Car12_Screenshot_TwoColor_20261130.md)
+
 **2026-11-29　Fred 单车测试场已放置一对双向传送门。** 使用正式目录的 `BP_ArenaPortal` 和独立门环副本，位于大纲 `Gimmick/Portals`。已覆盖主球、五种特殊球、携球车辆、Car05 风眼和 Car12 飞镖。Car05 和携主球的 Car04 均通过左右 45° 斜入，出口可被车身局部堵住。UE 5.8.3 Win64 Development Editor／Game 构建通过；本机双进程在 80 ms 主机出站延迟下验证了客户端自车穿越和目标失锁，相关机制回归 25/25。正式比赛图仍沿用原布局。四人堵门与镜头手感待真人联测。[摆放、规则与复测方法](Combat/Arena_Portal_CN.md)
 
 **2026-11-29　驾驶手感调参侧栏已接入正式比赛与单车测试场。** F6 编辑／试车，F5 切换当前车型 DA 与试调值。基础六项和进阶五组按约定开放，写回由玩家手动触发。UE 5.8.3 Win64 Development Editor／Game 均编译通过。编辑器回归 11/11；正式 `MVPB_Match` 双进程 Host／Client 各 1/1，通过 80 ms 主机出站延迟下的逐车物理对比和驾驶输入恢复。`Fred_TestScene` 通过 Car07 换 Car04 及实际按钮写回隔离 DA 两项窗口测试，12 份正式车型 DA 保持原值。四人真人手感验收待团队试车。[按键、参数与验证记录](Movement/MVPB_Driving_Tuner_CN.md)
