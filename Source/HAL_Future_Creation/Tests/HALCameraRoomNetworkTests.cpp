@@ -14,6 +14,8 @@
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "Engine/NetDriver.h"
+#include "Engine/GameViewportClient.h"
+#include "Framework/Application/SlateApplication.h"
 #include "EngineUtils.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
@@ -148,11 +150,29 @@ namespace
 			if (!MenuStep && Wall->GetAcceptedContactCount()>=6 && (!Host || Now>=HitAt))
 			{ PC->ToggleRoomMenu(); MenuStep=1; MenuAt=Now+.3; }
 			if (MenuStep==1 && Now>=MenuAt)
-			{ Test->TestTrue(TEXT("Real menu owns UI without resetting zoom"),Screen->GetRoomView().bMenuVisible); PC->ToggleRoomMenu(); MenuStep=2; MenuAt=Now+.3; }
+			{
+				Test->TestTrue(TEXT("Real menu owns UI without resetting zoom"),Screen->GetRoomView().bMenuVisible);
+				if (FParse::Param(FCommandLine::Get(),TEXT("RenderOffscreen")))
+				{
+					auto& Slate=FSlateApplication::Get();
+					Slate.OnApplicationActivationChanged(false);
+					Slate.OnApplicationActivationChanged(true);
+					Test->TestTrue(TEXT("An explicitly opened menu keeps input after reactivation"),PC->WantsRoomMenu() && W->GetGameViewport()->IgnoreInput());
+				}
+				PC->ToggleRoomMenu(); MenuStep=2; MenuAt=Now+.3;
+			}
 			if (MenuStep==2 && Now>=MenuAt)
 			{
 				Test->TestFalse(TEXT("Closing menu restores driving input ownership"),Screen->GetRoomView().bMenuVisible);
-				Test->TestTrue(TEXT("Custom layout selection is preserved"),Screen->UsesDesignerLayout()==Custom);
+				if (FParse::Param(FCommandLine::Get(),TEXT("RenderOffscreen")))
+				{
+					auto& Slate=FSlateApplication::Get();
+					Slate.OnApplicationActivationChanged(false);
+					Test->TestFalse(TEXT("Window deactivation while driving leaves the room menu closed"),PC->WantsRoomMenu());
+					Slate.OnApplicationActivationChanged(true);
+					Test->TestFalse(TEXT("Reactivated driving viewport accepts input"),W->GetGameViewport()->IgnoreInput());
+				}
+				Test->TestEqual(TEXT("Closing the menu restores the configured driving screen"),Screen->GetClass(),FHALWidgetExtensionTestAccess::Room(GI,PC));
 				MenuStep=3; ++CompletedScenes;
 				UE_LOG(LogTemp,Display,TEXT("CameraRoom scene passed Host=%d Stage=%d Contacts=%u D=%.2f RecoveryObserved=%d Custom=%d"),Host,Stage,Wall->GetAcceptedContactCount(),F.Distance,SawRecovery,Custom);
 			}

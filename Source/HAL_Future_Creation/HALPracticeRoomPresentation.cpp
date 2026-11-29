@@ -83,12 +83,10 @@ void UHALPracticeRoomWidget::NativeConstruct()
 	{
 		FSlateApplication::Get().OnApplicationActivationStateChanged().AddWeakLambda(this,[this](bool Active)
 		{
-			if (!Active)
-			{
-				if (auto* PC=GetOwningPlayer<AHALPlayerController>())
-				{ if (!PC->WantsRoomMenu()) { PC->ToggleRoomMenu(); } if (auto* V=Cast<ATestVehiclePawn>(PC->GetPawn())) { V->SetMenuInputActive(true); } }
-				bInputModeKnown=false;
-			}
+			// Switching windows suspends local controls. Menu ownership still comes from the room and the player.
+			if (HALCamera::IsLoggingEnabled()) { UE_LOG(LogTemp,Log,TEXT("RoomWindowFocus Active=%d"),Active); }
+			bInputModeKnown=false;
+			RefreshFromRoomState();
 		});
 	}
 }
@@ -101,6 +99,7 @@ void UHALPracticeRoomWidget::NativeDestruct()
 	CatalogLoad.Reset(); ImageLoad.Reset(); LoadedCatalog=nullptr; LoadedPreview=nullptr;
 	// A retained Room must reload the same resources when reconstructed after travel.
 	CatalogPath.Reset(); ImagePath.Reset();
+	bInputModeKnown=false;
 	bHasPublishedView=false; PublishedView={};
 	PreviewBrush.SetResourceObject(nullptr); ResetMenuControls(); Super::NativeDestruct();
 }
@@ -123,6 +122,7 @@ void UHALPracticeRoomWidget::RefreshInput()
 	auto* PC=GetOwningPlayer<AHALPlayerController>(); if (!PC || !PC->GetLocalPlayer()) { return; }
 	auto* Vehicle=Cast<ATestVehiclePawn>(PC->GetPawn());
 	const auto* M=Vehicle?Vehicle->FindComponentByClass<UArcadeVehicleMovementComponent>():nullptr;
+	const bool bAppActive=!FSlateApplication::IsInitialized() || FSlateApplication::Get().IsActive();
 	const bool Menu=ShouldUseMenuInput();
 	const auto Physics=M?M->GetMovementEffectStatus():FHALMovementStatus{};
 	const uint8 Diagnostic=uint8(Menu)|(uint8(Physics.bReady)<<1)|(uint8(Physics.bRecovery)<<2)|(uint8(Physics.bReplay)<<3);
@@ -130,10 +130,11 @@ void UHALPracticeRoomWidget::RefreshInput()
 	{ UE_LOG(LogTemp,Log,TEXT("CameraUIInput %s Frame=%llu Menu=%d PhysicsReady=%d Recovery=%d Replay=%d"),*GetNameSafe(Vehicle),GFrameCounter,Menu,Physics.bReady,Physics.bRecovery,Physics.bReplay); }
 	LastInputDiagnostic=Diagnostic;
 	if (bInputModeKnown && bUsingMenu==Menu && InputAvatar.Get()==Vehicle)
-	{ PublishRoomView(); if (Menu && !IsMenuControlFocused() && !(Presentation.Screen==EHALRoomScreen::Selection && GetRoomView().bRequestPending)) { FocusMenu(); } return; }
+	{ PublishRoomView(); if (bAppActive && Menu && !IsMenuControlFocused() && !(Presentation.Screen==EHALRoomScreen::Selection && GetRoomView().bRequestPending)) { FocusMenu(); } return; }
 	bInputModeKnown=true; bUsingMenu=Menu; InputAvatar=Vehicle; PC->bShowMouseCursor=Menu;
-	if (Vehicle) { Vehicle->SetMenuInputActive(Menu); }
+	if (Vehicle) { Vehicle->SetMenuInputActive(Menu || !bAppActive); }
 	PublishRoomView();
+	if (!bAppActive) { return; }
 	// Enhanced Input's mapping rebuild handles held keys. Do not flush physical key state before that rebuild.
 	if (Menu)
 	{ FInputModeUIOnly Mode; Mode.SetWidgetToFocus(TakeWidget()); PC->SetInputMode(Mode); FocusMenu(); }

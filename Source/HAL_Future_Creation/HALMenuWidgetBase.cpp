@@ -88,6 +88,7 @@ bool UHALMenuWidgetBase::ActivateMenu()
 FReply UHALMenuWidgetBase::NativeOnPreviewKeyDown(const FGeometry& G,const FKeyEvent& E)
 {
 	const auto K=E.GetKey();
+	if (K==EKeys::Tab && E.IsAltDown()) { return FReply::Unhandled(); }
 	UE_LOG(LogHALMenuFocus,Verbose,TEXT("Key %s %s"),*GetName(),*K.ToString());
 	if (UsesDesignerLayout())
 	{

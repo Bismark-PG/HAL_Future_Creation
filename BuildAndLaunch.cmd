@@ -2,8 +2,11 @@
 setlocal
 rem Standalone launcher: copy this file beside a .uproject. No Tools folder needed.
 set "UE_LAUNCH_SELF=%~f0"
-set "UE_LAUNCH_PAYLOAD=%TEMP%\UE-BuildAndLaunch-%RANDOM%-%RANDOM%.ps1"
-powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "$text=[IO.File]::ReadAllText($env:UE_LAUNCH_SELF); $parts=$text -split '(?m)^# POWERSHELL_PAYLOAD\r?$',2; if($parts.Count -ne 2){exit 1}; [IO.File]::WriteAllText($env:UE_LAUNCH_PAYLOAD,$parts[1],(New-Object Text.UTF8Encoding($true)))"
+set "UE_LAUNCH_ID="
+for /f %%G in ('powershell.exe -NoProfile -Command "[Guid]::NewGuid().ToString('N')"') do set "UE_LAUNCH_ID=%%G"
+if not defined UE_LAUNCH_ID exit /b 1
+set "UE_LAUNCH_PAYLOAD=%TEMP%\UE-BuildAndLaunch-%UE_LAUNCH_ID%.ps1"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $text=[IO.File]::ReadAllText($env:UE_LAUNCH_SELF); $parts=$text -split '(?m)^# POWERSHELL_PAYLOAD\r?$',2; if($parts.Count -ne 2){exit 1}; [IO.File]::WriteAllText($env:UE_LAUNCH_PAYLOAD,$parts[1],(New-Object Text.UTF8Encoding($true)))"
 if errorlevel 1 exit /b 1
 powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File "%UE_LAUNCH_PAYLOAD%" -ProjectDirectory "%~dp0." %*
 set "UE_LAUNCH_EXIT=%ERRORLEVEL%"
@@ -17,6 +20,8 @@ param(
     [string]$MSBuildPath,
     [string]$EditorTarget,
     [string]$Platform = 'Win64',
+    [ValidateSet('Host', 'Client')][string]$PlayRole,
+    [ValidateRange(1, 65535)][int]$Port = 7777,
     [switch]$CheckOnly,
     [switch]$NoLaunch,
     [switch]$NoPopup,
@@ -186,11 +191,17 @@ try {
     $project = Get-Content -LiteralPath $projectPath -Raw | ConvertFrom-Json
     $engine = Find-EngineRoot ([string]$project.EngineAssociation).Trim() $EngineRoot
     $EngineRoot = $engine.Root
+    $editorPath = Join-Path $EngineRoot 'Engine\Binaries\Win64\UnrealEditor.exe'
+    if ($PlayRole) {
+        # A game preview uses the current Editor binaries, including while the Editor is open.
+        & (Join-Path $projectRoot 'Tools\StartLocalPlay.ps1') -Role $PlayRole -Port $Port -ProjectPath $projectPath -EditorPath $editorPath
+        $exitCode = 0
+        exit $exitCode
+    }
     $EditorTarget = Find-EditorTarget $projectRoot $projectName $EditorTarget
     $buildScript = Join-Path $EngineRoot 'Engine\Build\BatchFiles\Build.bat'
     $buildEntry = $buildScript
     if ($Rebuild) { $buildEntry = Join-Path $EngineRoot 'Engine\Build\BatchFiles\Rebuild.bat' }
-    $editorPath = Join-Path $EngineRoot 'Engine\Binaries\Win64\UnrealEditor.exe'
     foreach ($required in @($buildEntry, $editorPath)) {
         if (-not (Test-Path -LiteralPath $required -PathType Leaf)) { throw "A required file was not found.`n$required" }
     }

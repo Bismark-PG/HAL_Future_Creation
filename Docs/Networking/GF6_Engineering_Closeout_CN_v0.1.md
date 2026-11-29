@@ -25,6 +25,20 @@
 
 ## 2. 团队操作
 
+<a id="local-launch"></a>
+
+### 本机双击启动 Host 和 Client
+
+1. 在工程根目录双击 `StartHost.cmd`。它会打开一个可操作的主机窗口，直接进入 `MVPB_PracticeRoom` 选车房。
+2. 每双击一次 `StartClient.cmd` 就会打开一个独立客户端，自动加入本机房间。测四人时，Host 开一次，Client 开三次。
+3. 在各窗口选车并确认，回到 Host 点开始，所有玩家会随房主进入 `MVPB_Match`。
+
+两个入口使用本机已编译的 Development Editor 模块。首次获取工程或更新 C++ 后，先运行 `BuildAndLaunch.cmd -NoLaunch`。平时可以开着编辑器启动测试。如需换端口，例如 7780，分别运行 `StartHost.cmd -Port 7780` 和 `StartClient.cmd -Port 7780`。默认连接本机 `127.0.0.1:7777`，每个窗口的独立日志位于 `Saved/LocalMultiplayer/`。
+
+窗口标题的 `HAL-Host` 和 `HAL-Client` 方便切换视角，客户端标题中的数字用于区分窗口。
+
+2026-11-29 在 UE 5.8.3 并发启动这两个入口，共打开四个 960×540 游戏窗口。三个客户端均加入选车房，四人确认后进入正式场地，主机记录 `GF4 Playing: Round=1 Players=4`。既有四人弃权、观战和结算用例在四端各通过一次，均为零测试警告。另用普通游戏窗口在端口 17807 验证了双端入房，也验证了重复开 Host、缺少 Host 的提示。原构建启动器的 25 项脚本回归全部通过。
+
 ### 2.1 常规开发房
 
 编译本轮代码后，按现有入口 Host。保存的 Room GameMode 引用 Development 时，无需新开关；进入正式场地的 Playing 后，Host 按菜单键，选择 `RETURN TO ROOM`，或在主机控制台执行：

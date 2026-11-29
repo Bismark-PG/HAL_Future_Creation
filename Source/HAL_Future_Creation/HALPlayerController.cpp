@@ -43,9 +43,13 @@ AHALPlayerController::AHALPlayerController()
 void AHALPlayerController::SetupInputComponent()
 {
 	Super::SetupInputComponent();
-	InputComponent->BindKey(EKeys::Tab,IE_Pressed,this,&ThisClass::ToggleRoomMenu);
+	InputComponent->BindKey(EKeys::Tab,IE_Pressed,this,&ThisClass::HandleRoomMenuTab);
 	InputComponent->BindKey(EKeys::Escape,IE_Pressed,this,&ThisClass::ToggleRoomMenu);
 	InputComponent->BindKey(EKeys::Gamepad_Special_Right,IE_Pressed,this,&ThisClass::ToggleRoomMenu);
+}
+void AHALPlayerController::HandleRoomMenuTab()
+{
+	if (!IsInputKeyDown(EKeys::LeftAlt) && !IsInputKeyDown(EKeys::RightAlt)) { ToggleRoomMenu(); }
 }
 bool AHALPlayerController::WantsRoomMenu() const
 {

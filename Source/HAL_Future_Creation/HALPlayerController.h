@@ -108,6 +108,7 @@ protected:
 	/** Optional Designer subclass. None uses the native countdown-only HUD. */
 	UPROPERTY(EditDefaultsOnly, Category="Match|UI") TSubclassOf<UHALMatchHUDWidget> MatchHUDClass;
 private:
+	void HandleRoomMenuTab();
 	void EnsureMatchHUD();
 	void RemoveMatchHUD();
 	UPROPERTY(Transient) TObjectPtr<UHALMatchHUDWidget> MatchHUD;
