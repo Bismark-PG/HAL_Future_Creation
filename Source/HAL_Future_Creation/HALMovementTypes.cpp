@@ -135,7 +135,7 @@ void FHALMovementAreaChannel::Serialize(FArchive& Ar)
 }
 bool FHALMovementSnapshot::IsValidValues() const
 {
-	return Epoch.IsValid() && Revision != 0 && FMath::IsFinite(AccelerationScale) && FMath::IsFinite(SpeedScale)
+	return Epoch.IsValid() && Revision != 0 && DriveTuning.IsValid() && FMath::IsFinite(AccelerationScale) && FMath::IsFinite(SpeedScale)
 		&& FMath::IsFinite(GripScale) && AccelerationScale >= 0 && AccelerationScale <= 3
 		&& SpeedScale >= 0 && SpeedScale <= 3 && GripScale >= 0 && GripScale <= 3
 		&& WaterJet.IsValid(false) && Overdrive.IsValidState(false) && SideShift.IsValid(false) && GravityDrive.IsValid(false) && Hook.IsValid(false) && AreaSway.IsValid() && (bHasAreaState || AreaSway.Amplitude == 0)
@@ -161,13 +161,13 @@ bool FHALMovementSnapshot::IsValid() const
 }
 bool FHALMovementSnapshot::IsUnset() const
 {
-	return WaterJet == FHALWaterJetDrive{} && !Epoch.IsValid() && Revision == 0 && EffectiveServerFrame == INDEX_NONE
+	return DriveTuning.Values.IsEmpty() && WaterJet == FHALWaterJetDrive{} && !Epoch.IsValid() && Revision == 0 && EffectiveServerFrame == INDEX_NONE
 		&& AccelerationScale == 1 && SpeedScale == 1 && GripScale == 1 && !bHasAreaState && !bControlsBlocked && !bHandbrakeBlocked
 		&& Overdrive == FHALOverdriveMotion{} && SideShift == FHALSideShiftMotion{} && GravityDrive == FHALGravityDrive{} && Hook == FHALHookMotion{} && AreaSway == FHALMovementAreaSway{} && SwayStartFrame == INDEX_NONE && SwayPeriodFrames == 0 && SwayRampFrames == 0;
 }
 bool FHALMovementSnapshot::Equals(const FHALMovementSnapshot& Other) const
 {
-	return WaterJet == Other.WaterJet && Epoch == Other.Epoch && Revision == Other.Revision && EffectiveServerFrame == Other.EffectiveServerFrame
+	return DriveTuning == Other.DriveTuning && WaterJet == Other.WaterJet && Epoch == Other.Epoch && Revision == Other.Revision && EffectiveServerFrame == Other.EffectiveServerFrame
 		&& FMath::IsNearlyEqual(AccelerationScale, Other.AccelerationScale, 1.e-4f)
 		&& FMath::IsNearlyEqual(SpeedScale, Other.SpeedScale, 1.e-4f)
 		&& FMath::IsNearlyEqual(GripScale, Other.GripScale, 1.e-4f) && bHasAreaState == Other.bHasAreaState
@@ -186,6 +186,8 @@ void FHALMovementSnapshot::Serialize(FArchive& Ar)
 	GravityDrive.Serialize(Ar);
 	Hook.Serialize(Ar);
 	WaterJet.Serialize(Ar);
+	bool bTuningValid = true;
+	DriveTuning.NetSerialize(Ar, nullptr, bTuningValid);
 	if (bHasAreaState) { AreaAcceleration.Serialize(Ar); AreaSpeed.Serialize(Ar); AreaGrip.Serialize(Ar); }
 	else if (Ar.IsLoading()) { AreaAcceleration = {}; AreaSpeed = {}; AreaGrip = {}; }
 	bool bHasSway = !Ar.IsLoading() && AreaSway.Amplitude > 0;

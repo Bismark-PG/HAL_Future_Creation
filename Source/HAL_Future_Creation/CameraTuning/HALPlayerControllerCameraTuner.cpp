@@ -16,6 +16,9 @@ void AHALPlayerController::HALCameraTuner()
 {
 #if WITH_EDITOR
 	if (IsCameraTunerOpen()) { CloseCameraTuner(true); return; }
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+	if (IsDriveTunerEditing()) { HALDriveTuner(); }
+#endif
 	auto* Local = GetLocalPlayer();
 	if (!IsLocalController() || !Local || !Local->ViewportClient || !FSlateApplication::IsInitialized()) { return; }
 	if (auto* TestPC = Cast<AHALVehicleTestPlayerController>(this)) { TestPC->FinishCameraNavigation(); }

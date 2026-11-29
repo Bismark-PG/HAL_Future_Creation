@@ -26,6 +26,9 @@ void AHALPlayerController::TickActor(float DeltaSeconds,ELevelTick TickType,FAct
 }
 void AHALPlayerController::PreClientTravel(const FString& URL,ETravelType Type,bool Seamless)
 {
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+	EndDriveTuning(false);
+#endif
 #if WITH_EDITOR
 	CloseCameraTuner(false);
 #endif

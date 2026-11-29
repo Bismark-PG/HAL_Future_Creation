@@ -36,6 +36,7 @@ public:
 	void EndHookMotion(FGuid Activation);
 	void SetWaterJet(const FHALWaterJetDrive& Drive);
 	void EndWaterJet(FGuid Activation);
+	bool SetDriveTuning(const FHALDriveTuningValues& Values);
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
 private:
@@ -61,6 +62,7 @@ private:
 	FHALGravityDrive DragDrive;
 	FHALHookMotion HookMotion;
 	FHALWaterJetDrive WaterJet;
+	FHALDriveTuningValues DriveTuning;
 	FHALMovementSnapshot LastPublished;
 	int32 BoundPlayerId = INDEX_NONE;
 	bool bDirty = false;

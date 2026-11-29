@@ -1252,6 +1252,9 @@ bool UArcadeVehicleMovementComponent::UpdateRecoverySupport(const FVector& BodyL
 	return false;
 }
 
+// The per-frame sample is selected by the authority timeline, including on rewind.
+#define HAL_DRIVE_VALUE(Member) CurrentMovement.DriveTuning.Get(EHALDriveField::Member, Member)
+
 void UArcadeVehicleMovementComponent::ApplyLongitudinalForces(
 	FBodyInstance& Body,
 	const FVector& VehicleForwardDirection,
@@ -1265,10 +1268,10 @@ void UArcadeVehicleMovementComponent::ApplyLongitudinalForces(
 	// Brake wins when both face buttons are held, producing deterministic input.
 	const bool bBrakeHeld = InputCommand.Brake > KINDA_SMALL_NUMBER;
 	const bool bThrottleHeld = InputCommand.Throttle > KINDA_SMALL_NUMBER && !bBrakeHeld;
-	const float EffectiveForwardAcceleration = ForwardAcceleration * CurrentMovementScales.X;
+	const float EffectiveForwardAcceleration = HAL_DRIVE_VALUE(ForwardAcceleration) * CurrentMovementScales.X;
 	const float EffectiveReverseAcceleration = ReverseAcceleration * CurrentMovementScales.X;
 	const bool bSpraying = CurrentMovement.WaterJet.IsActive(CurrentMovementServerFrame) && GroundProbeRotation.GetUpVector().Z > .35f && !RecoveryPhysics.bActive;
-	const float EffectiveMaxForwardSpeed = MaxForwardSpeed * CurrentMovementScales.Y * (bSpraying ? CurrentMovement.WaterJet.ForwardLimitScale : 1.f);
+	const float EffectiveMaxForwardSpeed = HAL_DRIVE_VALUE(MaxForwardSpeed) * CurrentMovementScales.Y * (bSpraying ? CurrentMovement.WaterJet.ForwardLimitScale : 1.f);
 	const float EffectiveMaxReverseSpeed = MaxReverseSpeed * CurrentMovementScales.Y;
 
 	float RequestedAcceleration = 0.0f;
@@ -1276,7 +1279,7 @@ void UArcadeVehicleMovementComponent::ApplyLongitudinalForces(
 	{
 		if (CurrentForwardSpeed > ReverseEngageSpeed)
 		{
-			RequestedAcceleration = -BrakeDeceleration * InputCommand.Brake;
+			RequestedAcceleration = -HAL_DRIVE_VALUE(BrakeDeceleration) * InputCommand.Brake;
 		}
 		else if (bMovementDriveAllowed && !CurrentMovement.Overdrive.IsDriving(CurrentMovementServerFrame) && CurrentForwardSpeed > -EffectiveMaxReverseSpeed)
 		{
@@ -1287,7 +1290,7 @@ void UArcadeVehicleMovementComponent::ApplyLongitudinalForces(
 	{
 		if (CurrentForwardSpeed < -ReverseEngageSpeed)
 		{
-			RequestedAcceleration = BrakeDeceleration * InputCommand.Throttle;
+			RequestedAcceleration = HAL_DRIVE_VALUE(BrakeDeceleration) * InputCommand.Throttle;
 		}
 		else if (bMovementDriveAllowed && CurrentForwardSpeed < EffectiveMaxForwardSpeed)
 		{
@@ -1303,7 +1306,7 @@ void UArcadeVehicleMovementComponent::ApplyLongitudinalForces(
 	}
 	// Base drag/braking remain independent. An unknown replay frame cannot
 	// impose a guessed speed cap; known zero scales still use normal corrections.
-	float ResistanceAcceleration = -CurrentForwardSpeed * CoastingDragRate;
+	float ResistanceAcceleration = -CurrentForwardSpeed * HAL_DRIVE_VALUE(CoastingDragRate);
 	const float CorrectionRate = CurrentMovement.Overdrive.IsRecovering(CurrentMovementServerFrame)
 		? FMath::Min(FMath::Max(OverspeedCorrectionRate, 5.f / CurrentMovement.Overdrive.RecoverySeconds), 1.f / FMath::Max(DeltaTime, SMALL_NUMBER))
 		: OverspeedCorrectionRate;
@@ -1326,8 +1329,8 @@ void UArcadeVehicleMovementComponent::ApplyLateralGrip(
 	const FVector& RightDirection,
 	float CurrentLateralSpeed)
 {
-	const float GripRate = (InputCommand.bHandbrake ? HandbrakeGripRate : LateralGripRate) * CurrentMovementScales.Z;
-	const float GripLimit = MaxLateralGripAcceleration * CurrentMovementScales.Z;
+	const float GripRate = (InputCommand.bHandbrake ? HAL_DRIVE_VALUE(HandbrakeGripRate) : HAL_DRIVE_VALUE(LateralGripRate)) * CurrentMovementScales.Z;
+	const float GripLimit = HAL_DRIVE_VALUE(MaxLateralGripAcceleration) * CurrentMovementScales.Z;
 	const float GripAcceleration = FMath::Clamp(
 		-CurrentLateralSpeed * GripRate,
 		-GripLimit,
@@ -1352,23 +1355,25 @@ void UArcadeVehicleMovementComponent::ApplySteering(
 		return;
 	}
 	const float AbsoluteSpeed = FMath::Abs(CurrentForwardSpeed);
-	float SteeringAuthority = FMath::Clamp(AbsoluteSpeed / FMath::Max(FullSteeringSpeed, 1.0f), 0.0f, 1.0f);
+	float SteeringAuthority = FMath::Clamp(AbsoluteSpeed / FMath::Max(HAL_DRIVE_VALUE(FullSteeringSpeed), 1.0f), 0.0f, 1.0f);
 
 	// Apply the floor before high-speed fading so fast drifting keeps its existing behavior.
 	if (InputCommand.bHandbrake && FMath::Abs(InputCommand.Steering) > KINDA_SMALL_NUMBER)
 	{
 		SteeringAuthority = FMath::Max(
 			SteeringAuthority,
-			FMath::Clamp(HandbrakeMinimumSteeringAuthority, 0.0f, 1.0f));
+			FMath::Clamp(HAL_DRIVE_VALUE(HandbrakeMinimumSteeringAuthority), 0.0f, 1.0f));
 	}
 
-	if (AbsoluteSpeed > HighSpeedSteeringStart && MaxForwardSpeed > HighSpeedSteeringStart)
+	const float FadeStart = HAL_DRIVE_VALUE(HighSpeedSteeringStart);
+	const float SpeedLimit = HAL_DRIVE_VALUE(MaxForwardSpeed);
+	if (AbsoluteSpeed > FadeStart && SpeedLimit > FadeStart)
 	{
 		const float HighSpeedAlpha = FMath::Clamp(
-			(AbsoluteSpeed - HighSpeedSteeringStart) / (MaxForwardSpeed - HighSpeedSteeringStart),
+			(AbsoluteSpeed - FadeStart) / (SpeedLimit - FadeStart),
 			0.0f,
 			1.0f);
-		SteeringAuthority *= FMath::Lerp(1.0f, HighSpeedSteeringScale, HighSpeedAlpha);
+		SteeringAuthority *= FMath::Lerp(1.0f, HAL_DRIVE_VALUE(HighSpeedSteeringScale), HighSpeedAlpha);
 	}
 
 	// A small wall rebound should not invert a stationary handbrake pivot.
@@ -1378,12 +1383,12 @@ void UArcadeVehicleMovementComponent::ApplySteering(
 	const float TravelDirection = CurrentForwardSpeed < ReverseSteeringThreshold ? -1.0f : 1.0f;
 	const float SteeringMultiplier = InputCommand.bHandbrake ? HandbrakeSteeringMultiplier : 1.0f;
 	const float OverdriveSteering = CurrentMovement.Overdrive.SteeringAt(CurrentMovementServerFrame);
-	const float DampingRate = InputCommand.bHandbrake ? HandbrakeYawDampingRate : YawDampingRate;
+	const float DampingRate = InputCommand.bHandbrake ? HAL_DRIVE_VALUE(HandbrakeYawDampingRate) : HAL_DRIVE_VALUE(YawDampingRate);
 
 	const float SteeringAcceleration =
 		InputCommand.Steering
 		* TravelDirection
-		* SteeringAngularAcceleration
+		* HAL_DRIVE_VALUE(SteeringAngularAcceleration)
 		* SteeringAuthority
 		* SteeringMultiplier * OverdriveSteering;
 	const float DampingAcceleration = -CurrentYawRate * DampingRate;
@@ -1395,6 +1400,29 @@ void UArcadeVehicleMovementComponent::ApplySteering(
 
 	FPhysicsInterface::AddTorque_AssumesLocked(Body.GetPhysicsActor(),
 		GroundNormal * YawAcceleration, false, true, true);
+}
+
+#undef HAL_DRIVE_VALUE
+
+FHALDriveTuningValues UArcadeVehicleMovementComponent::GetAuthoredDriving() const
+{
+	// Component properties preserve the spawn configuration even after an editor writes the shared DA.
+	FArcadeVehicleConfig Config;
+	Config.Drive.ForwardAcceleration = ForwardAcceleration;
+	Config.Drive.MaxForwardSpeed = MaxForwardSpeed;
+	Config.Drive.BrakeDeceleration = BrakeDeceleration;
+	Config.Drive.CoastingDragRate = CoastingDragRate;
+	Config.Grip.LateralGripRate = LateralGripRate;
+	Config.Grip.HandbrakeGripRate = HandbrakeGripRate;
+	Config.Grip.MaxLateralGripAcceleration = MaxLateralGripAcceleration;
+	Config.Steering.SteeringAngularAcceleration = SteeringAngularAcceleration;
+	Config.Steering.HandbrakeYawDampingRate = HandbrakeYawDampingRate;
+	Config.Steering.HighSpeedSteeringStart = HighSpeedSteeringStart;
+	Config.Steering.HighSpeedSteeringScale = HighSpeedSteeringScale;
+	Config.Steering.YawDampingRate = YawDampingRate;
+	Config.Steering.FullSteeringSpeed = FullSteeringSpeed;
+	Config.Steering.HandbrakeMinimumSteeringAuthority = HandbrakeMinimumSteeringAuthority;
+	return FHALDriveTuningValues::From(Config);
 }
 
 bool UArcadeVehicleMovementComponent::ApplyConfiguration(const FArcadeVehicleConfig& Config)

@@ -4,6 +4,7 @@
 #include "HALOverdriveMotion.h"
 #include "HALSideShiftMotion.h"
 #include "HALHookMotion.h"
+#include "DrivingTuning/HALDriveTuningValues.h"
 #include "HALMovementTypes.generated.h"
 
 /** Optional regional yaw acceleration. Zero amplitude preserves the original slippery-area behavior. */
@@ -100,6 +101,7 @@ struct HAL_FUTURE_CREATION_API FHALMovementSnapshot
 	UPROPERTY() FHALGravityDrive GravityDrive;
 	UPROPERTY() FHALHookMotion Hook;
 	UPROPERTY() FHALWaterJetDrive WaterJet;
+	UPROPERTY() FHALDriveTuningValues DriveTuning;
 	UPROPERTY() float GripScale = 1;
 	/** Legacy/native callers may supply constant scales. The GAS bridge supplies all three channels. */
 	UPROPERTY() bool bHasAreaState = false;
@@ -127,8 +129,8 @@ struct HAL_FUTURE_CREATION_API FHALMovementTimeline
 {
 	GENERATED_BODY()
 	static constexpr int32 MaximumEntries = 256;
-	/** Version 14 includes continuous water jet recoil on the physics timeline. */
-	static constexpr uint8 CurrentFormat = 14;
+	/** Version 15 carries optional per-avatar driving trials through physics rewind. */
+	static constexpr uint8 CurrentFormat = 15;
 	UPROPERTY() uint8 FormatVersion = CurrentFormat;
 	UPROPERTY() FGuid Epoch;
 	UPROPERTY() int32 StartFrame = INDEX_NONE;

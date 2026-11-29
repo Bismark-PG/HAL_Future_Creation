@@ -129,7 +129,7 @@ namespace
 					.HeaderContent()[SNew(STextBlock).Text(Txt(Group)).Font(FCoreStyle::GetDefaultFontStyle("Bold", 11))]
 					.BodyContent()[Rows]];
 			}
-			Right->AddSlot().AutoHeight().Padding(0,5)[SNew(STextBlock).AutoWrapText(true).ColorAndOpacity(Amber)
+			Right->AddSlot().AutoHeight().Padding(0,5)[SNew(STextBlock).Tag(TEXT("CameraTuner.Status")).AutoWrapText(true).ColorAndOpacity(Amber)
 				.Text_Lambda([this]{ return FText::FromString(Message.IsEmpty() ? (Session->HasEdits() ? TEXT("试调尚未写回") : TEXT("试调值与 DA 一致")) : Message); })];
 			auto SaveButton = Button(TEXT("写回 DA"), [this]{ Session->Save(Message); Refresh(true); });
 			SaveButton->SetEnabled(TAttribute<bool>::CreateLambda([this]{ return bValidTrial && Session->HasEdits(); }));

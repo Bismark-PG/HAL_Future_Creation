@@ -2,7 +2,7 @@
 
 #if WITH_EDITOR
 #include "../HALCameraConfig.h"
-#include "Misc/SecureHash.h"
+#include "../Tuning/HALTuningAssetWriter.h"
 #include "UObject/StrongObjectPtr.h"
 
 struct FHALCameraField
@@ -27,7 +27,6 @@ public:
 	bool Save(FString& Message);
 private:
 	TStrongObjectPtr<UHALCameraConfig> Asset, Baseline, Draft;
-	FString Filename;
-	FMD5Hash Fingerprint;
+	FHALTuningAssetWriter Writer;
 };
 #endif

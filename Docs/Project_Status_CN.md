@@ -1,6 +1,10 @@
 # HAL Future Creation：项目状态与接续入口
 
-**2026-11-29　单人相机调参面板已接入编辑器和本地游戏窗口。** 编辑器用 **Tools → HAL Camera Tuner**，PIE 或本地 Host／Client 按 **F7**。五个比赛预设均支持定格、拖时间轴、循环和同帧 A/B 对比。构图、目标、跟随和观察参数可实时试调，点击 **写回 DA** 才保存。本轮已通过 Win64 Editor／Game 构建、12 项编辑器回归和已连接主客端各 1 项窗口回归。已用临时 DA 验证持久化，并核对正式相机 DA 文件校验值。下一步由设计在预设内选定参数，再用真人四人局确认驾驶手感。[使用说明、画面与验证](Presentation/MVPB_Dynamic_Camera_Plan_CN_v0.1.md#camera-tuning-presets)
+**2026-11-29　驾驶手感调参侧栏已接入正式比赛与单车测试场。** F6 编辑／试车，F5 切换当前车型 DA 与试调值。基础六项和进阶五组按约定开放，写回由玩家手动触发。UE 5.8.3 Win64 Development Editor／Game 均编译通过。编辑器回归 11/11；正式 `MVPB_Match` 双进程 Host／Client 各 1/1，通过 80 ms 主机出站延迟下的逐车物理对比和驾驶输入恢复。`Fred_TestScene` 通过 Car07 换 Car04 及实际按钮写回隔离 DA 两项窗口测试，12 份正式车型 DA 保持原值。四人真人手感验收待团队试车。[按键、参数与验证记录](Movement/MVPB_Driving_Tuner_CN.md)
+
+**2026-11-29　相机调参面板已修复本机双端「写回 DA」崩溃。** Windows 占用目标文件时会提示并保留试调，解除占用后可直接重试。已按设计确认恢复正式 `DA_Camera_Default` 的基础距离 2000 cm、主球权重 5、主球全权距离 2400 cm，并用独立进程核对了全部 37 个面板参数。Win64 Editor／Game 构建均通过，恢复后的配置通过 12 项编辑器回归。已连接的本地 Host／Client 各通过 2 项窗口回归，覆盖真实按钮写回、占用和重试。新构图的驾驶手感待真人四人局确认。[使用说明、画面与验证](Presentation/MVPB_Dynamic_Camera_Plan_CN_v0.1.md#camera-tuning-presets)
+
+编辑器入口为 **Tools → HAL Camera Tuner**，PIE 或本地 Host／Client 按 **F7**。五个比赛预设均支持定格、拖时间轴、循环和同帧 A/B 对比。构图、目标、跟随和观察参数可实时试调，点击 **写回 DA** 才保存。
 
 **2026-11-29　带底色的填充血条已提供配置步骤，尚未修改蓝图。** 当前背景为No Draw Type，需启用深紫背景、浅白填充并去除外层描边／内边距；现有HP接线保留。[配置说明](Presentation/Match_Countdown_HUD_CN.md#playerstatus-health-fill-20261129)
 

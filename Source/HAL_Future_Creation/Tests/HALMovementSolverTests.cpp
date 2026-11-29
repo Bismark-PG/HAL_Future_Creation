@@ -207,6 +207,16 @@ bool FHALMovementSolverTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Replay retains the exact gravity source"),GravityReplay.Value.GravityDrive.Source == Gravity.GravityDrive.Source);
 	Run(TEXT("Unknown replay adds no drive"), [=](){ Drive(false,0,0); },0);
 	Run(TEXT("Unknown replay does not invent a speed cap"), [=](){ Drive(false,2700,0); },2700);
+	FHALMovementSnapshot Tuning;
+	Tuning.Epoch = Epoch;
+	Tuning.Revision = 4;
+	Tuning.DriveTuning = FHALDriveTuningValues::From(Config);
+	Tuning.DriveTuning.Values[int32(EHALDriveField::ForwardAcceleration)] = 2700.f;
+	TestTrue(TEXT("Publish per-vehicle trial"),Movement->QueueMovementParameters(Tuning));
+	const auto TrialFrame = Run(TEXT("B trial changes integrated forward velocity"),[=](){ Drive(false,0); },45);
+	Publish(5,1,1);
+	Run(TEXT("A restores original forward velocity"),[=](){ Drive(false,0); },30);
+	Run(TEXT("Rewind retains historical B after returning to A"),[=](){ Drive(false,0,TrialFrame.LocalFrame); },45);
 	// Exercise source selection and cleanup through the real GT -> authority -> solver adapter.
 	auto* State = World->SpawnActor<AHALPlayerState>(); auto* ASC = State->GetHALAbilitySystemComponent();
 	auto* Bridge = NewObject<UHALMovementEffectBridge>(Actor); Actor->AddInstanceComponent(Bridge); Bridge->RegisterComponent();

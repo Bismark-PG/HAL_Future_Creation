@@ -2,10 +2,6 @@
 #if WITH_EDITOR
 #include "../TestVehiclePawn.h"
 #include "GameFramework/PlayerController.h"
-#include "HAL/FileManager.h"
-#include "Misc/PackageName.h"
-#include "UObject/Package.h"
-#include "UObject/SavePackage.h"
 
 namespace
 {
@@ -17,6 +13,7 @@ namespace
 		Result->SetFlags(RF_Transient);
 		return Result;
 	}
+
 }
 
 TConstArrayView<FHALCameraField> FHALCameraTuningSession::Fields()
@@ -79,12 +76,8 @@ UHALCameraConfig* FHALCameraTuningSession::ProfileFor(const APlayerController* C
 }
 
 FHALCameraTuningSession::FHALCameraTuningSession(UHALCameraConfig* InSource)
-	: Asset(InSource), Baseline(Scratch(InSource)), Draft(Scratch(InSource))
+	: Asset(InSource), Baseline(Scratch(InSource)), Draft(Scratch(InSource)), Writer(*InSource)
 {
-	if (FPackageName::DoesPackageExist(InSource->GetPackage()->GetName(), &Filename))
-	{
-		Fingerprint = FMD5Hash::HashFile(*Filename);
-	}
 }
 
 bool FHALCameraTuningSession::HasEdits() const
@@ -106,13 +99,6 @@ bool FHALCameraTuningSession::Save(FString& Message)
 {
 	if (!Draft->Validate(Message)) { return false; }
 	if (!HasEdits()) { Message = TEXT("试调值与 DA 一致"); return false; }
-	UPackage* Package = Asset->GetPackage();
-	if (Filename.IsEmpty() || !Fingerprint.IsValid() || Package->IsDirty() ||
-		IFileManager::Get().IsReadOnly(*Filename) || FMD5Hash::HashFile(*Filename) != Fingerprint)
-	{
-		Message = TEXT("DA 有未保存修改、已在磁盘更改或不可写。请检查资产后重新打开面板。");
-		return false;
-	}
 	// Only transfer fields edited here. Keep asset references, migration data and project overrides.
 	auto Merged = TStrongObjectPtr<UHALCameraConfig>(Scratch(Asset.Get()));
 	for (const auto& Field : Fields())
@@ -126,7 +112,6 @@ bool FHALCameraTuningSession::Save(FString& Message)
 		Field.Write(*Merged, Field.Read(*Draft));
 	}
 	if (!Merged->Validate(Message)) { return false; }
-	Package->FullyLoad();
 	const TStrongObjectPtr<UHALCameraConfig> Before(Scratch(Asset.Get()));
 	auto Transfer = [&](const UHALCameraConfig& From)
 	{
@@ -135,22 +120,8 @@ bool FHALCameraTuningSession::Save(FString& Message)
 			if (Field.Read(*Draft) != Field.Read(*Baseline)) { Field.Write(*Asset, Field.Read(From)); }
 		}
 	};
-	Asset->Modify(false);
-	Transfer(*Merged);
-	Asset->PostEditChange();
-	FSavePackageArgs Args;
-	Args.TopLevelFlags = RF_Public | RF_Standalone;
-	if (!UPackage::SavePackage(Package, Asset.Get(), *Filename, Args))
-	{
-		Transfer(*Before);
-		Asset->PostEditChange();
-		Package->SetDirtyFlag(false);
-		Message = TEXT("保存失败，已还原内存中的 DA；试调值仍可继续编辑。");
-		return false;
-	}
-	Fingerprint = FMD5Hash::HashFile(*Filename);
+	if (!Writer.Save(*Asset, [&]{ Transfer(*Merged); }, [&]{ Transfer(*Before); }, Message)) { return false; }
 	Discard();
-	Message = FString::Printf(TEXT("已写回 %s"), *Asset->GetName());
 	return true;
 }
 #endif

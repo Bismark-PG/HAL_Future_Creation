@@ -6,6 +6,7 @@
 #include "GameFramework/PlayerController.h"
 #include "GameplayEffectTypes.h"
 #include "HALRoomTypes.h"
+#include "DrivingTuning/HALDriveTuningValues.h"
 #include "HALPlayerController.generated.h"
 
 class UHALDebugHUDWidget;
@@ -69,6 +70,16 @@ public:
 	UFUNCTION(Exec) void HALCameraStatus();
 	/** Local camera rehearsal in PIE and uncooked editor game windows. */
 	UFUNCTION(Exec) void HALCameraTuner();
+	UFUNCTION(Exec) void HALDriveTuner();
+	UFUNCTION(Exec) void HALDriveCompare();
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+	bool IsDriveTunerEditing() const { return bDriveTunerEditing; }
+	void SelectDrivingTrial(bool bTrial);
+	void QueueDrivingTrial(bool bImmediate);
+	void SaveDrivingTrial();
+	const FString& GetDrivingTunerMessage() const { return DriveTunerMessage; }
+#endif
+	virtual void SetPawn(APawn* InPawn) override;
 #if WITH_EDITOR
 	bool IsCameraTunerOpen() const { return CameraTunerPanel.IsValid(); }
 #endif
@@ -113,6 +124,21 @@ protected:
 	/** Optional Designer subclass. None uses the native countdown-only HUD. */
 	UPROPERTY(EditDefaultsOnly, Category="Match|UI") TSubclassOf<UHALMatchHUDWidget> MatchHUDClass;
 private:
+	UFUNCTION(Server, Reliable) void ServerDriveTuning(APawn* ExpectedPawn, FGuid Epoch, uint32 RequestId, const FHALDriveTuningValues& Values);
+	UFUNCTION(Client, Reliable) void ClientDriveTuningResult(APawn* ExpectedPawn, uint32 RequestId, bool bAccepted);
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+	void EndDriveTuning(bool bRestoreInput);
+	void RestoreDrivingInput();
+	void SendDrivingTrial();
+	TSharedPtr<class FHALDriveTuningSession> DriveSession;
+	TSharedPtr<class SWidget> DrivePanel;
+	TWeakPtr<class SWidget> DrivePreviousFocus;
+	TWeakObjectPtr<APawn> DriveTuningPawn;
+	FTimerHandle DriveSendTimer;
+	FString DriveTunerMessage;
+	uint32 DriveRequestId = 0;
+	bool bDriveTunerEditing = false, bDrivePreviousCursor = false, bDrivePreviousUIOnly = false;
+#endif
 #if WITH_EDITOR
 	void CloseCameraTuner(bool bRestoreInput);
 	TSharedPtr<class SWidget> CameraTunerPanel;

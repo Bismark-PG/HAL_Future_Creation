@@ -113,6 +113,17 @@ void UHALMovementEffectBridge::EndWaterJet(FGuid Activation)
 		bDirty = true;
 	}
 }
+bool UHALMovementEffectBridge::SetDriveTuning(const FHALDriveTuningValues& Values)
+{
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+	if (!GetOwner()->HasAuthority() || !Epoch.IsValid() || !Values.IsValid()) { return false; }
+	if (DriveTuning != Values) { DriveTuning = Values; bDirty = true; }
+	return true;
+#else
+	return false;
+#endif
+}
+
 void UHALMovementEffectBridge::Unbind()
 {
 	if (ASC)
@@ -134,6 +145,7 @@ void UHALMovementEffectBridge::Unbind()
 	DragDrive = {};
 	HookMotion = {};
 	WaterJet = {};
+	DriveTuning = {};
 	if (GetOwner()->HasAuthority() && Epoch.IsValid()) { Epoch.Invalidate(); GetOwner()->ForceNetUpdate(); }
 	if (Movement) { Movement->ConfigureMovementEffects({}, History, GetOwner()->HasAuthority(), BoundPlayerId); }
 }
@@ -164,6 +176,7 @@ void UHALMovementEffectBridge::Flush(UWorld* World, ELevelTick TickType, float D
 	Snapshot.Overdrive = Overdrive;
 	Snapshot.SideShift = SideShift;
 	Snapshot.Hook = HookMotion;
+	Snapshot.DriveTuning = DriveTuning;
 	if (!bFlowBlocked) { Snapshot.WaterJet = WaterJet; }
 	Snapshot.Overdrive.bStunned = Overdrive.bActive && ASC->IsStunned();
 	Snapshot.GravityDrive = ASC->HasMatchingGameplayTag(HALGameplayTags::State_Movement_Drag) ? DragDrive : FHALGravityDrive{};
@@ -191,6 +204,7 @@ void UHALMovementEffectBridge::Flush(UWorld* World, ELevelTick TickType, float D
 		&& LastPublished.SideShift == Snapshot.SideShift
 		&& LastPublished.Hook == Snapshot.Hook
 		&& LastPublished.WaterJet == Snapshot.WaterJet
+		&& LastPublished.DriveTuning == Snapshot.DriveTuning
 		&& LastPublished.GravityDrive == Snapshot.GravityDrive
 		&& LastPublished.AreaSway == Snapshot.AreaSway
 		&& SameTarget(LastPublished.AreaAcceleration, Snapshot.AreaAcceleration)

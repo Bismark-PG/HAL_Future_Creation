@@ -36,6 +36,7 @@ public:
 
 	/** Initialization only; never resets gameplay state after BeginPlay. */
 	bool ApplyConfiguration(const FArcadeVehicleConfig& Config);
+	FHALDriveTuningValues GetAuthoredDriving() const;
 
 #if WITH_EDITOR
 	virtual bool CanEditChange(const FProperty* Property) const override;

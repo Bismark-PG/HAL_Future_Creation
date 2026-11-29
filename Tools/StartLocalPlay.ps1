@@ -52,7 +52,9 @@ try {
     $logDir = Join-Path $projectRoot 'Saved\LocalMultiplayer'
     [void][IO.Directory]::CreateDirectory($logDir)
     $logPath = Join-Path $logDir ('{0}-{1:yyyyMMdd-HHmmss-fff}-{2}.log' -f $windowName,(Get-Date),$PID)
+    # Let the other local editor-game window replace an asset while this window still reads its old version.
     $gameArgs = @('"{0}"' -f $ProjectPath) + @($url,'-game','-windowed','-ResX=960','-ResY=540',
+        '-ini:Engine:[ConsoleVariables]:file.allowdeleteopenfiles=1',
         '-multiprocess','-NoLiveCoding','-nosplash',("-ini:Game:[/Script/EngineSettings.GeneralProjectSettings]:ProjectDisplayedTitle=$windowName"),
         ('-abslog="{0}"' -f $logPath))
     if ($isHostRole) {

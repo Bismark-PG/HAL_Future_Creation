@@ -114,13 +114,21 @@ bool UHALPracticeRoomWidget::ShouldUseMenuInput()
 	const bool Initialized=Vehicle && Vehicle->IsLocalInputInitialized();
 	return MenuVisible() || !Initialized;
 }
-#if WITH_EDITOR
+#if WITH_EDITOR || (!UE_BUILD_SHIPPING && !UE_BUILD_TEST)
 FReply UHALPracticeRoomWidget::NativeOnPreviewKeyDown(const FGeometry& Geometry, const FKeyEvent& Event)
 {
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+	if (Event.GetKey()==EKeys::F6 && !Event.IsRepeat())
+	{
+		if (auto* PC=GetOwningPlayer<AHALPlayerController>(); PC && PC->GetPawn()) { PC->HALDriveTuner(); return FReply::Handled(); }
+	}
+#endif
+#if WITH_EDITOR
 	if (Event.GetKey()==EKeys::F7 && !Event.IsRepeat())
 	{
 		if (auto* PC=GetOwningPlayer<AHALPlayerController>()) { PC->HALCameraTuner(); return FReply::Handled(); }
 	}
+#endif
 	return Super::NativeOnPreviewKeyDown(Geometry,Event);
 }
 #endif
@@ -130,6 +138,9 @@ void UHALPracticeRoomWidget::RefreshInput()
 	TGuardValue<bool> RefreshGuard(bRefreshingView,true);
 	RefreshPresentation();
 	auto* PC=GetOwningPlayer<AHALPlayerController>(); if (!PC || !PC->GetLocalPlayer()) { return; }
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+	if (PC->IsDriveTunerEditing()) { bInputModeKnown=false; PublishRoomView(); return; }
+#endif
 #if WITH_EDITOR
 	if (PC->IsCameraTunerOpen()) { bInputModeKnown=false; PublishRoomView(); return; }
 #endif

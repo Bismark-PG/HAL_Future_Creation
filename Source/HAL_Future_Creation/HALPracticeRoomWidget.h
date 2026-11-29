@@ -14,7 +14,7 @@ public:
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
 	virtual void BackMenu() override;
-#if WITH_EDITOR
+#if WITH_EDITOR || (!UE_BUILD_SHIPPING && !UE_BUILD_TEST)
 	virtual FReply NativeOnPreviewKeyDown(const FGeometry& Geometry, const FKeyEvent& Event) override;
 #endif
 	virtual bool HorizontalMenu(int32 Direction) override;

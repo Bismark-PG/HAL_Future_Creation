@@ -9,6 +9,9 @@
 #include "UObject/Package.h"
 #include "UObject/Linker.h"
 #include "UObject/SavePackage.h"
+#if PLATFORM_WINDOWS
+#include "Windows/WindowsHWrapper.h"
+#endif
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALCameraPresetReplays, "HAL.FutureCreation.Camera.Tuner.Rehearsal",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -110,8 +113,40 @@ bool FHALCameraTunerWriteback::RunTest(const FString&)
 	Pkg->SetDirtyFlag(true);
 	TestFalse(TEXT("Protect pre-existing unsaved source edits"), Session.Save(Message));
 	Pkg->SetDirtyFlag(false);
+	FHALCameraTuningSession OtherWindow(Asset);
+	OtherWindow.Trial().BaseCamera.FieldOfView = 55;
+#if PLATFORM_WINDOWS
+	{
+		// Recreate the reported race after the access probe: the package writer itself must fail normally.
+		HANDLE Reader = INVALID_HANDLE_VALUE;
+		const FDelegateHandle OnChange = FCoreUObjectDelegates::OnObjectPropertyChanged.AddLambda(
+			[&](UObject* Object, FPropertyChangedEvent&)
+			{
+				if (Object == Asset && Reader == INVALID_HANDLE_VALUE)
+				{
+					Reader = ::CreateFileW(*File, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+						nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+				}
+			});
+		ON_SCOPE_EXIT {
+			FCoreUObjectDelegates::OnObjectPropertyChanged.Remove(OnChange);
+			if (Reader != INVALID_HANDLE_VALUE) { ::CloseHandle(Reader); }
+		};
+		AddExpectedMessage(TEXT("MoveFile was unable to move '.*DA_Test\\.uasset'"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 0);
+		AddExpectedMessage(TEXT("Error moving file '.*DA_Test\\.uasset'"), ELogVerbosity::Error);
+		AddExpectedMessage(TEXT("Failed to move '.*DA_Test\\.uasset' to temp directory"), ELogVerbosity::Warning);
+		AddExpectedMessage(TEXT("Error saving '.*DA_Test\\.uasset'"), ELogVerbosity::Warning);
+		TestFalse(TEXT("A late file lock returns an error without terminating Unreal"), Session.Save(Message));
+		TestTrue(TEXT("The package was locked during the actual save"), Reader != INVALID_HANDLE_VALUE);
+		TestTrue(TEXT("Late failure retains the draft and restores the clean source"),
+			Session.Trial().BaseCamera.FieldOfView == 58 && Asset->BaseCamera.FieldOfView == 73 && !Pkg->IsDirty()
+			&& FMD5Hash::HashFile(*File) == Before);
+	}
+#endif
 	if (!TestTrue(TEXT("Manual write commits valid draft"), Session.Save(Message))) { AddError(Message); return false; }
 	TestFalse(TEXT("Successful write becomes new comparison baseline"), Session.HasEdits());
+	TestFalse(TEXT("Older draft cannot overwrite another window's save"), OtherWindow.Save(Message));
+	TestTrue(TEXT("Rejected draft remains available for comparison"), OtherWindow.HasEdits());
 	if (!TestEqual(TEXT("Copy bytes for an independent package reload"), Files.Copy(*Reload, *File), uint32(COPY_OK))) { return false; }
 	const auto* FromDisk = LoadObject<UHALCameraConfig>(nullptr, *(Root + TEXT("Reload/DA_Test.DA_Test")));
 	if (!TestNotNull(TEXT("Reopen saved asset from disk"), FromDisk)) { return false; }

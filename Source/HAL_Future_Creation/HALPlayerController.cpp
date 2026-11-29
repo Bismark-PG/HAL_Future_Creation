@@ -43,6 +43,10 @@ AHALPlayerController::AHALPlayerController()
 void AHALPlayerController::SetupInputComponent()
 {
 	Super::SetupInputComponent();
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+	InputComponent->BindKey(EKeys::F6,IE_Pressed,this,&ThisClass::HALDriveTuner);
+	InputComponent->BindKey(EKeys::F5,IE_Pressed,this,&ThisClass::HALDriveCompare);
+#endif
 #if WITH_EDITOR
 	InputComponent->BindKey(EKeys::F7,IE_Pressed,this,&ThisClass::HALCameraTuner);
 #endif
@@ -114,6 +118,9 @@ void AHALPlayerController::CreateLocalDebugWidgets()
 
 void AHALPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+	EndDriveTuning(false);
+#endif
 #if WITH_EDITOR
 	CloseCameraTuner(false);
 #endif
