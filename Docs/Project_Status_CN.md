@@ -1,5 +1,7 @@
 # HAL Future Creation：项目状态与接续入口
 
+**2026-11-29　Fred 单车测试场已放置一对双向传送门。** 使用正式目录的 `BP_ArenaPortal` 和独立门环副本，位于大纲 `Gimmick/Portals`。已覆盖主球、五种特殊球、携球车辆、Car05 风眼和 Car12 飞镖。Car05 和携主球的 Car04 均通过左右 45° 斜入，出口可被车身局部堵住。UE 5.8.3 Win64 Development Editor／Game 构建通过；本机双进程在 80 ms 主机出站延迟下验证了客户端自车穿越和目标失锁，相关机制回归 25/25。正式比赛图仍沿用原布局。四人堵门与镜头手感待真人联测。[摆放、规则与复测方法](Combat/Arena_Portal_CN.md)
+
 **2026-11-29　驾驶手感调参侧栏已接入正式比赛与单车测试场。** F6 编辑／试车，F5 切换当前车型 DA 与试调值。基础六项和进阶五组按约定开放，写回由玩家手动触发。UE 5.8.3 Win64 Development Editor／Game 均编译通过。编辑器回归 11/11；正式 `MVPB_Match` 双进程 Host／Client 各 1/1，通过 80 ms 主机出站延迟下的逐车物理对比和驾驶输入恢复。`Fred_TestScene` 通过 Car07 换 Car04 及实际按钮写回隔离 DA 两项窗口测试，12 份正式车型 DA 保持原值。四人真人手感验收待团队试车。[按键、参数与验证记录](Movement/MVPB_Driving_Tuner_CN.md)
 
 **2026-11-29　相机调参面板已修复本机双端「写回 DA」崩溃。** Windows 占用目标文件时会提示并保留试调，解除占用后可直接重试。已按设计确认恢复正式 `DA_Camera_Default` 的基础距离 2000 cm、主球权重 5、主球全权距离 2400 cm，并用独立进程核对了全部 37 个面板参数。Win64 Editor／Game 构建均通过，恢复后的配置通过 12 项编辑器回归。已连接的本地 Host／Client 各通过 2 项窗口回归，覆盖真实按钮写回、占用和重试。新构图的驾驶手感待真人四人局确认。[使用说明、画面与验证](Presentation/MVPB_Dynamic_Camera_Plan_CN_v0.1.md#camera-tuning-presets)

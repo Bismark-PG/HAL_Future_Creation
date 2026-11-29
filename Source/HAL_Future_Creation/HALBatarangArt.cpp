@@ -90,7 +90,7 @@ void AHALBatarang::UpdateWake(float Age)
 {
 	const auto& Config = *State.Config;
 	const float Head = FMath::Clamp(Age/Config.FlightSeconds,0.f,1.f);
-	const float Tail = FMath::Max(0.f, Head - Config.WakeSeconds/Config.FlightSeconds);
+	const float Tail = FMath::Min(Head,FMath::Max(State.WakeStartFraction, Head - Config.WakeSeconds/Config.FlightSeconds));
 	const FVector HeadPoint = FlightPoint(Head);
 	Wake->SetWorldLocation(HeadPoint);
 	auto* Mesh = Wake->GetMesh();

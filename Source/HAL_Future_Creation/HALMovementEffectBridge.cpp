@@ -81,6 +81,15 @@ void UHALMovementEffectBridge::EndOverdriveMotion()
 
 void UHALMovementEffectBridge::SetSideShiftMotion(const FHALSideShiftMotion& Motion)
 { if(GetOwner()->HasAuthority()&&Motion.IsValid(false)) { SideShift=Motion; bDirty=true; } }
+void UHALMovementEffectBridge::TransformSideShift(const FTransform& Map)
+{
+	if (!SideShift.bActive || !GetOwner()->HasAuthority()) { return; }
+	SideShift.InitialForward = Map.TransformVectorNoScale(SideShift.InitialForward);
+	SideShift.Direction = Map.TransformVectorNoScale(SideShift.Direction);
+	SideShift.Origin = Map.TransformPosition(SideShift.Origin);
+	SideShift.InitialVelocity = Map.TransformVectorNoScale(SideShift.InitialVelocity);
+	bDirty = true;
+}
 void UHALMovementEffectBridge::EndSideShiftMotion()
 { if(SideShift.Activation.IsValid()) { SideShift.bActive=false; bDirty=true; } }
 void UHALMovementEffectBridge::ReleaseSideShiftDrift(FGuid Activation)

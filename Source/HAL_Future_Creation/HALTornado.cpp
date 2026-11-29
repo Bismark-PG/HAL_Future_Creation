@@ -1,4 +1,5 @@
 #include "HALTornado.h"
+#include "HALArenaPortal.h"
 #include "HALTornadoAbility.h"
 #include "HALSlipperyTrail.h"
 #include "HALGameFlowPermissions.h"
@@ -74,7 +75,7 @@ float FHALTornadoRules::PhaseProgress(double Age) const
 }
 FVector FHALTornadoState::PresentationGroundAt(double ServerSeconds) const
 {
-	if (bStopped) { return Ground; }
+	if (bStopped || bExitOccupied) { return Ground; }
 	const double ActiveStart = StartServerTime + Rules.GatherSeconds;
 	const double Duration = Rules.ActiveSeconds;
 	const double SampleTravel = FMath::Clamp(SampleServerTime - ActiveStart, 0., Duration);
@@ -254,12 +255,15 @@ void AHALTornado::Simulate(float DeltaSeconds)
 		FinishGameplay(); LastAge = Age; return;
 	}
 	if (R.Phase(Age) != EHALTornadoPhase::Active) { LastAge = Age; return; }
-	const FVector From = State.Ground;
+	FVector From = State.Ground;
+	auto* Portals = GetWorld()->GetSubsystem<UHALPortalWorld>();
 	const bool bWasStopped = State.bStopped;
+	const bool bWasWaiting = State.bExitOccupied;
 	double Remaining = FMath::Max(0., Age-FMath::Max(LastAge,double(R.GatherSeconds)));
 	while (!State.bStopped && Remaining > SMALL_NUMBER)
 	{
 		const float Step = float(FMath::Min(Remaining,.025)); Remaining -= Step;
+		State.bExitOccupied = false;
 		FVector Next = State.Ground+State.Direction*R.Speed*Step, Ground;
 		if (!GroundAt(*GetWorld(),this,R,Next,Ground) || FMath::Abs(Ground.Z-State.Ground.Z) > R.MaximumGroundStep)
 		{ State.bStopped = true; break; }
@@ -267,7 +271,39 @@ void AHALTornado::Simulate(float DeltaSeconds)
 		TArray<FHitResult> Hits; GetWorld()->SweepMultiByObjectType(Hits,State.Ground+Lift,Ground+Lift,FQuat::Identity,WorldObjects(),
 			FCollisionShape::MakeSphere(R.Radius),FCollisionQueryParams(SCENE_QUERY_STAT(TornadoWall),false,this));
 		float Limit = 1;
-		for (const auto& Hit : Hits) if (Solid(Hit) && Hit.ImpactNormal.Z < R.MinimumGroundNormalZ) { Limit = FMath::Min(Limit,Hit.Time); }
+		constexpr float EyeRadius = 12.f;
+		for (const auto& Hit : Hits)
+		{
+			if (!Solid(Hit) || Hit.ImpactNormal.Z >= R.MinimumGroundNormalZ) { continue; }
+			if (Hit.GetActor() && Hit.GetActor()->IsA<AHALArenaPortal>())
+			{
+				// The eye crosses a portal; its wide updraft may brush the jamb first.
+				FHitResult EyeHit;
+				const FVector EyeLift(0,0,EyeRadius+3.f);
+				if (Hit.GetComponent()->SweepComponent(EyeHit,State.Ground+EyeLift,Ground+EyeLift,
+					FQuat::Identity,FCollisionShape::MakeSphere(EyeRadius),false)) { Limit=FMath::Min(Limit,EyeHit.Time); }
+			}
+			else { Limit = FMath::Min(Limit,Hit.Time); }
+		}
+		FHALPortalCrossing Pass;
+		if (Portals && Portals->FindCrossing(*this,State.Ground,Ground,EyeRadius,Pass) && Pass.Fraction < Limit+UE_SMALL_NUMBER)
+		{
+			if (!Portals->HasSmallExit(Pass,*this,EyeRadius,FVector(0,0,EyeRadius+3)))
+			{
+				State.Ground = Pass.Intersection + Pass.EntrySide*4.*Pass.Entry->GetActorForwardVector();
+				State.bExitOccupied = true;
+				Pass.Entry->ShowPass(true);
+				break;
+			}
+			Contacts(From,Pass.Intersection,0.f);
+			State.Direction = Pass.Map.TransformVectorNoScale(State.Direction);
+			State.Ground = From = Pass.Map.TransformPosition(Pass.Intersection);
+			Remaining += Step*(1.-Pass.Fraction);
+			++State.PortalSequence;
+			Portals->Commit(*this,Pass);
+			ForceNetUpdate();
+			continue;
+		}
 		State.Ground = FMath::Lerp(State.Ground,Ground,Limit < 1 ? FMath::Max(0.f,Limit-.001f) : 1.f);
 		if (Limit < 1) { State.bStopped = true; }
 	}
@@ -275,7 +311,7 @@ void AHALTornado::Simulate(float DeltaSeconds)
 	{
 		State.SampleServerTime = State.StartServerTime + Age;
 		SetActorLocation(State.Ground);
-		if (State.bStopped) { ForceNetUpdate(); } // Wall, missing support or excessive ground step.
+		if (State.bStopped || State.bExitOccupied!=bWasWaiting) { ForceNetUpdate(); }
 	}
 	LastAge = Age;
 	Contacts(From,State.Ground,FMath::Min(DeltaSeconds,float(R.GatherSeconds+R.ActiveSeconds-Age)));
@@ -308,8 +344,9 @@ void AHALTornado::Tick(float DeltaSeconds)
 void AHALTornado::OnRep_State()
 {
 	SetActorTickEnabled(State.Activation.IsValid());
-	if (ClientTravelTime < 0. && State.Activation.IsValid())
+	if ((ClientTravelTime < 0. || DisplayPortalSequence != State.PortalSequence) && State.Activation.IsValid())
 	{
+		DisplayPortalSequence = State.PortalSequence;
 		ClientTravelTime = FMath::Clamp(ServerTime(), State.SampleServerTime, State.SampleServerTime + TornadoMaxUnconfirmedSeconds);
 		SetActorLocation(State.PresentationGroundAt(ClientTravelTime));
 	}

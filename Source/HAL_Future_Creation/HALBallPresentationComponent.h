@@ -25,6 +25,7 @@ public:
 	void Configure(const FHALBallPresentationConfig& InConfig);
 	/** Called at the existing authority state commit, before a holder's physics body can be removed. */
 	void NotifyStateChanged();
+	void ResetPortalDisplay() { RestoreVisual(); }
 	EHALBallVisualMode GetVisualMode() const { return Mode; }
 	uint32 GetPublishedSampleCount() const { return PublishedCount; }
 	uint32 GetReceivedSampleCount() const { return ReceivedCount; }

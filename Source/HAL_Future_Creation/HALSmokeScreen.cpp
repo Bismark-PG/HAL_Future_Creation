@@ -97,6 +97,10 @@ void AHALSmokeScreen::ClipPuff(FHALSmokePuff& P)
 		P.WallDistances[I]=uint16(FMath::FloorToInt(Distance));
 	}
 }
+void AHALSmokeScreen::OnVehiclePortal(ATestVehiclePawn& Vehicle)
+{
+	LastPositions.Remove(&Vehicle);
+}
 void AHALSmokeScreen::AddPuff(const FVector& Ground,float Age)
 {
 	if(Puffs.Num()>=Rules.MaximumPuffs) { return; }

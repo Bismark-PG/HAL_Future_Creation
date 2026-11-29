@@ -77,6 +77,7 @@ USTRUCT()
 struct HAL_FUTURE_CREATION_API FHALTornadoState
 {
 	GENERATED_BODY()
+	UPROPERTY() uint32 PortalSequence = 0;
 	UPROPERTY() FGuid Activation;
 	UPROPERTY() FHALTornadoRules Rules;
 	UPROPERTY() FHALTornadoFX FX;
@@ -85,6 +86,7 @@ struct HAL_FUTURE_CREATION_API FHALTornadoState
 	UPROPERTY() double StartServerTime = -1;
 	UPROPERTY() double SampleServerTime = -1;
 	UPROPERTY() bool bStopped = false;
+	UPROPERTY() bool bExitOccupied = false;
 
 	/** Cosmetic ground position on the straight active leg, relative to this authority sample. */
 	FVector PresentationGroundAt(double ServerSeconds) const;

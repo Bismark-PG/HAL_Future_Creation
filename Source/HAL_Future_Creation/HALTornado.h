@@ -45,6 +45,7 @@ private:
 	void FinishGameplay();
 	void UpdatePresentation(float DeltaSeconds);
 	UFUNCTION() void OnRep_State();
+	uint32 DisplayPortalSequence = 0;
 	UPROPERTY(ReplicatedUsing=OnRep_State) FHALTornadoState State;
 	UPROPERTY(Transient) TObjectPtr<UNiagaraComponent> Particles;
 	UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> Materials;

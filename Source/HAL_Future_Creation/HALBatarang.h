@@ -26,6 +26,8 @@ struct FHALBatarangState
 	UPROPERTY() FVector_NetQuantize10 Origin = FVector::ZeroVector;
 	UPROPERTY() float Yaw = 0;
 	UPROPERTY() int8 Mirror = 1;
+	/** The wake only draws the part of the arc travelled on this side of a portal. */
+	UPROPERTY() float WakeStartFraction = 0.f;
 	UPROPERTY() double PhaseStart = 0;
 	UPROPERTY() TObjectPtr<ATestVehiclePawn> Target;
 	UPROPERTY() FVector_NetQuantize10 LocalAnchor = FVector::ZeroVector;

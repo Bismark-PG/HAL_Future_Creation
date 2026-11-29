@@ -181,6 +181,15 @@ bool AHALElectricWallGimmick::ApplyContact(ATestVehiclePawn* Target,UPrimitiveCo
 	}
 	return true;
 }
+void AHALElectricWallGimmick::RestartPortalSweep(ATestVehiclePawn& Vehicle, const FVector& Before, const FVector& After)
+{
+	auto& Record = Contacts.FindOrAdd(&Vehicle);
+	Record = {};
+	Record.PreviousLocation = After;
+	Record.BeforePortal = Before;
+	Record.SampledAt = GetWorld()->GetTimeSeconds();
+}
+
 void AHALElectricWallGimmick::ScanContacts()
 {
 	if (!bReady || !IsContactActive()) { Contacts.Reset(); return; }
@@ -197,10 +206,18 @@ void AHALElectricWallGimmick::ScanContacts()
 		if (GetNetMode()==NM_Client && !V->IsLocallyControlled()) { continue; }
 		auto* Body = Cast<UPrimitiveComponent>(V->GetRootComponent()); if (!Body) { continue; }
 		auto* Movement=V->FindComponentByClass<UArcadeVehicleMovementComponent>();
-		const auto Pose=Movement ? Movement->GetContactObservation() : FVehicleContactObservation();
+		auto Pose=Movement ? Movement->GetContactObservation() : FVehicleContactObservation();
+		auto* Old = Contacts.Find(V);
+		if (Old && Old->BeforePortal.IsSet() && Pose.bValid)
+		{
+			// Async physics may still publish an entrance frame after the game thread has committed the exit.
+			if (FVector::DistSquared(Pose.Position,Old->BeforePortal.GetValue()) < FVector::DistSquared(Pose.Position,Body->GetComponentLocation()))
+			{ Pose.bValid=false; }
+			else { Old->BeforePortal.Reset(); }
+		}
 		const FVector Current = Pose.bValid ? Pose.Position : Body->GetComponentLocation();
 		const FQuat Rotation = Pose.bValid ? Pose.Rotation : Body->GetComponentQuat();
-		const auto* Old = Contacts.Find(V); const FVector Previous = Old && Old->SampledAt>=0 ? Old->PreviousLocation : Current;
+		const FVector Previous = Old && Old->SampledAt>=0 ? Old->PreviousLocation : Current;
 		// Query the scene using an explicit physics pose. Avoid pairwise body locks
 		// while the async solver is updating those same bodies.
 		TArray<FOverlapResult> Overlaps;

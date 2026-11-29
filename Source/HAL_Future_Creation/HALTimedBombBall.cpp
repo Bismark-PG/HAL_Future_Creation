@@ -151,6 +151,22 @@ void AHALTimedBombBall::OnContact(UPrimitiveComponent*, AActor* Other, UPrimitiv
 	Heading = Heading.MirrorByVector(N).GetSafeNormal2D();
 }
 
+void AHALTimedBombBall::OnPortalCrossed(const FTransform& Map, const FVector& Exit)
+{
+	Super::OnPortalCrossed(Map,Exit);
+	Heading = Map.TransformVectorNoScale(Heading);
+	if (Transfer.To) { Transfer = {}; } // The jaws are seated on the transported carrier.
+}
+
+void AHALTimedBombBall::ReleasePortalClaspSource(const ATestVehiclePawn& Vehicle)
+{
+	if (Transfer.FromCar!=&Vehicle) { return; }
+	FTransform OldHold;
+	const auto* Slot=Vehicle.FindComponentByClass<UBallControlComponent>();
+	if (Slot && Slot->GetControlTargetWorldTransform(OldHold)) { Transfer.From=OldHold.GetLocation(); }
+	Transfer.FromCar=nullptr;
+	ForceNetUpdate();
+}
 void AHALTimedBombBall::Patrol()
 {
 	const double Now = ServerNow();

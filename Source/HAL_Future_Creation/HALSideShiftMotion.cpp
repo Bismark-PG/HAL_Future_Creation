@@ -79,7 +79,28 @@ void FHALSideShiftMotion::Serialize(FArchive& Ar)
 
 void FHALSideShiftTurnState::TrackGameplayImpulse(const FHALSideShiftMotion& M,int32 Frame,const FVector& Impulse)
 {
-	if(Activation!=M.Activation) { *this={}; Activation=M.Activation; ArcBaseVelocity=FVector(M.InitialVelocity.X,M.InitialVelocity.Y,0); }
+	if(Activation!=M.Activation)
+	{
+		*this={}; Activation=M.Activation; ArcBaseVelocity=FVector(M.InitialVelocity.X,M.InitialVelocity.Y,0);
+		ReferenceOrigin=M.Origin; ReferenceYaw=M.InitialForward.Rotation().Yaw;
+	}
+	else if(Activation.IsValid())
+	{
+		const float Yaw = M.InitialForward.Rotation().Yaw;
+		const float Delta = FMath::FindDeltaAngleDegrees(ReferenceYaw,Yaw);
+		if (!M.Origin.Equals(ReferenceOrigin,.01) || !FMath::IsNearlyZero(Delta,.01f))
+		{
+			const FRotator Rotation(0,Delta,0);
+			ArcBaseVelocity = Rotation.RotateVector(ArcBaseVelocity);
+			if (bConsumed)
+			{
+				ArcOrigin = M.Origin + Rotation.RotateVector(ArcOrigin-ReferenceOrigin);
+				OriginYaw = FMath::UnwindDegrees(OriginYaw+Delta);
+				TargetYaw = FMath::UnwindDegrees(TargetYaw+Delta);
+			}
+			ReferenceOrigin=M.Origin; ReferenceYaw=Yaw;
+		}
+	}
 	if(M.IsSliding(Frame)||M.IsDrifting(Frame)) { ArcBaseVelocity+=FVector(Impulse.X,Impulse.Y,0); }
 }
 bool FHALSideShiftTurnState::Update(const FHALSideShiftMotion& M,int32 Frame,float Yaw,float Rate,float Steering,bool Held,float Dt,float& A,const FVector& Position,const FVector& GameplayImpulse)
@@ -118,7 +139,8 @@ bool FHALSideShiftTurnState::Update(const FHALSideShiftMotion& M,int32 Frame,flo
 }
 bool FHALSideShiftTurnState::IsValid() const
 {
-	return FMath::IsFinite(OriginYaw)&&FMath::IsFinite(TargetYaw)&&FMath::Abs(OriginYaw)<=180&&FMath::Abs(TargetYaw)<=180
+	return !ReferenceOrigin.ContainsNaN() && FMath::IsFinite(ReferenceYaw)
+		&& FMath::IsFinite(OriginYaw)&&FMath::IsFinite(TargetYaw)&&FMath::Abs(OriginYaw)<=180&&FMath::Abs(TargetYaw)<=180
 		&&FMath::IsFinite(ReleaseProgress)&&ReleaseProgress>=0&&ReleaseProgress<=1
 		&&FMath::IsFinite(ArcSpan)&&ArcSpan>=0&&ArcSpan<=2000&&!ArcOrigin.ContainsNaN()&&!ArcBaseVelocity.ContainsNaN()&&FMath::Abs(ArcBaseVelocity.Z)<.001
 		&&(ArcFrames==0?ArcStartFrame==INDEX_NONE:(ArcFrames>0&&ArcFrames<=300&&ArcStartFrame>=0))
@@ -126,7 +148,8 @@ bool FHALSideShiftTurnState::IsValid() const
 }
 bool FHALSideShiftTurnState::Equals(const FHALSideShiftTurnState& B) const
 {
-	return Activation==B.Activation&&bConsumed==B.bConsumed&&bHasTarget==B.bHasTarget&&bReleased==B.bReleased
+	return ReferenceOrigin.Equals(B.ReferenceOrigin,.05) && FMath::IsNearlyEqual(ReferenceYaw,B.ReferenceYaw,.05f)
+		&& Activation==B.Activation&&bConsumed==B.bConsumed&&bHasTarget==B.bHasTarget&&bReleased==B.bReleased
 		&&FMath::IsNearlyEqual(ReleaseProgress,B.ReleaseProgress,.0001f)
 		&&ArcStartFrame==B.ArcStartFrame&&ArcFrames==B.ArcFrames&&FMath::IsNearlyEqual(ArcSpan,B.ArcSpan,.05f)&&ArcOrigin.Equals(B.ArcOrigin,.05)&&ArcBaseVelocity.Equals(B.ArcBaseVelocity,.05)
 		&&FMath::Abs(FMath::FindDeltaAngleDegrees(OriginYaw,B.OriginYaw))<.05f&&FMath::Abs(FMath::FindDeltaAngleDegrees(TargetYaw,B.TargetYaw))<.05f;
@@ -134,6 +157,8 @@ bool FHALSideShiftTurnState::Equals(const FHALSideShiftTurnState& B) const
 void FHALSideShiftTurnState::Serialize(FArchive& Ar)
 {
 	Ar<<Activation<<OriginYaw<<TargetYaw<<bConsumed<<bHasTarget<<bReleased;
+	if (Activation.IsValid()) { Ar<<ReferenceOrigin<<ReferenceYaw; }
+	else if (Ar.IsLoading()) { ReferenceOrigin=FVector::ZeroVector; ReferenceYaw=0.f; }
 	Ar<<ArcStartFrame<<ArcFrames<<ArcSpan<<ArcOrigin<<ArcBaseVelocity<<ReleaseProgress;
 	if(!IsValid()) { Ar.SetError(); }
 }

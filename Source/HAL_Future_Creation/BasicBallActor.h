@@ -133,6 +133,9 @@ public:
 	void AddReleaseImpulse(const FVector& Impulse);
 	/** Server cleanup before a vehicle Pawn is destroyed; preserves a launched ball's stable PlayerId. */
 	virtual bool HandleVehicleExit(const AActor* LeavingVehicle);
+	/** Close the real entrance segment before moving; a contact ball may be consumed on this side. */
+	virtual bool PreparePortalCrossing(const FVector& Entry);
+	virtual void OnPortalCrossed(const FTransform& Map, const FVector& Exit);
 
 protected:
 	// Contact-carried balls change holder directly after both vehicle slots are ready.

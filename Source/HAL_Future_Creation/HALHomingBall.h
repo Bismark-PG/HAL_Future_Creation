@@ -54,6 +54,8 @@ public:
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
 	const ATestVehiclePawn* GetLockedVehicle() const;
+	void DropPortalLock();
+	virtual void OnPortalCrossed(const FTransform& Map, const FVector& Exit) override;
 	const UHALHomingBallDefinition* GetHomingType() const { return Cast<UHALHomingBallDefinition>(Definition); }
 protected:
 	virtual UHALSpecialBallDefinition* DefaultType() const override;

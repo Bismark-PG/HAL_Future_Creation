@@ -258,6 +258,11 @@ bool AHALSlipperyTrail::Intersects(TConstArrayView<FHALSlipperyTrailPoint> Path,
 	return false;
 }
 
+void AHALSlipperyTrail::OnVehiclePortal(ATestVehiclePawn& Vehicle)
+{
+	LastGround.Remove(&Vehicle);
+	if (GetOwner()==&Vehicle) { bLinkNext=false; }
+}
 void AHALSlipperyTrail::UpdateReceivers(float Age)
 {
 	TSet<TWeakObjectPtr<UHALMovementAreaReceiver>> Inside;

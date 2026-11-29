@@ -676,6 +676,15 @@ void ABasicBallActor::OnPhysicsRootHit(
 	ResolveLaunchedContact(OtherActor, OtherComponent, NormalImpulse, Hit);
 }
 
+bool ABasicBallActor::PreparePortalCrossing(const FVector& Entry)
+{
+	ProbeElectricWalls(Entry);
+	return !IsActorBeingDestroyed();
+}
+void ABasicBallActor::OnPortalCrossed(const FTransform& Map, const FVector& Exit)
+{
+	LastElectricProbePosition = Exit;
+}
 void ABasicBallActor::ProbeElectricWalls(const FVector& End)
 {
 	if (!HasAuthority() || !AllowsElectricWallCharge() || GetBallState()!=EBasicBallState::Launched) { return; }

@@ -143,6 +143,22 @@ void AHALHomingBall::OnAuthorityBallStateChanged(EBasicBallState Previous)
 	}
 }
 
+void AHALHomingBall::DropPortalLock()
+{
+	if (HasAuthority() && Flight.Target)
+	{
+		Flight.Target = nullptr;
+		PreviousOffset = FVector::ZeroVector;
+		bCrossedTarget = false;
+		ForceNetUpdate();
+	}
+}
+void AHALHomingBall::OnPortalCrossed(const FTransform& Map, const FVector& Exit)
+{
+	Super::OnPortalCrossed(Map,Exit);
+	Heading = Map.TransformVectorNoScale(Heading);
+	DropPortalLock();
+}
 void AHALHomingBall::UpdateFlightMovement()
 {
 	const auto& Type = *GetHomingType();

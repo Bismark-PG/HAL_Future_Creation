@@ -53,6 +53,7 @@ public:
 	/** Optional deferred-spawn configuration. Never changes geometry or rules mid-contact. */
 	bool Configure(const FHALElectricWallConfig& InConfig);
 	uint32 GetAcceptedContactCount() const { return AcceptedContactCount; }
+	void RestartPortalSweep(ATestVehiclePawn& Vehicle, const FVector& Before, const FVector& After);
 	uint32 GetPhysicsSourceId() const { return PhysicsSourceId; }
 	/** False for spherical fields, inactive walls, clients, or disabled/invalid charge settings. */
 	bool GetBallChargeParameters(float& BonusDamage,float& StunSeconds) const;
@@ -87,6 +88,7 @@ private:
 	struct FContactRecord
 	{
 		FVector PreviousLocation = FVector::ZeroVector;
+		TOptional<FVector> BeforePortal;
 		FVector IncomingPushDirection = FVector::ZeroVector;
 		FVector EntryLocation = FVector::ZeroVector;
 		bool bHasEntryLocation = false;

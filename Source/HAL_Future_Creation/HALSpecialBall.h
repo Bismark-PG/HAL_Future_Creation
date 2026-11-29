@@ -139,6 +139,9 @@ UCLASS(Abstract)
 class HAL_FUTURE_CREATION_API AHALContactSpecialBall : public AHALSpecialBall
 {
 	GENERATED_BODY()
+public:
+	virtual bool PreparePortalCrossing(const FVector& Entry) override;
+	virtual void OnPortalCrossed(const FTransform& Map, const FVector& Exit) override;
 protected:
 	virtual void OnAuthorityBallStateChanged(EBasicBallState Previous) override;
 	virtual void ResolveLaunchedContact(AActor* Other, UPrimitiveComponent* Body, FVector Impulse, const FHitResult& Hit) override;

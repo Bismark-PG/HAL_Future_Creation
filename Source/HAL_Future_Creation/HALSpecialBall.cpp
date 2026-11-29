@@ -380,6 +380,23 @@ bool AHALContactSpecialBall::FindFieldHit(const FVector& Start, const FVector& E
 	return bFound;
 }
 
+bool AHALContactSpecialBall::PreparePortalCrossing(const FVector& Entry)
+{
+	if (!Super::PreparePortalCrossing(Entry) || bConsumed) { return false; }
+	FHitResult Hit;
+	if (GetBallState() == EBasicBallState::Launched && FindFieldHit(LastFlightCenter,Entry,Hit))
+	{
+		ConsumeContact(Hit.GetActor(),Hit.ImpactPoint,Hit.ImpactNormal);
+		return !bConsumed && !IsActorBeingDestroyed();
+	}
+	LastFlightCenter = Entry;
+	return true;
+}
+void AHALContactSpecialBall::OnPortalCrossed(const FTransform& Map, const FVector& Exit)
+{
+	Super::OnPortalCrossed(Map,Exit);
+	LastFlightCenter = Exit;
+}
 void AHALContactSpecialBall::CheckFlight()
 {
 	if (bConsumed || GetBallState() != EBasicBallState::Launched) { return; }

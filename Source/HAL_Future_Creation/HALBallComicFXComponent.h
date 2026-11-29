@@ -125,6 +125,7 @@ public:
 	/** Called from charge RepNotify and authority commit, independently of ball ownership/state. */
 	void SyncElectricCharge();
 	bool IsTrailActive() const { return bTrailActive; }
+	void BreakPortalTrail();
 	bool IsAimActive() const { return bAimActive; }
 	EHALBallHoldRingPhase GetHoldRingPhase() const { return HoldPhase; }
 private:

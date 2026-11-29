@@ -66,6 +66,7 @@ class HAL_FUTURE_CREATION_API AHALTimedBombBall : public AHALSpecialBall
 	GENERATED_BODY()
 public:
 	AHALTimedBombBall();
+	void ReleasePortalClaspSource(const ATestVehiclePawn& Vehicle);
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void EndPlay(EEndPlayReason::Type Reason) override;
@@ -85,6 +86,7 @@ private:
 	void OnVehicleCollisions(const Chaos::FCollisionEventData& Events);
 	bool OnRam(ATestVehiclePawn& Driver, ATestVehiclePawn& Target, const FVector& DriverBefore, const FVector& TargetBefore);
 	void Patrol();
+	virtual void OnPortalCrossed(const FTransform& Map, const FVector& Exit) override;
 	void Detonate();
 	bool ResolveDueFuse();
 	void Paint();

@@ -21,6 +21,7 @@ public:
 	static bool ClearLine(const UWorld& World,const AActor* Ignore,const FVector& From,const FVector& To);
 	/** Same query on authority and clients; owner immunity only applies to the extra local screen veil. */
 	float Influence(const AActor& Target,bool bScreen,double Now,const FVector* Previous=nullptr) const;
+	void OnVehiclePortal(ATestVehiclePawn& Vehicle);
 	const TArray<FHALSmokePuff>& GetPuffs() const { return Puffs; }
 	const FHALSmokeScreenRules& GetRules() const { return Rules; }
 	const FHALSmokeScreenFX& GetFX() const { return FX; }

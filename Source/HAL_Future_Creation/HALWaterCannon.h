@@ -43,6 +43,7 @@ public:
 	AHALWaterCannon();
 	bool Start(UHALWaterCannonConfig& Config, const FVector& LocalNozzle);
 	bool AuthorizesBallContact(const ABasicBallActor& Ball) const;
+	void RestartPortalSweep(AActor& Traveller);
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void EndPlay(EEndPlayReason::Type Reason) override;
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;

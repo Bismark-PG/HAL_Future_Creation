@@ -504,6 +504,14 @@ void UHALBallComicFXComponent::SpawnTrailGhost(const FHALBallComicFXConfig& Comi
 	bTrailGhosts = true;
 }
 
+void UHALBallComicFXComponent::BreakPortalTrail()
+{
+	ReleaseTrailPath(0.f);
+	bTrailHasDirection = false;
+	bTrailLengthValid = false;
+	TrailRunCm = 0.;
+	if (TrailComponent && TrailComponent->IsActive()) { TrailComponent->ReinitializeSystem(); }
+}
 void UHALBallComicFXComponent::ReleaseTrailPath(float Seconds)
 {
 	for (int32 Index = 0; Index < TrailGhosts.Num(); ++Index)

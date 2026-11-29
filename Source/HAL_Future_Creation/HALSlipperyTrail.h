@@ -104,6 +104,7 @@ class AHALSlipperyTrail : public AActor
 public:
 	AHALSlipperyTrail();
 	static bool CanLay(const ATestVehiclePawn& Vehicle);
+	void OnVehiclePortal(ATestVehiclePawn& Vehicle);
 	static bool FindTailGround(const ATestVehiclePawn& Vehicle, const FHALSlipperyTrailEmission& Rules,
 		const FHALSlipperyTrailShape& InShape, FVector& Out, FVector* OutNormal = nullptr);
 	bool Start(const FHALSlipperyTrailShape& InShape, const FHALSlipperyTrailEmission& InEmission,

@@ -1,4 +1,5 @@
 #include "HALBatarang.h"
+#include "HALArenaPortal.h"
 #include "BasicBallActor.h"
 #include "CombatResolver.h"
 #include "Components/DynamicMeshComponent.h"
@@ -185,9 +186,32 @@ void AHALBatarang::Advance(double Now)
 	FCollisionQueryParams Query(SCENE_QUERY_STAT(BatarangFlight),false,GetOwner());
 	Query.AddIgnoredActor(this);
 	FVector From = FlightPoint(LastFlightFraction);
+	auto* Portals = GetWorld()->GetSubsystem<UHALPortalWorld>();
 	for (int32 I=1; I<=Steps; ++I)
 	{
-		const FVector To = FlightPoint(FMath::Lerp(LastFlightFraction,Fraction,float(I)/Steps));
+		const float StepEnd = FMath::Lerp(LastFlightFraction,Fraction,float(I)/Steps);
+		FVector To = FlightPoint(StepEnd);
+		FHALPortalCrossing Pass;
+		if (Portals && Portals->FindCrossing(*this,From,To,State.Config->SweepRadius,Pass))
+		{
+			if (Sweep(From,Pass.Intersection,Query,Now)) { return; }
+			if (!Portals->HasSmallExit(Pass,*this,State.Config->SweepRadius,FVector::ZeroVector))
+			{
+				const FVector Stop = Pass.Intersection + Pass.EntrySide*4.*Pass.Entry->GetActorForwardVector();
+				State.Origin += Stop-To;
+				From = Stop;
+				Pass.Entry->ShowPass(true);
+				ForceNetUpdate();
+				continue;
+			}
+			State.Origin = Pass.Map.TransformPosition(State.Origin);
+			State.Yaw = FMath::UnwindDegrees(State.Yaw + float(Pass.Map.Rotator().Yaw));
+			State.WakeStartFraction = StepEnd - float(1.-Pass.Fraction)*(Fraction-LastFlightFraction)/Steps;
+			From = Pass.Map.TransformPosition(Pass.Intersection);
+			To = FlightPoint(StepEnd);
+			Portals->Commit(*this,Pass);
+			ForceNetUpdate();
+		}
 		if (Sweep(From,To,Query,Now)) { return; }
 		From = To;
 	}

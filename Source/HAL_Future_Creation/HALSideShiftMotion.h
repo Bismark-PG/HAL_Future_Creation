@@ -64,6 +64,9 @@ struct HAL_FUTURE_CREATION_API FHALSideShiftTurnState
 	UPROPERTY() int32 ArcFrames = 0;
 	UPROPERTY() float ArcSpan = 0;
 	UPROPERTY() FVector ArcOrigin = FVector::ZeroVector;
+	/** Launch reference used by this replayable latch, so a portal can rebase an active arc. */
+	UPROPERTY() FVector ReferenceOrigin = FVector::ZeroVector;
+	UPROPERTY() float ReferenceYaw = 0;
 	UPROPERTY() FVector ArcBaseVelocity = FVector::ZeroVector;
 	UPROPERTY() float ReleaseProgress = 1;
 	bool Update(const FHALSideShiftMotion& Motion,int32 Frame,float YawDegrees,float YawRate,float Steering,bool bHandbrake,float Delta,float& Acceleration,

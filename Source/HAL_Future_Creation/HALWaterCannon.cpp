@@ -238,6 +238,12 @@ void AHALWaterCannon::SampleJet(double Now)
 		}
 	}
 }
+void AHALWaterCannon::RestartPortalSweep(AActor& Traveller)
+{
+	if (&Traveller == GetOwner()) { PreviousBalls.Reset(); }
+	else if (auto* Ball = Cast<ABasicBallActor>(&Traveller)) { PreviousBalls.Remove(Ball); }
+}
+
 void AHALWaterCannon::SampleCrossingBalls(const FTransform& Aim, const FHALWaterJetView& Sample, TSet<TWeakObjectPtr<ABasicBallActor>>& Contacts)
 {
 	// A launched ball can cross the entire narrow jet between two game-thread samples.

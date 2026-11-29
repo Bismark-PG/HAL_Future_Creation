@@ -28,6 +28,7 @@ public:
 	void SetOverdriveMotion(const FHALOverdriveMotion& Motion);
 	void EndOverdriveMotion();
 	void SetSideShiftMotion(const FHALSideShiftMotion& Motion);
+	void TransformSideShift(const FTransform& Map);
 	void EndSideShiftMotion();
 	void ReleaseSideShiftDrift(FGuid Activation);
 	/** Receiver-selected Drag flow; published only while GAS grants State.Movement.Drag. */
