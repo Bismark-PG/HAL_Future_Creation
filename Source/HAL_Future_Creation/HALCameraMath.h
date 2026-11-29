@@ -3,6 +3,7 @@
 #include "Camera/CameraTypes.h"
 
 class UHALCameraConfig;
+struct FHALCameraTargetRule;
 enum class EHALCameraResetReason : uint8
 {
 	None, Explicit, Configuration, ControllerChanged, OwnerExit, Travel, InvalidProfile, InvalidView, InitialSample, Teleport
@@ -37,6 +38,8 @@ struct FHALCameraFrame
 };
 namespace HALCamera
 {
+	float TargetWeightAlpha(const UHALCameraConfig& Config, float DeltaSeconds);
+	float SampleTargetWeight(const FHALCameraTargetRule& Rule, const FVector& Own, const FVector& Position, float Previous, float Alpha);
 	HAL_FUTURE_CREATION_API bool IsLoggingEnabled();
 	HAL_FUTURE_CREATION_API const TCHAR* ResetReasonName(EHALCameraResetReason Reason);
 	/** Clear observation intent without discarding automatic framing history. */

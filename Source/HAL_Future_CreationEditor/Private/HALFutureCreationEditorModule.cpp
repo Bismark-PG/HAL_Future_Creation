@@ -12,6 +12,7 @@
 #include "VehicleAssetGenerator/HALVehicleAssetGenerator.h"
 #include "Framework/Docking/TabManager.h"
 #include "ToolMenus.h"
+#include "CameraTuning/SHALCameraTuner.h"
 #include "Widgets/Docking/SDockTab.h"
 
 #define LOCTEXT_NAMESPACE "HALFutureCreationEditor"
@@ -33,6 +34,14 @@ public:
 		PropertyEditor.RegisterCustomClassLayout(ATestVehiclePawn::StaticClass()->GetFName(),
 			FOnGetDetailCustomizationInstance::CreateStatic(&FHALVehicleInputDetails::MakeInstance));
 		PropertyEditor.NotifyCustomizationModuleChanged();
+		FGlobalTabmanager::Get()->RegisterNomadTabSpawner(TEXT("HALCameraTuner"),
+			FOnSpawnTab::CreateLambda([](const FSpawnTabArgs&) {
+				auto Tab = SNew(SDockTab).TabRole(ETabRole::NomadTab);
+				TWeakPtr<SDockTab> WeakTab = Tab;
+				Tab->SetContent(HALCameraTuning::MakePanel(HALCameraTuning::DefaultProfile(), nullptr, FVector2D(1920,1080),
+					FSimpleDelegate::CreateLambda([WeakTab]{ if (auto Open = WeakTab.Pin()) { Open->RequestCloseTab(); } })));
+				return Tab;
+			})).SetDisplayName(LOCTEXT("CameraTunerTab", "HAL Camera Tuner")).SetMenuType(ETabSpawnerMenuType::Hidden);
 		FGlobalTabmanager::Get()->RegisterNomadTabSpawner(TEXT("HALVehicleCollisionGenerator"),
 			FOnSpawnTab::CreateLambda([](const FSpawnTabArgs&) {
 				return SNew(SDockTab).TabRole(ETabRole::NomadTab) [ MakeHALVehicleCollisionGenerator() ];
@@ -65,6 +74,7 @@ public:
 			PropertyEditor->NotifyCustomizationModuleChanged();
 		}
 		UToolMenus::UnRegisterStartupCallback(this);
+		FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(TEXT("HALCameraTuner"));
 		if (UToolMenus::IsToolMenuUIEnabled()) { UToolMenus::UnregisterOwner(this); }
 		FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(TEXT("HALVehicleCollisionGenerator"));
 		FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(TEXT("HALVehicleAlignment"));
@@ -77,6 +87,10 @@ private:
 	{
 		FToolMenuOwnerScoped Owner(this);
 		UToolMenu* Menu = UToolMenus::Get()->ExtendMenu(TEXT("LevelEditor.MainMenu.Tools"));
+		Menu->FindOrAddSection(TEXT("HALTools"), LOCTEXT("Section", "HAL Tools")).AddMenuEntry(
+			TEXT("HALCameraTuner"), LOCTEXT("CameraTunerEntry", "HAL Camera Tuner"),
+			LOCTEXT("CameraTunerHint", "Rehearse five match camera scenarios and compare a tuning draft with the camera asset."),
+			FSlateIcon(), FUIAction(FExecuteAction::CreateLambda([] { FGlobalTabmanager::Get()->TryInvokeTab(FName(TEXT("HALCameraTuner"))); })));
 		Menu->FindOrAddSection(TEXT("HALTools"), LOCTEXT("Section", "HAL Tools")).AddMenuEntry(
 			TEXT("HALVehicleCollisionGenerator"), LOCTEXT("Entry", "HAL Vehicle Collision Generator"),
 			LOCTEXT("Hint", "Generate or update a convex collision mesh with its bottom fitted to the selected vehicle's tires."), FSlateIcon(),

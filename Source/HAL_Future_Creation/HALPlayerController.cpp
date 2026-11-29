@@ -43,6 +43,9 @@ AHALPlayerController::AHALPlayerController()
 void AHALPlayerController::SetupInputComponent()
 {
 	Super::SetupInputComponent();
+#if WITH_EDITOR
+	InputComponent->BindKey(EKeys::F7,IE_Pressed,this,&ThisClass::HALCameraTuner);
+#endif
 	InputComponent->BindKey(EKeys::Tab,IE_Pressed,this,&ThisClass::HandleRoomMenuTab);
 	InputComponent->BindKey(EKeys::Escape,IE_Pressed,this,&ThisClass::ToggleRoomMenu);
 	InputComponent->BindKey(EKeys::Gamepad_Special_Right,IE_Pressed,this,&ThisClass::ToggleRoomMenu);
@@ -111,6 +114,9 @@ void AHALPlayerController::CreateLocalDebugWidgets()
 
 void AHALPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+#if WITH_EDITOR
+	CloseCameraTuner(false);
+#endif
 	RemoveMatchHUD();
 	ClearRoundSpectator();
 	GetWorldTimerManager().ClearTimer(RoundReadyTimer);

@@ -114,12 +114,25 @@ bool UHALPracticeRoomWidget::ShouldUseMenuInput()
 	const bool Initialized=Vehicle && Vehicle->IsLocalInputInitialized();
 	return MenuVisible() || !Initialized;
 }
+#if WITH_EDITOR
+FReply UHALPracticeRoomWidget::NativeOnPreviewKeyDown(const FGeometry& Geometry, const FKeyEvent& Event)
+{
+	if (Event.GetKey()==EKeys::F7 && !Event.IsRepeat())
+	{
+		if (auto* PC=GetOwningPlayer<AHALPlayerController>()) { PC->HALCameraTuner(); return FReply::Handled(); }
+	}
+	return Super::NativeOnPreviewKeyDown(Geometry,Event);
+}
+#endif
 void UHALPracticeRoomWidget::RefreshInput()
 {
 	if (bRefreshingView) { return; }
 	TGuardValue<bool> RefreshGuard(bRefreshingView,true);
 	RefreshPresentation();
 	auto* PC=GetOwningPlayer<AHALPlayerController>(); if (!PC || !PC->GetLocalPlayer()) { return; }
+#if WITH_EDITOR
+	if (PC->IsCameraTunerOpen()) { bInputModeKnown=false; PublishRoomView(); return; }
+#endif
 	auto* Vehicle=Cast<ATestVehiclePawn>(PC->GetPawn());
 	const auto* M=Vehicle?Vehicle->FindComponentByClass<UArcadeVehicleMovementComponent>():nullptr;
 	const bool bAppActive=!FSlateApplication::IsInitialized() || FSlateApplication::Get().IsActive();

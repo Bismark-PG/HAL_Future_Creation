@@ -76,13 +76,13 @@ TArray<FHALCameraTarget> UHALDynamicCameraComponent::CollectTargets(const UHALCa
 	for (TActorIterator<ATestVehiclePawn> It(GetWorld()); It; ++It)
 	{ if (*It != GetOwner() && !It->IsActorBeingDestroyed() && It->GetPlayerState()) { Candidates.Add({*It,&C.OtherPlayers}); } }
 	TArray<FHALCameraTarget> Result; TSet<TWeakObjectPtr<AActor>> Seen;
-	const float Alpha = 1-FMath::Exp(-FMath::Clamp(Dt,0.f,C.MaximumSampleDelta)/C.WeightResponseSeconds);
+	const float Alpha = HALCamera::TargetWeightAlpha(C,Dt);
 	for (const auto& Candidate : Candidates)
 	{
 		AActor* Actor = Candidate.Key; const auto& Rule = *Candidate.Value; const FVector Position = CameraActorPoint(Actor);
 		if (Position.ContainsNaN()) { continue; }
 		Seen.Add(Actor); float& Weight = Weights.FindOrAdd(Actor);
-		Weight = FMath::Lerp(Weight,Rule.Evaluate(float(FVector::Dist2D(Own,Position))),Alpha);
+		Weight = HALCamera::SampleTargetWeight(Rule,Own,Position,Weight,Alpha);
 		const auto* Pawn = Cast<APawn>(Actor); const auto* PS = Pawn ? Pawn->GetPlayerState() : nullptr;
 		Result.Add({Position,Weight,Rule.ZoomInfluence,PS ? FString::Printf(TEXT("Player %d"),PS->GetPlayerId()) : TEXT("MainBall")});
 	}

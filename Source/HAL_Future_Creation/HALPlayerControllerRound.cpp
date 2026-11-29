@@ -26,6 +26,9 @@ void AHALPlayerController::TickActor(float DeltaSeconds,ELevelTick TickType,FAct
 }
 void AHALPlayerController::PreClientTravel(const FString& URL,ETravelType Type,bool Seamless)
 {
+#if WITH_EDITOR
+	CloseCameraTuner(false);
+#endif
 	if (IsLocalController())
 	{
 		RemoveMatchHUD();

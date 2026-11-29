@@ -44,6 +44,16 @@ EHALCameraResetReason HALCamera::GetReseedReason(const UHALCameraConfig& C,const
 	return FVector::DistSquared(Own,S.PreviousOwn)>FMath::Square(C.TeleportResetDistance)
 		?EHALCameraResetReason::Teleport:EHALCameraResetReason::None;
 }
+float HALCamera::TargetWeightAlpha(const UHALCameraConfig& Config, float DeltaSeconds)
+{
+	return 1.f - FMath::Exp(-FMath::Clamp(DeltaSeconds, 0.f, Config.MaximumSampleDelta) / Config.WeightResponseSeconds);
+}
+
+float HALCamera::SampleTargetWeight(const FHALCameraTargetRule& Rule, const FVector& Own, const FVector& Position, float Previous, float Alpha)
+{
+	return FMath::Lerp(Previous, Rule.Evaluate(float(FVector::Dist2D(Own, Position))), Alpha);
+}
+
 FMinimalViewInfo HALCamera::View(const UHALCameraConfig& C, const FVector& Focus, float Distance, float Aspect)
 {
 	const auto& Base = C.BaseCamera;

@@ -1,5 +1,7 @@
 # HAL Future Creation：项目状态与接续入口
 
+**2026-11-29　单人相机调参面板已接入编辑器和本地游戏窗口。** 编辑器用 **Tools → HAL Camera Tuner**，PIE 或本地 Host／Client 按 **F7**。五个比赛预设均支持定格、拖时间轴、循环和同帧 A/B 对比。构图、目标、跟随和观察参数可实时试调，点击 **写回 DA** 才保存。本轮已通过 Win64 Editor／Game 构建、12 项编辑器回归和已连接主客端各 1 项窗口回归。已用临时 DA 验证持久化，并核对正式相机 DA 文件校验值。下一步由设计在预设内选定参数，再用真人四人局确认驾驶手感。[使用说明、画面与验证](Presentation/MVPB_Dynamic_Camera_Plan_CN_v0.1.md#camera-tuning-presets)
+
 **2026-11-29　带底色的填充血条已提供配置步骤，尚未修改蓝图。** 当前背景为No Draw Type，需启用深紫背景、浅白填充并去除外层描边／内边距；现有HP接线保留。[配置说明](Presentation/Match_Countdown_HUD_CN.md#playerstatus-health-fill-20261129)
 
 **2026-11-29　纯白正六边形徽章已生成。** 1024×1024透明PNG，六边等长、内角120°，尚未导入UE。[素材入口](Presentation/Match_Countdown_HUD_CN.md#playerstatus-top-strip-20261127)

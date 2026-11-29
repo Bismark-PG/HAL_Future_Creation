@@ -151,6 +151,9 @@ void AHALVehicleTestPlayerController::SetupInputComponent()
 {
 	// The local test panel owns UI input; do not register HAL's room-menu bindings.
 	APlayerController::SetupInputComponent();
+#if WITH_EDITOR
+	InputComponent->BindKey(EKeys::F7,IE_Pressed,this,&ThisClass::HALCameraTuner);
+#endif
 	InputComponent->BindKey(EKeys::F2,IE_Pressed,this,&ThisClass::ToggleTestCamera);
 	InputComponent->BindKey(EKeys::RightMouseButton,IE_Pressed,this,&ThisClass::BeginCameraNavigation).bConsumeInput=false;
 	InputComponent->BindKey(EKeys::RightMouseButton,IE_Released,this,&ThisClass::FinishCameraNavigation).bConsumeInput=false;

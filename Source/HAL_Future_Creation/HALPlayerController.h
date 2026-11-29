@@ -67,6 +67,11 @@ public:
 	void HALNetMetrics();
 	UFUNCTION(Exec) void HALCameraReset();
 	UFUNCTION(Exec) void HALCameraStatus();
+	/** Local camera rehearsal in PIE and uncooked editor game windows. */
+	UFUNCTION(Exec) void HALCameraTuner();
+#if WITH_EDITOR
+	bool IsCameraTunerOpen() const { return CameraTunerPanel.IsValid(); }
+#endif
 
 	/** Print every vehicle's GAS Owner/Avatar and sole authoritative HP source. */
 	UFUNCTION(Exec)
@@ -108,6 +113,13 @@ protected:
 	/** Optional Designer subclass. None uses the native countdown-only HUD. */
 	UPROPERTY(EditDefaultsOnly, Category="Match|UI") TSubclassOf<UHALMatchHUDWidget> MatchHUDClass;
 private:
+#if WITH_EDITOR
+	void CloseCameraTuner(bool bRestoreInput);
+	TSharedPtr<class SWidget> CameraTunerPanel;
+	TWeakPtr<class SWidget> FocusBeforeTuner;
+	bool bCursorBeforeTuner = false;
+	bool bUIOnlyBeforeTuner = false;
+#endif
 	void HandleRoomMenuTab();
 	void EnsureMatchHUD();
 	void RemoveMatchHUD();
