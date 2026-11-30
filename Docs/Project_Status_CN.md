@@ -1,5 +1,9 @@
 # HAL Future Creation：项目状态与接续入口
 
+**2026-12-01　旧玩家状态行描边材质删除影响已只读复核，可从当前已保存工程移除。** UE 5.8.3 独立 PythonScript 命令行进程强制重扫资产注册表，`M_UI_PlayerStatusRow_Outlined` 的硬引用、软引用、可搜索名称及管理引用均为 0，加载确认的反向引用也为 0；当前 PlayerStatusRow 使用普通底图，新 LocalPlayerStatus／血条实例使用独立资源条材质。源码／配置／工具无该材质路径依赖，1664 个 Content 资产文件的 ASCII／UTF-16 扫描仅命中材质本身，检查前后全部 SHA-256 保持。进程退出 0，未删除／保存资产、未修改源码，未执行编译、自动化、PIE／联机或 Cook。现有 DLL 早于上一轮测试清理，运行完整自动化前仍须统一入口重编；本结论覆盖磁盘已保存状态，删除时若 Editor 提示新增引用应先复核。[查询、现有 UI 依赖与验证边界](Presentation/PlayerStatus_Row_Outline_DeleteReview_20261201.json)
+
+**2026-12-01　旧玩家状态行描边材质的测试依赖和接线说明已清理。** 移除专用 Slate 渲染测试及硬编码加载，保留不依赖该材质的车辆取色测试；撤下旧材质接线和生成命令，历史 JSON 仅留档。源码／配置／工具直接引用复查及 `git diff --check` 通过，未修改或删除材质与 Widget Blueprint。统一 Editor 构建因当前 Editor／Live Coding 占用而退出 1，未进入 C++，自动化未运行。下一步保存关闭相关进程后执行 `BuildAndLaunch.cmd -NoLaunch -NoPopup` 并运行保留的取色测试，再由团队在 Editor 删除旧材质。[清理范围与验证限制](Presentation/PlayerStatus_Row_Outline_CN.md#outlined-material-retired-20261201)
+
 **2026-11-30　比赛音效接口清单已整理，待团队确认。** 在 UE 5.8.3 中只读核对了正式 12 台车型、比赛默认技能、五种供给球、正式图摆放和生成器内容。清单覆盖驾驶、车型技能、球、9 类机关以及观众与 Fever 烟花。建议首轮 80 个可配置接口，其中 4 个已绑定正式声音，另列 30 个选配。Car10 钩锁、Car11 滑油按已定设计列入，两车在比赛里的实际授予仍为通用加速。下一步确认首轮范围与三项听感取舍，再安排接线和多人试听。[比赛音效接口清单与配置入口](Presentation/Match_Sound_Interfaces_CN.md)
 
 **2026-11-30　场地打滑区已采用 B 款深色薄膜流彩，完成轻度卡通化。** 青、紫、铜色反光沿较宽的折带流动。正式比赛图中已摆放的打滑区和机关生成器均使用新版。UE 5.8.3 D3D12 玩家跟随镜头实拍覆盖扩散、持续和消散。21 项相关自动化全部通过，Windows 比赛图 Cook 成功。四人同屏叠加的观感待团队实测。[实拍、材质参数与验证](Presentation/ArenaFloor_SatinMetal_CN.md#arena-oil-film-production)

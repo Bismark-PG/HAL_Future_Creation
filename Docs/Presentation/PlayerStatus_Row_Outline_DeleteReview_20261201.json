@@ -1,0 +1,149 @@
+{
+  "review_date": "2026-12-01",
+  "timezone": "Asia/Tokyo",
+  "scope": "Read-only deletion impact assessment; no assets deleted or saved.",
+  "git": {
+    "branch": "main",
+    "head": "c9d0cdc687d6e736f2765db92be7b9fbcb9f397b",
+    "scope_includes_existing_uncommitted_ui_and_test_changes": true
+  },
+  "engine_version": "5.8.3-58210709+++UE5+Release-5.8",
+  "target": "/Game/UI/Materials/M_UI_PlayerStatusRow_Outlined",
+  "conclusion": "Safe to remove from the current saved project: no source/config/tool path loads or saved asset referencers found. Rebuild before running the full automation suite because the existing DLL predates removal of the retired render test.",
+  "registry_inspection": {
+    "process": "Independent UnrealEditor-Cmd PythonScript commandlet, NullRHI, unattended, no asset writes",
+    "exit_code": 0,
+    "scan": "search_all_assets(True); scan_paths_synchronous(['/Game'], force_rescan=True)",
+    "query": "get_referencers with hard, soft, searchable, management and combined dependency options; EditorAssetLibrary.find_package_referencers_for_asset(target, True)",
+    "asset_exists": true,
+    "referencers": {
+      "hard_package": [],
+      "soft_package": [],
+      "searchable_names": [],
+      "management": [],
+      "all": []
+    },
+    "confirmed_package_referencers": [],
+    "project_asset_registry_entry_count": 1652,
+    "ui_assets_referencing_target": [],
+    "selected_current_ui_dependencies": [
+      {
+        "package": "/Game/UI/GameFlow/Components/WBP_GF_LocalPlayerStatus",
+        "dependencies": [
+          "/Game/UI/Fonts/BarlowCondensed-Bold_Font",
+          "/Game/UI/GameFlow/Components/WBP_GF_SkillIcon",
+          "/Game/UI/Materials/MI_UI_HealthBar",
+          "/Game/UI/Materials/MI_UI_HealthDamageTrail",
+          "/Game/UI/Materials/MI_UI_HealthTrack",
+          "/Game/UI/UI_Textures/T_LocalStatus_MainPlate",
+          "/Game/UI/UI_Textures/T_LocalStatus_NamePlate",
+          "/Script/SlateCore",
+          "/Script/UMG",
+          "/Script/UMGEditor"
+        ],
+        "references_target": false
+      },
+      {
+        "package": "/Game/UI/GameFlow/Components/WBP_GF_PlayerStatusRow",
+        "dependencies": [
+          "/Engine/EditorBlueprintResources/StandardMacros",
+          "/Engine/EditorLandscapeResources/WhiteSquareTexture",
+          "/Game/UI/Fonts/BarlowCondensed-Black_Font",
+          "/Game/UI/UI_Textures/CarIcons/T_Car_01_Icon",
+          "/Game/UI/UI_Textures/T_PlayerStatus_Row_BG",
+          "/Game/UI/UI_Textures/T_PlayerStatus_Row_Local_BG",
+          "/Game/UI/UI_Textures/T_PlayerStatus_White",
+          "/Script/HAL_Future_Creation",
+          "/Script/SlateCore",
+          "/Script/UMG",
+          "/Script/UMGEditor"
+        ],
+        "references_target": false
+      },
+      {
+        "package": "/Game/UI/GameFlow/Screens/MatchFlow/WBP_GF_MatchHUD",
+        "dependencies": [
+          "/Engine/EditorBlueprintResources/StandardMacros",
+          "/Game/UI/Fonts/BarlowCondensed-Bold_Font",
+          "/Game/UI/GameFlow/Components/WBP_GF_LocalPlayerStatus",
+          "/Game/UI/GameFlow/Components/WBP_GF_PlayerStatusRow",
+          "/Game/UI/GameFlow/Components/WBP_InputHints",
+          "/Script/HAL_Future_Creation",
+          "/Script/SlateCore",
+          "/Script/UMG",
+          "/Script/UMGEditor"
+        ],
+        "references_target": false
+      },
+      {
+        "package": "/Game/UI/Materials/MI_UI_HealthBar",
+        "dependencies": [
+          "/Engine/EngineMaterials/DefaultPhysicalMaterial",
+          "/Game/UI/Materials/M_UI_ResourceBar"
+        ],
+        "references_target": false
+      },
+      {
+        "package": "/Game/UI/Materials/MI_UI_HealthDamageTrail",
+        "dependencies": [
+          "/Engine/EngineMaterials/DefaultPhysicalMaterial",
+          "/Game/UI/Materials/M_UI_ResourceBar"
+        ],
+        "references_target": false
+      },
+      {
+        "package": "/Game/UI/Materials/MI_UI_HealthTrack",
+        "dependencies": [
+          "/Engine/EngineMaterials/DefaultPhysicalMaterial",
+          "/Game/UI/Materials/M_UI_ResourceBar"
+        ],
+        "references_target": false
+      },
+      {
+        "package": "/Game/UI/Materials/MI_UI_SkillEnergyBar",
+        "dependencies": [
+          "/Game/UI/Materials/M_UI_ResourceBar"
+        ],
+        "references_target": false
+      }
+    ]
+  },
+  "static_checks": {
+    "source_config_tools_direct_name_or_path_references": [],
+    "content_ascii_and_utf16_name_scan_package_count": 1664,
+    "content_name_scan_hits": [
+      "Content/UI/Materials/M_UI_PlayerStatusRow_Outlined.uasset"
+    ],
+    "historical_reports_contain_names_but_are_not_runtime_dependencies": true,
+    "generic_vehicle_outline_helper": "HALVehicleHUDStyleLibrary.cpp reads the current Image brush and its OutlineColor parameter; it does not load or create this retired material.",
+    "generic_authoring_commandlet": "HALBuildVehicleHUDStyle still supports an explicit caller-provided -Material= path. It has no default/hardcoded dependency on this asset; -FillMissingColors bypasses material authoring."
+  },
+  "asset_protection": {
+    "Before": 1664,
+    "After": 1664,
+    "Changed": 0,
+    "Added": 0,
+    "Changes": [],
+    "AddedAssets": []
+  },
+  "validation_limits": {
+    "current_editor_dll_predates_existing_test_source_cleanup": true,
+    "cpp_build_this_review": false,
+    "automation_tests_this_review": false,
+    "actual_deletion": false,
+    "pie_or_multiplayer_visual_retest": false,
+    "cook_or_packaged_build": false,
+    "unsaved_editor_changes": "The independent process inspects saved disk state; unsaved editor assignments must be saved and rechecked before deletion."
+  },
+  "suggested_followup": [
+    "After saving and closing occupied Editor/game/Live Coding processes, run BuildAndLaunch.cmd -NoLaunch -NoPopup.",
+    "Run HAL.FutureCreation.UI.VehicleOutline.AreaColorAndSelection against the rebuilt DLL.",
+    "Remove only M_UI_PlayerStatusRow_Outlined through the Unreal Editor; if the deletion dialog reports new referencers, inspect them before confirming.",
+    "Open MatchHUD and check player rows, health bars and skill UI after removal."
+  ],
+  "local_raw_evidence": {
+    "registry_report": "Saved/Inspections/PlayerStatusOutlined_DeleteReview_20261201/asset_references.json",
+    "editor_log": "Saved/Inspections/PlayerStatusOutlined_DeleteReview_20261201/Editor.log",
+    "asset_hash_comparison": "Saved/Inspections/PlayerStatusOutlined_DeleteReview_20261201/asset_hash_comparison.json"
+  }
+}
