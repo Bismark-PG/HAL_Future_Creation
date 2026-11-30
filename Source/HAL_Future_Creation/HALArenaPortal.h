@@ -66,25 +66,36 @@ public:
 	UPROPERTY(EditInstanceOnly, Category="Portal") TObjectPtr<AHALArenaPortal> OtherGate;
 	UPROPERTY(EditDefaultsOnly, Category="Portal|Art") TObjectPtr<UStaticMesh> RingAsset;
 	UPROPERTY(EditDefaultsOnly, Category="Portal|Art") TObjectPtr<UMaterialInterface> MarkerMaterial;
+	UPROPERTY(EditDefaultsOnly, Category="Portal|Art") TObjectPtr<UMaterialInterface> MembraneMaterial;
+	/** Maximum distance each face bows out, as a percentage of Opening Radius. Adjust the visual surface independently of the crossing plane. */
+	UPROPERTY(EditAnywhere, Category="Portal|Art", meta=(DisplayName="Membrane Bulge (%)", ClampMin="0", ClampMax="100", UIMin="0", UIMax="50"))
+	float MembraneBulgePercent = 20.f;
 	/** Inside radius of the metal arch in cm. The lens is cosmetic. */
 	UPROPERTY(EditAnywhere, Category="Portal", meta=(ClampMin="150", ClampMax="1500", Units="cm")) float OpeningRadius = 560.f;
 	/** Height of the ring axis above the road. Its lower arc is buried. */
 	UPROPERTY(EditAnywhere, Category="Portal", meta=(Units="cm")) float AxisHeight = 85.f;
 	bool Contains(const FVector& WorldPoint, float Margin = 0.f) const;
 	bool CrossSegment(const FVector& From, const FVector& To, float Radius, FHALPortalCrossing& Out);
-	void ShowPass(bool bBlocked);
+	void ShowTransit(const FHALPortalCrossing& Pass);
+	void ShowBlocked(float EntrySide);
 	void PlaceBodies(const TArray<FHALPortalBodyPose>& Poses, bool bBlocked);
 	virtual void OnConstruction(const FTransform& Transform) override;
 	virtual void BeginPlay() override;
 	virtual void EndPlay(EEndPlayReason::Type Reason) override;
 	virtual void Tick(float DeltaTime) override;
 private:
-	UFUNCTION(NetMulticast, Unreliable) void MulticastFlash(bool bBlocked);
+	UFUNCTION(NetMulticast, Reliable) void MulticastPass(FVector_NetQuantize10 EntryPoint, FVector_NetQuantize10 ExitPoint);
+	UFUNCTION(NetMulticast, Unreliable) void MulticastBlocked(bool bFront);
 	UFUNCTION(NetMulticast, Reliable) void MulticastTransit(const TArray<FHALPortalBodyPose>& Poses);
 	void ApplyBodyPoses(const TArray<FHALPortalBodyPose>& Poses, bool bCrossed);
+	void ConfigurePresentation();
+	void PulseMembrane(const FVector& WorldPoint, float LocalTime);
+	UPROPERTY() TObjectPtr<UStaticMesh> MembraneShape;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> Ring;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> Marker;
+	UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> Membrane;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UBoxComponent> LeftFrame;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UBoxComponent> RightFrame;
 	double LastBlockedFlash = -1.;
+	uint8 NextPulse = 0;
 };

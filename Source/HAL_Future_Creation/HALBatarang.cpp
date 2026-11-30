@@ -200,7 +200,7 @@ void AHALBatarang::Advance(double Now)
 				const FVector Stop = Pass.Intersection + Pass.EntrySide*4.*Pass.Entry->GetActorForwardVector();
 				State.Origin += Stop-To;
 				From = Stop;
-				Pass.Entry->ShowPass(true);
+				Pass.Entry->ShowBlocked(Pass.EntrySide);
 				ForceNetUpdate();
 				continue;
 			}

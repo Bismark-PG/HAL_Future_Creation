@@ -5,6 +5,7 @@
 #include "../HALBatarang.h"
 #include "../HALBatarangAbility.h"
 #include "../HALBlackHoleBall.h"
+#include "../HALElectricSphereGimmick.h"
 #include "../HALElectricWallGimmick.h"
 #include "../HALHomingBall.h"
 #include "../HALMatchGameState.h"
@@ -15,7 +16,9 @@
 #include "../HALTornadoAbility.h"
 #include "../TestVehiclePawn.h"
 #include "Camera/CameraActor.h"
+#include "Camera/CameraComponent.h"
 #include "Components/SphereComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Engine/Engine.h"
 #include "EngineUtils.h"
 #include "GameFramework/PlayerState.h"
@@ -36,20 +39,42 @@ namespace
 		Body->SetPhysicsLinearVelocity(Velocity);
 		Body->SetPhysicsAngularVelocityInRadians(FVector::ZeroVector);
 	}
+	const TArray<float>& ArtData(AHALArenaPortal& Gate, const TCHAR* Part)
+	{
+		return CastChecked<UStaticMeshComponent>(Gate.GetDefaultSubobjectByName(FName(Part)))->GetCustomPrimitiveData().Data;
+	}
+	FVector LatestPulse(AHALArenaPortal& Gate)
+	{
+		const auto& Data = ArtData(Gate, TEXT("HoneycombMembrane"));
+		FVector Latest(-100., 0., 0.);
+		for (int32 I = 0; I < 16 && I+2 < Data.Num(); I += 4)
+			if (Data[I] > Latest.X) { Latest = FVector(Data[I], Data[I+1], Data[I+2]); }
+		return Latest;
+	}
+	bool PairedPulse(AHALArenaPortal& A, AHALArenaPortal& B, double Since)
+	{
+		const FVector P = LatestPulse(A), Q = LatestPulse(B);
+		return P.X >= Since && P.X == Q.X
+			&& FMath::IsNearlyEqual(P.Y*A.OpeningRadius, Q.Y*B.OpeningRadius, .25)
+			&& FMath::IsNearlyEqual(P.Z*A.OpeningRadius+A.AxisHeight, Q.Z*B.OpeningRadius+B.AxisHeight, .25);
+	}
 	class FPortalFredRun : public IAutomationLatentCommand
 	{
 	public:
-		explicit FPortalFredRun(FAutomationTestBase& In) : Test(In) {}
+		explicit FPortalFredRun(FAutomationTestBase& In, bool bArtOnly=false) : Test(In), bPresentationOnly(bArtOnly) {}
 		virtual bool Update() override;
 	private:
 		FAutomationTestBase& Test;
+		const bool bPresentationOnly;
 		double Deadline = FPlatformTime::Seconds()+110., Since = -1., Observed = -1.;
 		int32 Stage = 0;
 		TWeakObjectPtr<AActor> Probe;
 		TWeakObjectPtr<ATestVehiclePawn> Car;
 		TWeakObjectPtr<ABasicBallActor> Cargo;
 		uint32 Sequence = 0;
-		bool Driven = false, Photo = false, Started = false;
+		bool Driven = false, Started = false, SeenPairedPulse = false;
+		int32 PhotoGate = 0, PhotoStep = 0;
+		double BeforeBlock = -100.;
 		TSet<UClass*> SeenTypes;
 		bool SeenCar = false, SeenWind = false, SeenDart = false, SeenOwnedCar = false;
 	};
@@ -75,8 +100,23 @@ namespace
 		if (Since>=0. && Now-Since>9.) { Deadline=0.; return false; }
 		if (W->IsNetMode(NM_Client))
 		{
+			SeenPairedPulse |= PairedPulse(*A, *B, FMath::Max(0., Now-.55));
+			if (bPresentationOnly)
+			{
+				if (SeenPairedPulse && LatestPulse(*A).Z*A->OpeningRadius+A->AxisHeight>190.)
+				{
+					Test.AddInfo(TEXT("Client observed the airborne return on both films at the same local time."));
+					return true;
+				}
+				return false;
+			}
 			if (const auto* Local=W->GetFirstPlayerController())
-				if (const APawn* Pawn=Local->GetPawn()) { SeenOwnedCar |= FVector::Dist2D(Pawn->GetActorLocation(),Exit)<480.; }
+				if (const APawn* Pawn=Local->GetPawn())
+				{
+					const FVector Offset = Pawn->GetActorLocation()-Exit;
+					SeenOwnedCar |= Offset.Size2D()<480. && (Offset|B->GetActorForwardVector())<0.
+						&& (Pawn->GetActorForwardVector()|B->GetActorForwardVector())<-.85;
+				}
 			for (TActorIterator<ABasicBallActor> It(W);It;++It)
 				if (FVector::Dist2D(It->GetActorLocation(),Exit)<850.)
 				{
@@ -91,9 +131,10 @@ namespace
 			if (SeenDart)
 				for(TActorIterator<ABasicBallActor> It(W);It;++It)
 					if (It->IsA(PortalBallTypes()[0]) && FVector::Dist2D(It->GetActorLocation(),Entry)<700.
-						&& (It->GetPhysicsRoot()->GetPhysicsLinearVelocity()|N)<-700.) { SeenReturn=true; break; }
-			if (SeenTypes.Num()==5 && SeenCar && SeenWind && SeenDart && SeenOwnedCar && SeenReturn)
+						&& (It->GetPhysicsRoot()->GetPhysicsLinearVelocity()|N)>700.) { SeenReturn=true; break; }
+			if (SeenTypes.Num()==5 && SeenCar && SeenWind && SeenDart && SeenOwnedCar && SeenReturn && SeenPairedPulse)
 			{
+				Test.AddInfo(TEXT("Client received both membrane pulses in one frame at matching gate-local contact positions."));
 				Test.AddInfo(TEXT("Client observed five special ball types, Car04 with cargo, wind and dart, its own car at B and the main ball returning to A."));
 				return true;
 			}
@@ -110,7 +151,26 @@ namespace
 				if(auto* Host=Cast<AHALPlayerController>(PC)) { Host->HALStartMatch(); }
 		}
 		if(!Started && GS->GetMatchPhase()!=EHALMatchPhase::Playing) { return false; }
-		Started=true;
+		if (!Started)
+		{
+			for (auto* Gate : {A,B})
+			{
+				const FVector Center=Gate->GetActorLocation()+FVector::UpVector*Gate->AxisHeight;
+				const auto* Mark = CastChecked<UStaticMeshComponent>(Gate->GetDefaultSubobjectByName(TEXT("FloorMark")));
+				const auto* ExitMark = CastChecked<UStaticMeshComponent>(Gate->OtherGate->GetDefaultSubobjectByName(TEXT("FloorMark")));
+				for (float ArrowSign : {-1.f,1.f})
+				{
+					const FVector In = Mark->GetForwardVector()*ArrowSign, Out = ExitMark->GetForwardVector()*ArrowSign;
+					FHALPortalCrossing Pass;
+					Test.TestTrue(ArrowSign>0.f ? TEXT("Entering in the orange arrow's direction exits along orange") : TEXT("Entering in the blue arrow's direction exits along blue"),
+						Gate->CrossSegment(Center-In*30.,Center+In*30.,0.f,Pass) && Pass.EntrySide==-ArrowSign
+						&& (Pass.Map.TransformVectorNoScale(In)|Out)>.999
+						&& ((Pass.Map.TransformPosition(Pass.Intersection)-ExitMark->GetComponentLocation())|Out)>0.);
+				}
+			}
+			Test.TestTrue(TEXT("Both placed gates have a configured membrane"), A->MembraneMaterial && B->MembraneMaterial);
+			Started=true;
+		}
 		FActorSpawnParameters Spawn;
 		Spawn.SpawnCollisionHandlingOverride=ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 		Spawn.Owner=Driver;
@@ -121,6 +181,8 @@ namespace
 			if(Car.IsValid()) { Car->Destroy(); }
 			Probe.Reset(); Cargo.Reset(); Car.Reset();
 			++Stage; Driven=false; Since=Observed=-1.;
+			if (bPresentationOnly && Stage==1) { Stage=11; }   // Blocked approach and an off-centre pass.
+			if (bPresentationOnly && Stage==12) { Stage=17; }  // Reverse entry, then the render captures.
 		};
 		auto Passed = [&](const FString& What)
 		{
@@ -143,7 +205,8 @@ namespace
 				{
 					auto* Ball=CastChecked<ABasicBallActor>(Probe.Get());
 					Test.TestEqual(TEXT("Transport preserves ball state sequence"),Ball->GetBallStateSequence(),Sequence);
-					Test.TestTrue(TEXT("Exit heading follows exit face"), (Ball->GetPhysicsRoot()->GetPhysicsLinearVelocity().GetSafeNormal2D()|B->GetActorForwardVector())>.80);
+					Test.TestTrue(TEXT("Successful passage lights both films together at the crossing"),PairedPulse(*A,*B,Since));
+					Test.TestTrue(TEXT("The ball entering along blue exits along blue"), (Ball->GetPhysicsRoot()->GetPhysicsLinearVelocity().GetSafeNormal2D()|B->GetActorForwardVector())<-.80);
 				}
 				Passed(FString::Printf(TEXT("Physics crossed: %s"),*PortalBallTypes()[Stage]->GetName()));
 			}
@@ -151,7 +214,10 @@ namespace
 		}
 		if (Stage<11)
 		{
-			constexpr float Angles[] = {0.f,45.f,-45.f,45.f,-45.f};
+			// Fred uses the 400 cm kit. Its roof clearance and a 115 cm held ball together
+			// exclude the truck's 45-degree footprint. Keep the 45-degree pilot case for the 560 cm kit.
+			const float CarryAngle = FMath::Min(A->OpeningRadius,B->OpeningRadius) >= 560.f ? 45.f : 30.f;
+			const float Angles[] = {0.f,45.f,-45.f,CarryAngle,-CarryAngle};
 			const bool WithBall=Stage>=9;
 			const float Yaw=Angles[Stage-6];
 			if(Since<0.)
@@ -164,6 +230,18 @@ namespace
 				if(WithBall)
 				{
 					FTransform Target; Car->FindComponentByClass<UBallControlComponent>()->GetControlTargetWorldTransform(Target);
+					// Drive diagonally through the opening, centred on the combined truck/ball width.
+					const FVector Heading = Car->GetActorForwardVector();
+					auto* Body = CastChecked<UPrimitiveComponent>(Car->GetRootComponent());
+					const FQuat LocalRotation = A->GetActorQuat().Inverse()*Body->GetComponentQuat();
+					const FBox Box = Body->CalcBounds(FTransform(LocalRotation,FVector::ZeroVector,Body->GetComponentScale())).GetBox();
+					const double SlotY = (Target.GetLocation()-Car->GetActorLocation()) | Right;
+					const double BallRadius = PortalBallTypes()[0]->GetDefaultObject<ABasicBallActor>()->GetPhysicsRoot()->GetScaledSphereRadius();
+					const double Middle = .5*(FMath::Min(Box.Min.Y,SlotY-BallRadius)+FMath::Max(Box.Max.Y,SlotY+BallRadius));
+					const double DriftToPlane = 470.*(Heading|Right) / -(Heading|N);
+					const FVector Offset = -Right*(Middle+DriftToPlane);
+					StageBody(*Car, Car->GetActorLocation()+Offset, Car->GetActorRotation());
+					Target.AddToTranslation(Offset);
 					Cargo=W->SpawnActor<ABasicBallActor>(LoadClass<ABasicBallActor>(nullptr,TEXT("/Game/Blueprints/Balls/BP_BasicBall.BP_BasicBall_C")),Target.GetLocation(),Forward,Spawn);
 				}
 				Since=Now;
@@ -173,12 +251,18 @@ namespace
 			{
 				Driven=true;
 				if(WithBall) { Sequence=Cargo->GetBallStateSequence(); }
-				const FVector V=-N*2350.;
+				const FVector V=(WithBall ? Car->GetActorForwardVector() : -N)*2350.;
 				CastChecked<UPrimitiveComponent>(Car->GetRootComponent())->SetPhysicsLinearVelocity(V);
 				if(Cargo.IsValid()) { Cargo->GetPhysicsRoot()->SetPhysicsLinearVelocity(V); }
 			}
 			if(Observed>=0. || (Driven && FVector::Dist2D(Car->GetActorLocation(),Exit)<480.))
 			{
+				if (Observed<0.)
+				{
+					const FVector ExpectedNose=(-B->GetActorForwardVector()).RotateAngleAxis(Yaw,FVector::UpVector);
+					Test.TestTrue(TEXT("The car preserves its chassis heading relative to the destination's blue arrow"),
+						(Car->GetActorForwardVector()|ExpectedNose)>.95 && (Car->GetVelocity()|B->GetActorForwardVector())<0.);
+				}
 				if(WithBall && Observed<0.)
 				{
 					Test.TestTrue(TEXT("Car04 and ball cross together"),Cargo.IsValid() && Cargo->GetControlledBy()==Car.Get()
@@ -196,13 +280,17 @@ namespace
 				Car=W->SpawnActor<ATestVehiclePawn>(Cls,Exit+FVector(0,0,110),B->GetActorRotation(),Spawn);
 				Probe=W->SpawnActor<ABasicBallActor>(AHALExplosiveBall::StaticClass(),Entry+N*95.+FVector(0,0,110),Forward,Spawn);
 				CastChecked<ABasicBallActor>(Probe.Get())->GetPhysicsRoot()->SetPhysicsLinearVelocity(-N*1600.);
+				BeforeBlock=LatestPulse(*B).X;
 				Since=Now;
 			}
 			else if(!Driven && Now-Since>.33)
 			{
 				if(!Probe.IsValid()) { Test.AddError(TEXT("Blocked Free ball disappeared")); return true; }
 				Test.TestTrue(TEXT("Parked vehicle physically blocks this exit lane"),FVector::Dist2D(Probe->GetActorLocation(),Entry)<125.);
-				StageBody(*Probe, Entry+Right*365.+N*120.+FVector(0,0,125),Forward,-N*1500.);
+				const auto& Warning=ArtData(*A,TEXT("FloorMark"));
+				Test.TestTrue(TEXT("Blocked attempt marks only the approached face; neither film pulses"),
+					Warning.Num()>=3 && Warning[1]>=Since && Warning[2]==1.f && LatestPulse(*A).X==BeforeBlock && LatestPulse(*B).X==BeforeBlock);
+				StageBody(*Probe, Entry+Right*(A->OpeningRadius*.65)+N*120.+FVector(0,0,125),Forward,-N*1500.);
 				Driven=true;
 			}
 			else if(Driven && Probe.IsValid() && (Observed>=0. || FVector::Dist2D(Probe->GetActorLocation(),Exit)<550.))
@@ -214,7 +302,8 @@ namespace
 			if(Since<0.)
 			{
 				const bool MissileCase=Stage==12;
-				const FVector Approach=MissileCase ? N*490. : N*720.-Right*100.;
+				// Launch the dart on the centerline so its curved outbound leg enters the 400 cm bore.
+				const FVector Approach=Stage==13 ? N*720.-Right*100. : N*490.;
 				StageBody(*Driver,Entry+Approach+FVector(0,0,100),Forward);
 				if (MissileCase)
 				{
@@ -225,6 +314,20 @@ namespace
 			}
 			if (!Driven && Now-Since>.38)
 			{
+				if (Stage==12)
+				{
+					// Fred's generator sometimes electrifies the exit. A missile detonates there immediately.
+					// Launch in a clear interval so we can observe it still flying after dropping the lock.
+					for (TActorIterator<AHALElectricSphereGimmick> It(W); It; ++It)
+					{
+						if (auto* Field=It->GetEnergizedSurface())
+						{
+							FVector Closest;
+							const float Distance=Field->GetClosestPointOnCollision(Exit+FVector(0,0,175),Closest);
+							if (Distance>=0.f && Distance<150.f) { Since=Now; return false; }
+						}
+					}
+				}
 				Driven=true;
 				if(Stage==12)
 				{
@@ -258,6 +361,7 @@ namespace
 			if(Observed>=0. || Crossed)
 			{
 				const TCHAR* Names[] = {TEXT("homing missile"),TEXT("tornado eye"),TEXT("batarang")};
+				if (Observed<0.) { Test.TestTrue(TEXT("Independent flight lights both portal films"),PairedPulse(*A,*B,Since)); }
 				Passed(FString::Printf(TEXT("Live skill crossed: %s"),Names[Stage-12]));
 			}
 			return false;
@@ -351,31 +455,55 @@ namespace
 					const auto* Body=CastChecked<ABasicBallActor>(Probe.Get())->GetPhysicsRoot();
 					const FVector V=Body->GetPhysicsLinearVelocity();
 					Test.TestTrue(TEXT("Oblique reverse entry keeps planar speed and lateral drift"),
-						FMath::IsNearlyEqual(V.Size2D(),FMath::Sqrt(1800.*1800.+400.*400.),75.) && (V.GetSafeNormal2D()|(-N*1800.-Right*400.).GetSafeNormal())>.99);
+						FMath::IsNearlyEqual(V.Size2D(),FMath::Sqrt(1800.*1800.+400.*400.),75.) && (V.GetSafeNormal2D()|(N*1800.+Right*400.).GetSafeNormal())>.99);
 					const double AfterSpin=Body->GetPhysicsAngularVelocityInRadians().Z;
 					const double ControlSpin=Cargo->GetPhysicsRoot()->GetPhysicsAngularVelocityInRadians().Z;
 					Test.TestTrue(FString::Printf(TEXT("Reverse passage matches the freely spinning control: %.2f vs %.2f rad/s"),AfterSpin,ControlSpin),
 						ControlSpin>1. && FMath::IsNearlyEqual(AfterSpin,ControlSpin,.10));
 					Test.TestTrue(TEXT("The airborne ball retains its height"),Body->GetComponentLocation().Z>195.);
+					Test.TestTrue(TEXT("Both films respond to a rear-face, off-centre return"),PairedPulse(*A,*B,Since));
 				}
 				Passed(TEXT("Main ball crossed B to A from the back with horizontal drift, spin and height."));
 			}
 			return false;
 		}
-		if(!Photo && FParse::Param(FCommandLine::Get(),TEXT("HALPortalPhoto")) && FApp::CanEverRender())
+		if (!FParse::Param(FCommandLine::Get(),TEXT("HALPortalPhoto")) || !FApp::CanEverRender() || PhotoGate>=2) { return true; }
+		auto& Gate=PhotoGate==0 ? *A : *B;
+		const FString Prefix=FPaths::ProjectSavedDir()/TEXT("PortalPilot")/(PhotoGate==0 ? TEXT("Honeycomb_A_") : TEXT("Honeycomb_B_"));
+		if (PhotoStep==0)
 		{
-			Photo=true;
-			const FVector Look=Entry+FVector(0,0,215), Eye=Look+FVector(1050,-1790,1560);
+			const double R=Gate.OpeningRadius;
+			const FVector Look=Gate.GetActorLocation()+FVector(0,0,R*.64);
+			const float Side=PhotoGate==0 ? 1.f : -1.f;
+			const FVector Eye=Look+((Gate.GetActorForwardVector()*2.7+Gate.GetActorRightVector()*1.30)*Side+FVector::UpVector*2.0)*R;
 			auto* Camera=W->SpawnActor<ACameraActor>(Eye,(Look-Eye).Rotation(),Spawn);
-			PC->SetViewTarget(Camera); Since=Now; return false;
+			Camera->GetCameraComponent()->SetFieldOfView(63.f);
+			PC->SetViewTarget(Camera);
+			Probe=Camera; Since=Now; ++PhotoStep;
 		}
-		if (Photo && !Driven)
+		else if (PhotoStep==1 && Now-Since>.85)
 		{
-			if(Now-Since<1.) { return false; }
-			FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/TEXT("PortalPilot/FredPortal.png"),false,false);
-			Driven=true; Since=Now; return false;
+			FScreenshotRequest::RequestScreenshot(Prefix+TEXT("Idle.png"),false,false);
+			Since=Now; ++PhotoStep;
 		}
-		return !Photo || Now-Since>.6;
+		else if (PhotoStep==2 && Now-Since>.2 && !FScreenshotRequest::IsScreenshotRequested())
+		{
+			Cargo=W->SpawnActor<ABasicBallActor>(PortalBallTypes()[0],Entry+N*130.+Right*(A->OpeningRadius*.22)+FVector(0,0,170),Forward,Spawn);
+			if (!Test.TestNotNull(TEXT("Ball for the rendered crossing"),Cargo.Get())) { return true; }
+			Cargo->GetPhysicsRoot()->SetPhysicsLinearVelocity(-N*1250.);
+			Since=Now; ++PhotoStep;
+		}
+		else if (PhotoStep==3 && PairedPulse(*A,*B,Since) && Now-LatestPulse(Gate).X>.09)
+		{
+			FScreenshotRequest::RequestScreenshot(Prefix+TEXT("Transit.png"),false,false);
+			Since=Now; ++PhotoStep;
+		}
+		else if (PhotoStep==4 && Now-Since>.3 && !FScreenshotRequest::IsScreenshotRequested())
+		{
+			PC->SetViewTarget(Driver); Probe->Destroy(); Cargo->Destroy(); Probe.Reset(); Cargo.Reset();
+			++PhotoGate; PhotoStep=0;
+		}
+		return false;
 	}
 }
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALPortalFredTest,"HAL.Portal.Fred.PairedTransit",
@@ -383,6 +511,13 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALPortalFredTest,"HAL.Portal.Fred.PairedTrans
 bool FHALPortalFredTest::RunTest(const FString&)
 {
 	FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<FPortalFredRun>(*this));
+	return true;
+}
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALPortalFilmTest,"HAL.Portal.Fred.HoneycombPresentation",
+	EAutomationTestFlags::ClientContext|EAutomationTestFlags::ServerContext|EAutomationTestFlags::EngineFilter)
+bool FHALPortalFilmTest::RunTest(const FString&)
+{
+	FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<FPortalFredRun>(*this,true));
 	return true;
 }
 #endif

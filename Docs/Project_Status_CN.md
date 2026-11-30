@@ -1,5 +1,7 @@
 # HAL Future Creation：项目状态与接续入口
 
+**2026-11-30　传送门已按实际行驶方向修正为黄进黄出、蓝进蓝出。** 旧版在两门朝向差之外多转 180°。正式 `MVPB_Match` 用已摆实例和临时转动单门 180° 的布局重复试车，A、B 双向共 8/8 与实拍箭头同色，含倒车和斜入。UE 5.8.3 Win64 Development Editor／Game 编译通过，Fred 单机回归 2/2，通过 80 ms 主机出站延迟的 Listen 主机与客户端回归各 1/1。[修复前后同路线实拍与验证](Combat/Arena_Portal_CN.md#arrow-travel-direction)
+
 **2026-11-30　Car06 已按新红框恢复侧进气口和远侧小灯细节。** 在简化版上恢复旧版的进气口内凹轮廓与小灯米白灯心，其他实心简化保持。成品 `SourceArt/VehiclePortraits/T_Car_06_Icon_SolidDetails_Restored.png` 保持 1254 × 1254 透明 PNG 和原二色。逐像素确认仅恢复 3,408 像素；指定区域与旧版完全一致，框外 RGBA 差异 0，全图 alpha 差异 0。两个基准文件及 UE 纹理未覆盖，本轮未编译／Cook／UMG 实机验收。[恢复范围、验证与提示词](Presentation/Car06_Restore_SelectedDetails_20261130.md)
 
 **2026-11-30　Car06 红框指定部件已简化为原蓝灰实心填充。** 去掉进气口、框选灯具和前杠下方的浅色内嵌细节，侧进气口按原外包络补齐。成品 `SourceArt/VehiclePortraits/T_Car_06_Icon_SolidDetails.png` 保持 1254 × 1254 透明 PNG 和米白 `#D6D5D2`／蓝灰 `#344B53` 二色。仅修改 28,766 像素；指定区域外 RGBA 差异 0，全图 alpha 差异 0。未标注灯条等细节保持原样，基准 PNG 和 UE 纹理未覆盖，本轮未编译／Cook／UMG 实机验收。[修改范围、逐像素验证与提示词](Presentation/Car06_SolidDetails_20261130.md)

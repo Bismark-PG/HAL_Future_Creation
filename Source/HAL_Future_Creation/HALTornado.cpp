@@ -292,7 +292,7 @@ void AHALTornado::Simulate(float DeltaSeconds)
 			{
 				State.Ground = Pass.Intersection + Pass.EntrySide*4.*Pass.Entry->GetActorForwardVector();
 				State.bExitOccupied = true;
-				Pass.Entry->ShowPass(true);
+				Pass.Entry->ShowBlocked(Pass.EntrySide);
 				break;
 			}
 			Contacts(From,Pass.Intersection,0.f);

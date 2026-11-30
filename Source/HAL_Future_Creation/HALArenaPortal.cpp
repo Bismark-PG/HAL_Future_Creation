@@ -30,6 +30,9 @@ namespace
 	constexpr float MetalBoreRatio = .686f;
 	constexpr float PlaneSkin = 4.f;
 	constexpr float RearmDistance = 24.f;
+	// Material primitive data: four transit events, then normalized road height, radius and half-depth in cm.
+	constexpr int32 PulseSlots = 4;
+	constexpr float InactiveTime = -100.f;
 
 	bool IsExitClear(const TArray<FOverlapResult>& Overlaps, ECollisionChannel Channel, double Floor)
 	{
@@ -82,7 +85,8 @@ AHALArenaPortal::AHALArenaPortal()
 	SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("FloorAnchor")));
 	Ring = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Ring"));
 	Marker = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("FloorMark"));
-	for (auto* Visual : {Ring.Get(), Marker.Get()})
+	Membrane = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("HoneycombMembrane"));
+	for (auto* Visual : {Ring.Get(), Marker.Get(), Membrane.Get()})
 	{
 		Visual->SetupAttachment(RootComponent);
 		Visual->SetCollisionProfileName(TEXT("NoCollision"));
@@ -90,8 +94,11 @@ AHALArenaPortal::AHALArenaPortal()
 		Visual->SetCanEverAffectNavigation(false);
 	}
 	Marker->SetCastShadow(false);
+	Membrane->SetCastShadow(false);
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> Plane(TEXT("/Engine/BasicShapes/Plane"));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> Sphere(TEXT("/Engine/BasicShapes/Sphere"));
 	Marker->SetStaticMesh(Plane.Object);
+	MembraneShape = Sphere.Object;
 	LeftFrame = CreateDefaultSubobject<UBoxComponent>(TEXT("LeftMetalFrame"));
 	RightFrame = CreateDefaultSubobject<UBoxComponent>(TEXT("RightMetalFrame"));
 	for (auto* Side : {LeftFrame.Get(), RightFrame.Get()})
@@ -122,11 +129,33 @@ void AHALArenaPortal::OnConstruction(const FTransform& Transform)
 		Side->SetRelativeLocation(FVector(0, Sign*(OpeningRadius+HalfWidth), OpeningRadius*.235));
 		Side->SetBoxExtent(FVector(OpeningRadius*.095, HalfWidth, OpeningRadius*.235));
 	}
+	ConfigurePresentation();
+}
+
+void AHALArenaPortal::ConfigurePresentation()
+{
 	Marker->SetMaterial(0, MarkerMaterial);
 	Marker->SetVisibility(MarkerMaterial != nullptr);
 	Marker->SetRelativeLocation(FVector(0,0,1.5));
-	Marker->SetRelativeScale3D(FVector(OpeningRadius*.013,OpeningRadius*.022,1));
-	Marker->SetCustomPrimitiveDataFloat(0,-100.f);
+	// Keep both arrow stems outside the arch's projected silhouette in the overhead driving camera.
+	Marker->SetRelativeScale3D(FVector(OpeningRadius*.0250, OpeningRadius*.0036, 1));
+	Marker->SetCustomPrimitiveDataFloat(1, InactiveTime);
+
+	// The 100 cm sphere forms a shallow lens. Its local Y maps to gate right and local X maps up.
+	const float Radius = FMath::Max(1.f, OpeningRadius);
+	// The sub-millimetre minimum keeps the mesh-to-local transform invertible at the flat setting.
+	const float Depth = FMath::Max(.05f, Radius * FMath::Clamp(MembraneBulgePercent, 0.f, 100.f) / 100.f);
+	Membrane->SetStaticMesh(MembraneShape);
+	Membrane->SetRelativeLocationAndRotation(FVector(0, 0, AxisHeight), FRotator(90., 0., 0.));
+	Membrane->SetRelativeScale3D(FVector(Radius, Radius, Depth) / 50.f);
+	Membrane->SetMaterial(0, MembraneMaterial);
+	Membrane->SetVisibility(MembraneMaterial != nullptr);
+	Membrane->SetCustomPrimitiveDataVector3(PulseSlots * 4, FVector(-AxisHeight / Radius, Radius, Depth));
+	for (int32 Slot = 0; Slot < PulseSlots; ++Slot)
+	{
+		Membrane->SetCustomPrimitiveDataVector3(Slot * 4, FVector(InactiveTime, 0, 0));
+	}
+	NextPulse = 0;
 }
 
 bool AHALArenaPortal::Contains(const FVector& P, float Margin) const
@@ -145,17 +174,19 @@ bool AHALArenaPortal::CrossSegment(const FVector& From, const FVector& To, float
 	const double T = A/(A-B);
 	const FVector Point = FMath::Lerp(From,To,T);
 	if (!Contains(Point,Radius)) { return false; }
-	const FQuat Turn(FVector::UpVector,FMath::DegreesToRadians(180.+OtherGate->GetActorRotation().Yaw-GetActorRotation().Yaw));
-	const float Sign = A > 0. ? 1.f : -1.f;
-	const FVector Translation = OtherGate->GetActorLocation() + Sign*PlaneSkin*OtherGate->GetActorForwardVector()
+	// The floor arrows label travel: local +X is orange and local -X is blue at both gates.
+	const FQuat Turn(FVector::UpVector,FMath::DegreesToRadians(OtherGate->GetActorRotation().Yaw-GetActorRotation().Yaw));
+	const float EntrySide = A > 0. ? 1.f : -1.f;
+	const FVector Translation = OtherGate->GetActorLocation() - EntrySide*PlaneSkin*OtherGate->GetActorForwardVector()
 		- Turn.RotateVector(GetActorLocation());
-	Out = {this, OtherGate.Get(), Point, FTransform(Turn,Translation), T, Sign};
+	Out = {this, OtherGate.Get(), Point, FTransform(Turn,Translation), T, EntrySide};
 	return OtherGate->Contains(Out.Map.TransformPosition(Point),Radius);
 }
 
 void AHALArenaPortal::BeginPlay()
 {
 	Super::BeginPlay();
+	ConfigurePresentation(); // Cooked, placed actors may have serialized component transforms.
 	SetActorTickEnabled(HasAuthority());
 	if (HasAuthority()) { GetWorld()->GetSubsystem<UHALPortalWorld>()->AddGate(*this); }
 }
@@ -169,17 +200,40 @@ void AHALArenaPortal::Tick(float DeltaTime)
 	Super::Tick(DeltaTime);
 	GetWorld()->GetSubsystem<UHALPortalWorld>()->SampleBodies(*this);
 }
-void AHALArenaPortal::ShowPass(bool bBlocked)
+void AHALArenaPortal::ShowTransit(const FHALPortalCrossing& Pass)
+{
+	MulticastPass(Pass.Intersection, Pass.Map.TransformPosition(Pass.Intersection));
+}
+
+void AHALArenaPortal::MulticastPass_Implementation(FVector_NetQuantize10 EntryPoint, FVector_NetQuantize10 ExitPoint)
+{
+	if (GetNetMode() == NM_DedicatedServer) { return; }
+	const float LocalTime = GetWorld()->GetTimeSeconds();
+	PulseMembrane(EntryPoint, LocalTime);
+	if (IsValid(OtherGate)) { OtherGate->PulseMembrane(ExitPoint, LocalTime); }
+}
+
+void AHALArenaPortal::PulseMembrane(const FVector& WorldPoint, float LocalTime)
+{
+	const FVector Local = GetActorQuat().UnrotateVector(WorldPoint - GetActorLocation());
+	const float Radius = FMath::Max(1.f, OpeningRadius);
+	Membrane->SetCustomPrimitiveDataVector3(NextPulse * 4,
+		FVector(LocalTime, Local.Y / Radius, (Local.Z - AxisHeight) / Radius));
+	NextPulse = (NextPulse + 1) % PulseSlots;
+}
+
+void AHALArenaPortal::ShowBlocked(float EntrySide)
 {
 	const double Now = GetWorld()->GetTimeSeconds();
-	if (bBlocked && Now-LastBlockedFlash < .25) { return; }
-	if (bBlocked) { LastBlockedFlash = Now; }
-	MulticastFlash(bBlocked);
+	if (Now - LastBlockedFlash < .25) { return; }
+	LastBlockedFlash = Now;
+	MulticastBlocked(EntrySide > 0.f);
 }
-void AHALArenaPortal::MulticastFlash_Implementation(bool bBlocked)
+
+void AHALArenaPortal::MulticastBlocked_Implementation(bool bFront)
 {
-	Marker->SetCustomPrimitiveDataFloat(0, GetWorld()->GetTimeSeconds());
-	Marker->SetCustomPrimitiveDataFloat(1,bBlocked ? 1.f : 0.f);
+	Marker->SetCustomPrimitiveDataFloat(1, GetWorld()->GetTimeSeconds());
+	Marker->SetCustomPrimitiveDataFloat(2, bFront ? 1.f : -1.f);
 }
 
 void AHALArenaPortal::PlaceBodies(const TArray<FHALPortalBodyPose>& Poses, bool bBlocked)
@@ -273,8 +327,7 @@ bool UHALPortalWorld::HasSmallExit(const FHALPortalCrossing& Pass, AActor& Actor
 void UHALPortalWorld::Commit(AActor& Actor, const FHALPortalCrossing& Pass)
 {
 	ExitLocks.Add(&Actor,Pass.Exit);
-	Pass.Entry->ShowPass(false);
-	Pass.Exit->ShowPass(false);
+	Pass.Entry->ShowTransit(Pass);
 }
 void UHALPortalWorld::SampleBodies(AHALArenaPortal& Gate)
 {
@@ -355,7 +408,7 @@ void UHALPortalWorld::SampleBody(AActor& Actor, ABasicBallActor* Held)
 		if (Held) { Held->OnPortalCrossed(Map,Map.TransformPosition(Held->GetActorLocation())); }
 		Commit(Actor,Pass);
 	}
-	else { Pass.Entry->ShowPass(true); }
+	else { Pass.Entry->ShowBlocked(Pass.EntrySide); }
 	Pass.Entry->PlaceBodies(Poses,!Clear);
 	for (const auto& Pose : Poses) { Previous.Add(Pose.Actor,{FVector(Pose.Position),FVector(Pose.Velocity)}); }
 }
