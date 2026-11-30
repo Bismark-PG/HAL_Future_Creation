@@ -335,6 +335,55 @@ Production texture source for an arcade sci-fi sport videogame. A transparent RG
 
 夜场地灯的两个材质实例继承原有地板实例。可以在正式图里独立调灯，同时沿用地板的拉丝、拼缝和灯壳细节。
 
+<a id="arena-hazard-palette-20261130"></a>
+
+### 三个场地机关的比赛配色（2026-11-30）
+
+球形电场采用透地的冷紫薄壳。两条沿球面游动的闪电带有细分叉，弧芯偏白，周围留一圈紫光与电墙呼应。电场中央可以看清钢板拼缝。油膜保留波纹、花心和扩散动画，换为深青底、灰蓝波纹和一道细黄绿边。黑洞保留五条旋臂、暗核、金色脉冲和原有吸入动画，主要亮部集中到旋臂和脉冲上。[原版与试调版实拍](Images/MVPB_Match_HazardPalette_20261130.webp) · [比赛自动曝光下的电墙与电场](Images/MVPB_Match_ElectricWallAndSphere_20261130.webp)
+
+| 机关 | 正式材质实例 | 本轮试调与后续调节入口 |
+|---|---|---|
+| 电场 | `MI_FX_NovaShell`、`MI_FX_NovaRing`、`MI_FX_NovaCore` | 壳体底色用 `ShellTint`，壳面基础不透明度 `ShellOpacity` 为 0.087。电弧用 `ArcTint` 与 `ArcBoost`（0.56），地面圈用 `RingGain`（0.009）。原有启动、持续和消退三个阶段继续由 `NS_LightningNova` 驱动。[球壳材质节点的着色代码](../../Tools/ArenaGenerator/Art/ElectricSphereShell.hlsl) |
+| 油膜 | `MI_SlipperyArea_Graffiti` | `ColorGain` 从 0.60 调到 0.22，底色、亮纹和边缘分别由 `ToonMidColor`、`ToonLitColor`、`ToonEdgeColor` 控制。该实例只由地面打滑区引用，Car11 尾迹使用独立实例。 |
+| 黑洞 | `MI_FX_BlackHoleField`、`MI_FX_BlackHoleCore` | 旋臂与核心的 `EmissiveGain` 分别为 0.086、0.125。金色扫光与粒子使用各自的发光增益，粒子改用机关专属的 `M_FX_BlackHoleMote`。黑洞特殊球生成的漩涡和到期消散也引用这组特效，球体自身使用独立材质。 |
+
+`BP_HALBlackHole` 的蓝图差异为类默认项 **Black Hole → Debug → Debug Draw** 从开启改为关闭。旧设置会在旋涡上叠画紫色圆盘、线圈与箭头。蓝图已编译、保存，重载后正式图的既有实例也读取到关闭值。回读地图中的机关配置、坐标、生成器和比赛曝光均与调整前一致。
+
+下表取自 UE 5.8.3、D3D12 SM6 的 `MVPB_Match` 独立游戏进程。前后均采用同一机位、车位、机关年龄和固定曝光（−4 EV100）。按截图半径的 12%～80% 采样，亮度取 0～255 显示色阶的中位数，近白占比为样本中 RGB 三通道均达到 225 的比例。电墙同框图使用正式地图自动曝光，拍摄时临时隐藏调试线。
+
+| 对照帧 | 亮度中位数，原版 → 试调版 | 近白占比，原版 → 试调版 |
+|---|---:|---:|
+| 电场持续期，2.40 秒 | 161 → 69 | 30.48% → 1.52% |
+| 油膜展开，3.00 秒 | 238 → 96 | 21.88% → 0.00% |
+| 黑洞首次强拉后，4.17 秒 | 191 → 90 | 26.70% → 0.00% |
+
+本轮覆盖电场、电墙、黑洞、地面区域、滑油尾迹和机关生成器的自动化回归 37/37。正式比赛图 Windows Cook 成功，包含新电壳和黑洞粒子材质。Cook 有一条与地图 `WAITING` 文本有关的警告。四人比赛中多机关叠加的观感留待团队实测。
+
+<a id="oil-film-loops-20261130"></a>
+
+### 深色机油动态选型（2026-11-30）
+
+三款均在 `MVPB_Match` 的同一块金属地面、同一车位和固定 −4 EV100 下拍摄。真实打滑区展开后定格赛道与车辆，只推进预览材质的流动。三段动画各 4 秒、24 帧/秒，同屏视频连续播放两轮。正式打滑区仍使用上节的深青波纹，下一步由美术选定一个方向。[三款同步播放](Images/OilFilmConcepts_20261130/ABC_Comparison.mp4)
+
+| 预览 | 移动时看哪里 |
+|---|---|
+| [A 镜面黑油](Images/OilFilmConcepts_20261130/A_MirrorOil.webp) | 厚黑油面接住一条银灰灯影，灯影缓慢折弯，边缘偶尔浮出冷色。 |
+| [B 薄膜流彩](Images/OilFilmConcepts_20261130/B_IridescentFilm.webp) | 青、紫和铜色集中在一条弯曲的薄膜里，几道细纹随着油流伸展，薄处透出板缝。 |
+| [C 油花聚散](Images/OilFilmConcepts_20261130/C_MergingFilms.webp) | 几片厚薄不同的油花汇合，连接处变细后分开，交界上的铜紫反光随形状移动。 |
+
+三份 WebP 均已解码核对 96 帧和 4 秒循环。各自末帧接回首帧的画面变化均在片内相邻帧的实测范围内。预览使用独立材质，在拍摄进程里给油面留出 30 cm 的地形净空，避免跨板缝时图案被地面截断。
+
+<details>
+<summary>共用的机油纹理参考</summary>
+
+内置 ImageGen 生成一张表面纹理，三种变形、薄膜颜色和反光动画均在 Unreal 材质中计算。纹理生成提示词如下。
+
+```text
+Use case: photorealistic-natural. Asset type: a square macro material swatch to use as a shared source of fine-scale reflection detail for three animated racing-game oil slick material studies. Top-down orthographic, full bleed, 1:1, entire frame filled with a continuous surface of real used BLACK ENGINE OIL photographed under oblique stadium strip lighting. A very dark, smooth viscous charcoal and almost-black petrol surface with a few silky very long asymmetric folded streamlines, faint cyan, oxidized-violet, muted warm bronze optical thin-film fringes woven through a continuous slow eddy. One or two long cool silver-grey sheens, dark broad negative spaces, irregular micro-ridges with painterly precision; restrained, mature motorsport material direction. Composition with the most interesting wisp slightly off-centre; retain clear separations at thumbnail scale. The very dark neutral oil is dominant, iridescence is localized reflection. Flat coverage, no puddle outline, no horizon, no scene, no people, no text, no typography, no labels, no frames, no visible fluorescent emissions, no bright full-spectrum rainbow, no bubbles, no water droplets, no neon, no sparkle points. Material source only.
+```
+
+</details>
+
 <a id="hazard-brightness-20261126"></a>
 
 **黑洞与打滑区的夜场亮度（2026-11-26）。** 正式图中的两个机关都使用 Unlit 材质，颜色接入 Emissive Color。主光为 1.35 lux，比赛曝光补偿为 −0.4 EV。在 UE 5.8.3 的正式比赛地图分别冻结两个机关展开后的同一帧，使用各机位的实测曝光（黑洞 −4.19 EV100，打滑区 −3.94 EV100）切换主光、Bloom 和机关自身的显示。下列数值是截图区域在 0～255 色阶上的平均亮度。[同机位实拍对照](Images/MVPB_Match_HazardBrightness_20261126.jpg)
