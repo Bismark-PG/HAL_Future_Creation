@@ -53,6 +53,13 @@ if (isMarker > 0.5)
 }
 else
 {
+	// Energy field: a line that ripples round the ball, the same as round the holder and the aim arrow, and a wash inside it.
+	// Drawn first, so the orbit rings pass over it.
+	float fieldAt = BallRadius + max(FieldGap, 0.0) + sin(round(max(FieldWaveCount, 0.0)) * atan2(q.y, q.x) - Time * FieldWaveSpeed * 6.2831853)
+		* max(FieldWaveAmp, 0.0);
+	float fieldLine = smoothstep(-aa, aa, max(FieldLine, 0.0) - abs(length(q) - fieldAt)) * step(0.0005, FieldLine);
+	float fieldWash = smoothstep(-aa, aa, fieldAt - length(q)) * smoothstep(-aa, aa, length(q) - BallRadius) * saturate(FieldFill) * step(0.0005, FieldLine);
+	alpha = max(fieldLine, fieldWash);
 	for (int i = 0; i < 2; ++i)
 	{
 		// The two rings lean opposite ways and rock slowly.
@@ -82,7 +89,8 @@ else
 		float ringAlpha = body * lerp(1.0, saturate(TailAlpha), u);
 		float aura = saturate(1.0 + f / max(AuraWidth, 0.01));
 		aura = aura * aura * saturate(AuraStrength) * (1.0 - u) * (1.0 - body) * step(BallRadius, length(q) + step(0.0, p.y) * 10.0);
-		float layer = saturate(ringAlpha + aura);
+		// Rings off leaves the energy field alone round the ball.
+		float layer = saturate(ringAlpha + aura) * step(0.5, Rings);
 		float3 layerRgb = (ring * ringAlpha + paint * aura) / max(ringAlpha + aura, 1e-3);
 		rgb = lerp(rgb, layerRgb, layer / max(layer + alpha * (1.0 - layer), 1e-3));
 		alpha = layer + alpha * (1.0 - layer);

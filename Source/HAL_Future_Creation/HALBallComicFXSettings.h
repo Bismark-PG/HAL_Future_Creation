@@ -100,7 +100,8 @@ struct HAL_FUTURE_CREATION_API FHALBallComicFXConfig
 	UPROPERTY(EditAnywhere, Category="Aim Arrow") TSoftObjectPtr<UMaterialInterface> AimMaterial;
 	/** Flat 100 x 100 cm quad in the XY plane; the arrow points along its +X. */
 	UPROPERTY(EditAnywhere, Category="Aim Arrow") TSoftObjectPtr<UStaticMesh> AimMesh;
-	/** Arrow length as a share of the holder body's width, so it reads the same on every car.
+	/** Length of the arrow's quad as a share of the holder body's width, so it reads the same on every car. The arrow itself
+	 * is drawn at the tail end of the quad in units of the quad's width; the rest is room for its energy flow.
 	 * Short on purpose: it shows the direction, it must never suggest a range. */
 	UPROPERTY(EditAnywhere, Category="Aim Arrow", meta=(ClampMin="0.1", ClampMax="4")) float AimLengthWidthFraction = .575f;
 	UPROPERTY(EditAnywhere, Category="Aim Arrow", meta=(ClampMin="0.1", ClampMax="4")) float AimWidthWidthFraction = .5f;
@@ -113,6 +114,9 @@ struct HAL_FUTURE_CREATION_API FHALBallComicFXConfig
 	UPROPERTY(EditAnywhere, Category="Aim Arrow", meta=(ClampMin="0", ClampMax="1", Units="s")) float AimPopSeconds = .16f;
 	UPROPERTY(EditAnywhere, Category="Aim Arrow", meta=(ClampMin="1", ClampMax="2")) float AimPopOvershoot = 1.25f;
 	UPROPERTY(EditAnywhere, Category="Aim Arrow") FName AimColorParameter = TEXT("FX_Color");
+	/** Scalar parameter that receives the quad's length over its width, so the material draws the arrow undistorted on a quad
+	 * of any shape (a long one leaves room ahead of the arrow for its energy flow). */
+	UPROPERTY(EditAnywhere, Category="Aim Arrow") FName AimAspectParameter = TEXT("FX_Aspect");
 
 	/** Ownership marks of a held ball in the holder's colour: orbit rings on the ball and a marker floating over the holder. */
 	UPROPERTY(EditAnywhere, Category="Hold Rings") bool bHoldRings = true;
@@ -120,7 +124,7 @@ struct HAL_FUTURE_CREATION_API FHALBallComicFXConfig
 	UPROPERTY(EditAnywhere, Category="Hold Rings") TSoftObjectPtr<UMaterialInterface> HoldBallMaterial;
 	/** Unlit translucent material drawn on Hold Roof Mesh above the holder. None keeps the holder marker off. */
 	UPROPERTY(EditAnywhere, Category="Hold Rings") TSoftObjectPtr<UMaterialInterface> HoldRoofMaterial;
-	/** Flat 100 x 100 cm quad in the XY plane. */
+	/** Flat 100 x 100 cm quad in the XY plane, shared by the ball rings and the holder marker. */
 	UPROPERTY(EditAnywhere, Category="Hold Rings") TSoftObjectPtr<UStaticMesh> HoldRoofMesh;
 	/** True hides the magnet beam arc while the rings are available, so ownership is drawn once. The ball shell pulse stays. */
 	UPROPERTY(EditAnywhere, Category="Hold Rings") bool bHoldReplacesBeam = true;
@@ -134,6 +138,19 @@ struct HAL_FUTURE_CREATION_API FHALBallComicFXConfig
 	/** How far behind the middle of the car the marker floats, as a share of the body's length. 0.5 is the rear bumper;
 	 * 0 puts it straight overhead, where its arrow points down the screen. */
 	UPROPERTY(EditAnywhere, Category="Hold Rings", meta=(ClampMin="0", ClampMax="1.5")) float HoldMarkerBackLengthFraction = .3f;
+	/** Post process material that traces the energy outline along the real silhouette of the car that holds a ball (the holder's
+	 * visible meshes write a reserved custom stencil value). Lines and waves are material parameters, in body widths.
+	 * None keeps the outline off. Needs r.CustomDepth=3. */
+	UPROPERTY(EditAnywhere, Category="Hold Rings") TSoftObjectPtr<UMaterialInterface> HoldOutlineMaterial;
+	/** First of four custom stencil values reserved for holder outlines. Must stay clear of every other stencil user
+	 * (the damage flash reserves 240 to 247). */
+	UPROPERTY(EditAnywhere, Category="Hold Rings", meta=(ClampMin="1", ClampMax="252")) int32 HoldOutlineFirstStencil = 232;
+	/** How far beyond the holder's bounding sphere the outline may reach, in body widths. Pixels farther out skip the outline
+	 * work; must cover the material's gaps, wave and line widths or the outline is cut off. */
+	UPROPERTY(EditAnywhere, Category="Hold Rings", meta=(ClampMin="0.05", ClampMax="3")) float HoldOutlineReachWidths = .5f;
+	/** Something this much nearer the camera than the holder hides the outline behind it (the held ball, another car). */
+	UPROPERTY(EditAnywhere, Category="Hold Rings", meta=(ClampMin="0", ClampMax="500", Units="cm")) float HoldOutlineDepthToleranceCm = 30;
+	UPROPERTY(EditAnywhere, Category="Hold Rings") FName HoldOutlineDepthToleranceParameter = TEXT("FX_DepthTolerance");
 	/** Pop-in when the ball is captured. */
 	UPROPERTY(EditAnywhere, Category="Hold Rings", meta=(ClampMin="0", ClampMax="1", Units="s")) float HoldPopSeconds = .16f;
 	UPROPERTY(EditAnywhere, Category="Hold Rings", meta=(ClampMin="1", ClampMax="2")) float HoldPopOvershoot = 1.25f;

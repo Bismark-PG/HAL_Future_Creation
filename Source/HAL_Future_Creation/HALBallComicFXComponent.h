@@ -108,7 +108,8 @@ namespace HALBallComicFX
  * Ball-side doodle readability layers, driven only by the ball's replicated state:
  *   Launched    an ink ribbon in the launcher's colour marks the ball as dangerous and says whose it is;
  *   Controlled  a hand drawn arrow on the ground ahead of the holder shows where the shot will go, and orbit rings
- *               on the ball plus a marker floating over the holder, both in the holder's colour, say whose ball it is.
+ *               on the ball plus an energy outline round the holder (or a marker floating over it), all in the holder's
+ *               colour, say whose ball it is.
  * Called from the authority state commit and from the client OnRep, like the magnet beam, because a
  * listen-server host never runs the OnRep. Never reads or writes HP, physics, acquisition or launch permission.
  */
@@ -184,6 +185,9 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> HoldRoofComponent;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> HoldBallInstance;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> HoldRoofInstance;
+	/** Drawn by UHALHoldOutlineSubsystem along the holder's silhouette; this component only says who holds and how big. */
+	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> HoldOutlineMaterial;
+	FLinearColor HoldColour = FLinearColor::White;
 	FHALBallComicFXSeen Seen;
 	TWeakObjectPtr<AActor> AimHolder;
 	/** Kept through Leaving, so the marker shrinks on the car that just lost the ball. */

@@ -2,6 +2,7 @@
 #include "Misc/AutomationTest.h"
 #include "../HALBallComicFXComponent.h"
 #include "../HALBallComicFXSettings.h"
+#include "../HALHoldOutlineSubsystem.h"
 #include "../HALIncomingBallWidget.h"
 #include "../HALVehicleDoodleStatusComponent.h"
 #include "../HALImpactBurstSettings.h"
@@ -273,6 +274,25 @@ bool FHALBallComicFXTransitionTest::RunTest(const FString&)
 		TestFalse(TEXT("Non finite bounds are rejected"), HoldMarkerQuad(Config, FVector(std::numeric_limits<double>::quiet_NaN(), 0, 0), North, 400.f, 120.f, Down, North, 1.f, Marker));
 	}
 
+	// Holder outline: traced on screen round the car, so the material gets where the car is and how wide it looks.
+	{
+		FVector2f Centre;
+		float Unit = 0, Bound = 0;
+		TestTrue(TEXT("A car on screen has an outline"), HALHoldOutline::ScreenShape(FVector2D(960, 540), FVector2D(1060, 540), FVector2D(1920, 1080), 2.f, Centre, Unit, Bound));
+		TestTrue(TEXT("Outline centre is in viewport UV"), Centre.Equals(FVector2f(.5f, .5f), .001f));
+		TestEqual(TEXT("Body width is a share of the viewport height"), Unit, 100.f / 1080.f, .0001f);
+		TestEqual(TEXT("Outline reach follows the body width"), Bound, 200.f / 1080.f, .0001f);
+		TestTrue(TEXT("Width is measured along any screen direction"), HALHoldOutline::ScreenShape(FVector2D(100, 100), FVector2D(160, 180), FVector2D(1920, 1080), 2.f, Centre, Unit, Bound)
+			&& FMath::IsNearlyEqual(Unit, 100.f / 1080.f, .0001f));
+		TestFalse(TEXT("A car too small to see has no outline"), HALHoldOutline::ScreenShape(FVector2D(960, 540), FVector2D(960.4, 540), FVector2D(1920, 1080), 2.f, Centre, Unit, Bound));
+		TestFalse(TEXT("No viewport, no outline"), HALHoldOutline::ScreenShape(FVector2D(0, 0), FVector2D(100, 0), FVector2D(0, 0), 2.f, Centre, Unit, Bound));
+		TestFalse(TEXT("Non finite projection is rejected"), HALHoldOutline::ScreenShape(FVector2D(std::numeric_limits<double>::quiet_NaN(), 0), FVector2D(100, 0), FVector2D(1920, 1080), 2.f, Centre, Unit, Bound));
+		const int32 First = GetDefault<UHALBallComicFXSettings>()->Comic.HoldOutlineFirstStencil;
+		TestTrue(TEXT("Four stencil values are reserved for outlines"), HALHoldOutline::IsReservedStencil(First) && HALHoldOutline::IsReservedStencil(First + 3)
+			&& !HALHoldOutline::IsReservedStencil(First - 1) && !HALHoldOutline::IsReservedStencil(First + 4));
+		TestTrue(TEXT("Outline stencils stay clear of the damage flash range"), First + HALHoldOutline::MaximumTargets <= 240 || First > 247);
+	}
+
 	// Ball sprite: wider than the ball as drawn, so the rings have room outside it.
 	TestEqual(TEXT("Ball sprite half size follows the drawn radius"), HoldBallHalfSize(Config, 160.f, 1.f), 160.f * Config.HoldBallSizeDiameterFraction, .001f);
 	TestTrue(TEXT("Ball sprite is wider than the ball"), HoldBallHalfSize(Config, 160.f, 1.f) > 160.f);
@@ -302,6 +322,10 @@ bool FHALBallComicFXTransitionTest::RunTest(const FString&)
 		TestFalse(TEXT("No size draws no rings"), HoldBallQuad(FVector::ZeroVector, 0.f, FVector::RightVector, Down, North, Ring));
 	}
 	Config.HoldBallSizeDiameterFraction = 1.f; TestFalse(TEXT("A sprite no wider than the ball leaves no room for rings"), Config.Validate(Error));
+	Config = {}; Config.HoldOutlineMaterial = FSoftObjectPath(TEXT("/Game/Assets/FX/Materials/MI_FX_BallHoldOutline.MI_FX_BallHoldOutline"));
+	TestTrue(TEXT("An outline alone is a valid configuration and needs no quad mesh"), Config.Validate(Error));
+	Config.HoldOutlineReachWidths = 0; TestFalse(TEXT("An outline needs room beyond the body"), Config.Validate(Error));
+	Config.HoldOutlineReachWidths = .5f; Config.HoldOutlineFirstStencil = 254; TestFalse(TEXT("Four outline stencils must fit below 256"), Config.Validate(Error));
 	Config = {}; Config.HoldRoofMaterial = FSoftObjectPath(TEXT("/Game/Assets/FX/Materials/MI_FX_BallHoldRing_Roof.MI_FX_BallHoldRing_Roof"));
 	TestFalse(TEXT("A holder marker needs its quad mesh"), Config.Validate(Error));
 	return true;

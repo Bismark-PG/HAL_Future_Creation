@@ -1,4 +1,5 @@
 #include "HALDamageFeedbackSubsystem.h"
+#include "HALHoldOutlineSubsystem.h"
 #include "HALSmokeScreenTypes.h"
 #include "HALVehicleStatusFXSettings.h"
 #include "HALVehiclePresentationComponent.h"
@@ -95,8 +96,9 @@ void UHALDamageFeedbackSubsystem::RefreshTargets(int32 Index)
 	for(auto* M:Current)
 	{
 		if(Slot.Meshes.ContainsByPredicate([&](const auto& L) { return L.Mesh.Get()==M; })) { continue; }
-		// A pre-existing CustomDepth owner is respected even if it happens to use our reserved range.
-		if(M->bRenderCustomDepth) { continue; }
+		// A pre-existing CustomDepth owner is respected even if it happens to use our reserved range. The one exception is a
+		// holder outline: the flash borrows that mesh for its short accent and the lease below hands the outline's value back.
+		if(M->bRenderCustomDepth&&!HALHoldOutline::IsReservedStencil(M->CustomDepthStencilValue)) { continue; }
 		auto& Lease=Slot.Meshes.AddDefaulted_GetRef(); Lease.Mesh=M; Lease.PreviousStencil=M->CustomDepthStencilValue;
 		Lease.AssignedStencil=Config->Style.FirstStencil+Index;
 		Lease.PreviousMask=M->CustomDepthStencilWriteMask; Lease.bPreviousCustomDepth=M->bRenderCustomDepth;
