@@ -313,6 +313,49 @@ PIE 截圖 `Saved/ComicDoodle/PIE/R9`（例：`L2_19_slow_v300.png`、`L4_16_t25
 - **已知取捨**：磁力束原本以「拉長時變粗變亮」預告快要脫球，環沒有這個資訊；提案時已向用戶說明。
 - **資產**：`M_FX_BallHoldRing`（`Tools/ComicDoodle/BallHoldRing.hlsl`，`FX_Kind` 0＝球環、1＝車頂環）與兩個實例由 `CreateComicDoodleAssets.py` 建立；無頭執行需加 `-AllowCommandletRendering`，否則沒有著色器統計、腳本會在存檔前自行中止。C++ 只寫 `FX_Color` 與 `FX_BallRadius`。
 
+<a id="hold-outline-20261130"></a>
+## 4.2 H2 持球者能量描邊（2026-11-30，取代車上指示器）
+
+團隊要求拿掉浮在車身後半上方的箭頭，改在整台車外加一圈能量場描邊，風格靠攏球上的雙環，外緣帶波浪。同日第一版是鋪在地面、依車身長寬畫的圓角矩形外框；團隊看過實機後要求「不要外框，直接描車子的輪廓」，改為本節的做法。線條數值由團隊在拉桿示意圖上選定。
+
+- **造型**：兩條持球者身份色的線，對應球上的雙環。內圈貼在車身在畫面上的真實輪廓上（中央偏亮）；外圈在更外側，距離沿著繞車角度起伏並流動。車身與外圈之間有一層很淡的底色。
+- **做法**：`UHALHoldOutlineSubsystem`（本機、純表現）讓持球車的可見模型寫入保留的 Custom Stencil 值，後處理材質 `MI_FX_BallHoldOutline` 把這塊遮罩向外擴張幾個距離、取其間的帶狀區域成線。模型取自 `UHALVehiclePresentationComponent::CaptureStatusFXTargets`（與狀態特效、受擊閃光相同的可見模型，不含隱藏的物理根），所以每台車、Static 或 Skeletal 都不需逐車接線。需要 `r.CustomDepth=3`（專案已開）。
+- **Stencil**：保留 `HoldOutlineFirstStencil`(232) 起的四個值，一顆球一個，最多四個同時顯示。受擊閃光保留 240–247，兩者共用同一張 Stencil 緩衝：閃光期間它暫借該車模型的 Stencil（`HALDamageFeedbackSubsystem` 對描邊保留值不再跳過），描邊在那一小段時間消失，閃光結束後由閃光的租約把描邊的值交還。其他既有 Custom Depth 使用者一律不覆寫。
+- **遮擋**：畫面上比持球車更靠近鏡頭超過 `HoldOutlineDepthToleranceCm`(30 cm) 的東西（被持的球、別的車）會蓋住描邊；持球車在煙霧中（`HALSmoke::IsConcealed`）或被隱藏時不畫。
+- **尺寸單位**：材質內所有長度都以「車寬在畫面上的大小」為單位，C++ 每幀寫入每個目標的 Stencil 值、彈出縮放、車寬（佔視口高度的比例）、車身中心的畫面座標與影響半徑，所以每台車、每個鏡頭距離讀起來一致；影響半徑以外的像素不做搜尋。線寬下限 1.5 px。
+- **材質參數**（括號內是示意圖數值，示意圖車寬 110）：`FX_WaveCount` 11（繞車一圈的波數，取整數）、`FX_WaveAmp` 0.018（振幅 2）、`FX_InnerLine` 0.009（內圈粗細 2，材質存半寬）、`FX_OuterLine` 0.0136（外圈粗細 3）、`FX_OuterGap` 0.06（示意圖選 12，團隊看過實機後要求外圈靠近車身，約 6.6）、`FX_WaveSpeed` 0.334 波／秒（流動速度 1.75）、`FX_InnerGap` 0.012（內圈中心離輪廓的距離）、`FX_FillOpacity` 0.35（內外圈之間的半透明實心底色，原為 0.1）。
+- **進出場與觸發**：與球環完全相同（`HoldRingScale`；控球時由輪廓向外彈出、發射或脫球後縮回輪廓消失、被搶球時直接切到新持有者），沒有新增狀態或網路資料。
+- **車上指示器**：`DefaultGame.ini` 不再指定 `HoldRoofMaterial`，箭頭因此關閉；`HoldMarkerQuad` 與材質 `MI_FX_BallHoldRing_Roof` 保留，填回設定即可切回。
+- **順帶修正**：共用的 Plane 原本只在指定了車上指示器材質時才載入，只開球環時球環不會出現；現在球環或指示器任一有材質就載入。
+- **資產**：`M_FX_BallHoldOutline`（Post Process、Before DOF，因此線條會被時域抗鋸齒一併平滑）／`MI_FX_BallHoldOutline`，HLSL 在 `Tools/ComicDoodle/BallHoldOutline.hlsl`，由 `CreateComicDoodleAssets.py OUTLINE` 建立。
+- **已知取捨**：描邊是畫面空間的，每個靠近持球車的像素約取樣 64 次遮罩；沒有量過耗時。車身上半透明的部件（玻璃）只有在材質允許寫入 Custom Depth 時才算進輪廓。
+
+- **球與箭頭的能量場**（同日追加）：球上雙環與車頭前方的瞄準箭頭各加一圈同款的波浪線和半透明底色。球上是繞著球的波浪圓（`M_FX_BallHoldRing` 的 `FX_Field*`，畫在雙環底下），箭頭是沿箭頭外形的波浪線（`M_FX_BallAimArrow` 的 `FX_Field*`，距離取火焰撕邊之前的乾淨外形）。參數為 `FX_FieldGap`、`FX_FieldLine`（0 即關閉）、`FX_FieldWaveCount`（球 9、箭頭 7）、`FX_FieldWaveAmp`、`FX_FieldWaveSpeed`(0.334)、`FX_FieldFill`(0.35)，單位是各自平面的半邊長。
+- **箭頭不再有分界線**（同日追加）：箭身原本只伸進箭頭一點點，白色核心在箭頭與箭身交界處斷開、露出一條身份色的橫線；現在箭身伸到箭頭內部深處，兩者成為一體，色帶沿整個箭頭外形走。
+
+- **球上雙環取消、箭頭縮小**（同日追加）：團隊看過能量場後要求球上只留波浪能量場。`M_FX_BallHoldRing` 新增 `FX_Rings`（預設 0＝不畫雙環，1 可切回），球上平面與 C++ 不變。瞄準箭頭縮小 20%：`DefaultGame.ini` 設 `AimLengthWidthFraction` 0.46、`AimWidthWidthFraction` 0.4（程式預設仍為 0.575／0.5）。
+
+- **箭頭改為圓角「^」**（同日追加）：瞄準箭頭由「三角箭頭＋箭身」改成 V 形折線（尖端朝發射方向），以兩段圓頭筆畫的精確距離場畫出，所以轉角與兩端都是圓的。`M_FX_BallAimArrow` 的外形參數改為 外形參數見下一條（`FX_HeadWidth` 兩臂半張開量、`FX_ShaftWidth` 筆畫半寬，也是圓角半徑）；色帶深度與火焰撕邊量跟著筆畫變細而調小。方向、位置、尺寸與 C++ 不變。
+
+- **箭頭能量場改為「流動疊層」**（同日追加）：團隊認為箭頭外的波浪線沒有能量場的感覺，從四個方案中選定 A。箭頭外不再畫波浪線與底色，改為三層細的同形箭頭由主箭頭往前流出、逐格跳動、越遠越淡。為了讓流動層有前進空間，箭頭的平面往前加長一倍（`DefaultGame.ini` 的 `AimLengthWidthFraction` 0.46 → 0.92，寬 0.4 不變），主箭頭畫在平面尾端、大小與位置不變；C++ 新增把平面長寬比寫入 `FX_Aspect`（`AimAspectParameter`），材質改以平面半寬為單位，所以不會被拉長。`M_FX_BallAimArrow` 的 `FX_Field*` 換成 `FX_FlowLayers`(3)、`FX_FlowSpeed`(0.5 次／秒)、`FX_FlowTravel`(2.3，向前行程)、`FX_FlowLine`(0.14，細箭頭半寬，0 即關閉)、`FX_FlowOpacity`(1.0)、`FX_FlowSteps`(6，一趟分幾格；連續滑動的細線會被時域抗鋸齒抹成一道淡痕，所以逐格停留)；外形參數為 `FX_TipX`(1.25，尖端離平面尾端的距離)、`FX_ArmLength`(0.8)、`FX_HeadWidth`(0.58)、`FX_ShaftWidth`(0.2)。車身與球的波浪能量場不變。之後團隊要求箭頭與球的距離縮短一半：球的遠端到箭頭尾端原為 0.35 車寬（平面間隙 `AimGapWidthFraction` 0.3，加上箭頭在平面內離尾端約 0.05），`DefaultGame.ini` 將間隙設為 0.125，合計約 0.175 車寬。驗證：增量編譯通過、材質獨立行程重建 0 編譯訊息、`HAL.FutureCreation.Presentation` 29/29，重開編輯器後 PIE 連續截圖（`Saved/Screenshots/HoldOutline/PIE12`）看到三層細箭頭在主箭頭前方分層前進；最後一次加粗加亮是在編輯器內重建、未再重開複驗。
+
+- **球與車的連接效果：試過、已移除**（同日）：先後試了三種把球和車的輪廓連起來的做法（球平面上的兩條細線；球併入車身遮罩加細頸；沙漏形半透明腰身），團隊最後決定不要連接，回到球與車各自描邊：車身是輪廓描邊，球是自己的波浪圓（`FX_FieldLine` 0.018）。相關程式已整段移除，不是用設定關閉：`bHoldOutlineWrapsBall`、`HoldOutlineWaistWidths`、`HoldOutlineNeckWidths`、`HoldBallHolderSideParameter` 四個設定、子系統裡球併入遮罩與腰身的計算、兩個著色器的對應段落，以及材質參數 `FX_Target<n>Waist／Neck`、`FX_WaistScale`、`FX_WaistFlare`、`FX_HolderSide`、`FX_Link*`。要找回可從本次提交之前的工作紀錄重做，版控裡沒有這幾版的提交。移除後驗證：增量編譯通過、兩個材質獨立行程重建 0 編譯訊息（持球環 345、描邊 265 條像素指令，與加入連接前相同）、`HAL.FutureCreation.Presentation` 29/29 與 `HAL.FutureCreation.DamageFeedback` 2/2，重開編輯器後 PIE（`Saved/Screenshots/HoldOutline/PIE23`）畫面與移除前一致。
+
+**H2 已驗證（2026-11-30）**
+
+- `BuildAndLaunch.cmd -NoLaunch -NoPopup` 增量編譯通過。
+- 獨立無頭 `HAL.FutureCreation.Presentation` 29/29 通過；`ComicDoodle.BallTrailAndAimTransitions` 內含新增的描邊斷言（畫面座標換算、保留 Stencil 範圍與受擊閃光範圍不重疊、設定檢查）。
+- 受擊閃光回歸：`HAL.FutureCreation.DamageFeedback` 2/2；真實 D3D12 離屏 `HAL.RenderSmoke.DamageFeedback.RealVehicleOutlineRGBIsolationAndOcclusion` 1/1（須照既有文件的 `-d3d12 -RenderOffscreen` 參數執行；以 `-AllowCommandletRendering` 跑會因影像抖動而失敗，與本次改動無關的執行方式差異，但沒有在改動前的程式上對照過）。
+- 材質：描邊無頭建立，0 編譯訊息、265 條像素指令、實例暴露 24 個參數。追加能量場後在編輯器內重建三個母材質，皆 0 編譯訊息（箭頭 257、持球環 344、描邊 265 條像素指令）；重建後沒有重開編輯器，也沒有重跑自動化（這一輪沒有改 C++）。
+- 單機 PIE（`SingleVehicleTest`、`HALSpawnBall` 後自動控球；截圖 `Saved/Screenshots/HoldOutline/PIE2`，未入版控）：內圈沿車身輪廓（含尾翼、輪子的凹凸）、外圈波浪、被球擋住的車頭一段不畫、後方箭頭沒有出現、球上雙環與瞄準箭頭照常。材質在獨立行程建立後才開編輯器看的。追加能量場後再拍一次（`Saved/Screenshots/HoldOutline/PIE3`）：外圈靠近車身且內外圈之間為半透明實心、球外有波浪圓、箭頭外有波浪線、箭頭中間沒有分界線。取消雙環、縮小箭頭後，材質以獨立行程重建（0 編譯訊息）、`HAL.FutureCreation.Presentation` 29/29，重開編輯器再拍（`PIE4`）：球上只剩波浪圓、箭頭變小。箭頭改圓角「^」後在編輯器內重建（0 編譯訊息）並拍 `PIE5`：V 形、轉角與兩端為圓角、外有波浪線；這一次沒有重開編輯器、沒有重跑自動化。
+
+**H2 未驗證**
+
+- 持球時受擊：閃光借用與交還 Stencil 的邏輯沒有實際畫面或自動化覆蓋，只有程式推演。
+- 發射／脫球時的縮小收尾、被搶球時的切換、彈出動畫：沒有逐格看畫面。
+- 只看過測試圖的預設車型一台；其他車型、其他身份色、雙端／四人同屏、多球同時持有、效能、Game 構建、Cook 都沒有測。全量 `HAL.FutureCreation` 沒有重跑。
+- 內圈在實機上偏白（線中央提亮加上很細），外圈依選定值偏細、波浪處略顯斷續；是否加粗或調色待團隊看過決定，調 `MI_FX_BallHoldOutline` 即可，不需改程式。
+
 **H1 已驗證（2026-11-18）**
 
 - `HAL_Future_CreationEditor` Win64 Development 建置通過（含連結，0 錯誤，本項改動的檔案無警告）。

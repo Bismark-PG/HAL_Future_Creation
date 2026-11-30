@@ -1,5 +1,6 @@
 #include "HALBallComicFXComponent.h"
 #include "HALBallComicFXSettings.h"
+#include "HALHoldOutlineSubsystem.h"
 #include "HALMagnetBeamPresentationComponent.h"
 #include "HALIncomingBallWidget.h"
 #include "Components/SphereComponent.h"
@@ -279,14 +280,14 @@ void UHALBallComicFXComponent::BeginPlay()
 	if (Settings.bHoldRings)
 	{
 		if (!Settings.HoldBallMaterial.IsNull()) { HoldBallMaterial = Settings.HoldBallMaterial.LoadSynchronous(); }
-		if (!Settings.HoldRoofMaterial.IsNull())
-		{
-			HoldRoofMaterial = Settings.HoldRoofMaterial.LoadSynchronous();
-			HoldRoofMesh = Settings.HoldRoofMesh.LoadSynchronous();
-		}
-		// The rings say whose ball it is, so the beam arc stops saying it too. Only once a ring really loaded:
+		if (!Settings.HoldRoofMaterial.IsNull()) { HoldRoofMaterial = Settings.HoldRoofMaterial.LoadSynchronous(); }
+		if (!Settings.HoldOutlineMaterial.IsNull()) { HoldOutlineMaterial = Settings.HoldOutlineMaterial.LoadSynchronous(); }
+		// One quad mesh serves both quad marks, so it loads when either is configured (the ball rings alone included).
+		if (IsValid(HoldBallMaterial) || IsValid(HoldRoofMaterial)) { HoldRoofMesh = Settings.HoldRoofMesh.LoadSynchronous(); }
+		// The rings say whose ball it is, so the beam arc stops saying it too. Only once a mark really loaded:
 		// a missing asset must not leave the held ball with no ownership mark at all.
-		if (Settings.bHoldReplacesBeam && MagnetBeam.IsValid() && IsValid(HoldRoofMesh) && (IsValid(HoldBallMaterial) || IsValid(HoldRoofMaterial)))
+		if (Settings.bHoldReplacesBeam && MagnetBeam.IsValid()
+			&& (IsValid(HoldOutlineMaterial) || (IsValid(HoldRoofMesh) && (IsValid(HoldBallMaterial) || IsValid(HoldRoofMaterial)))))
 		{ MagnetBeam->SetBeamRibbonSuppressed(true); }
 	}
 	bReady = true;
@@ -731,6 +732,7 @@ void UHALBallComicFXComponent::StartAim(const FHALBallComicFXConfig& ComicConfig
 	}
 	if (!IsValid(AimInstance)) { return; }
 	AimInstance->SetVectorParameterValue(ComicConfig.AimColorParameter, ResolveColor(State.Holder, INDEX_NONE));
+	AimInstance->SetScalarParameterValue(ComicConfig.AimAspectParameter, ComicConfig.AimLengthWidthFraction / ComicConfig.AimWidthWidthFraction);
 	AimHolder = State.Holder;
 	AimSeconds = 0;
 	bAimActive = true;
@@ -756,7 +758,8 @@ void UHALBallComicFXComponent::StartHold(const FHALBallComicFXConfig& ComicConfi
 	USceneComponent* Root = Ball.IsValid() ? Ball->GetRootComponent() : nullptr;
 	const bool bRoof = IsValid(HoldRoofMaterial) && IsValid(HoldRoofMesh);
 	const bool bBall = IsValid(HoldBallMaterial) && IsValid(HoldRoofMesh);
-	if (!ComicConfig.bHoldRings || !Root || !IsValid(State.Holder) || (!bBall && !bRoof)) { return; }
+	const bool bOutline = IsValid(HoldOutlineMaterial);
+	if (!ComicConfig.bHoldRings || !Root || !IsValid(State.Holder) || (!bBall && !bRoof && !bOutline)) { return; }
 	// Both marks are owned by the ball and placed in world space every frame: every vehicle class gets them
 	// without wiring, and each ball owns its own pair once there is more than one ball in play.
 	const auto Detach = [](UPrimitiveComponent* Mark)
@@ -797,6 +800,7 @@ void UHALBallComicFXComponent::StartHold(const FHALBallComicFXConfig& ComicConfi
 		}
 	}
 	const FLinearColor Colour = ResolveColor(State.Holder, INDEX_NONE);
+	HoldColour = Colour;
 	if (IsValid(HoldBallInstance))
 	{
 		HoldBallInstance->SetVectorParameterValue(ComicConfig.HoldColorParameter, Colour);
@@ -826,6 +830,7 @@ void UHALBallComicFXComponent::HideHold()
 {
 	if (IsValid(HoldBallComponent)) { HoldBallComponent->SetVisibility(false); }
 	if (IsValid(HoldRoofComponent)) { HoldRoofComponent->SetVisibility(false); }
+	if (UWorld* World = GetWorld()) { if (auto* Outline = World->GetSubsystem<UHALHoldOutlineSubsystem>()) { Outline->Hide(this); } }
 	HoldHolder.Reset();
 	HoldPhase = EHALBallHoldRingPhase::Off;
 	RefreshTick();
@@ -869,6 +874,13 @@ void UHALBallComicFXComponent::UpdateHold(const FHALBallComicFXConfig& ComicConf
 		if (bPlaced) { HoldRoofComponent->SetWorldTransform(Quad); }
 		// Holder gone: no marker, rather than one left hanging where the car used to be.
 		HoldRoofComponent->SetVisibility(bPlaced);
+	}
+	if (IsValid(HoldOutlineMaterial))
+	{
+		// The outline follows the same pop and shrink; the subsystem finds the holder's meshes and its place on screen.
+		auto* Outline = GetWorld() ? GetWorld()->GetSubsystem<UHALHoldOutlineSubsystem>() : nullptr;
+		if (Outline && Holder) { Outline->Show(this, HoldHolder.Get(), HoldOutlineMaterial, HoldColour, Scale); }
+		else if (Outline) { Outline->Hide(this); }
 	}
 }
 

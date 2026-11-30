@@ -17,6 +17,8 @@ Creates or rebuilds, in this order (every asset below is fully owned by this scr
   8. /Game/Assets/FX/Materials/M_FX_BallHoldRing    parent of the held-ball ownership marks
   9. /Game/Assets/FX/Materials/MI_FX_BallHoldRing_Ball  orbit rings on the held ball (0 overrides)
  10. /Game/Assets/FX/Materials/MI_FX_BallHoldRing_Roof  holder marker over the car (only override: FX_Kind = 1)
+ 11. /Game/Assets/FX/Materials/M_FX_BallHoldOutline   post process parent of the energy outline along the silhouette of the car that holds a ball
+ 12. /Game/Assets/FX/Materials/MI_FX_BallHoldOutline  instance referenced by UHALBallComicFXSettings (0 overrides)
 
 Idempotent: parent graphs are rebuilt on every run, instances keep their identity so the settings and the
 Niagara renderer never lose their reference. The Niagara system NS_BallInkTrail and its modules
@@ -50,7 +52,7 @@ BLACK = unreal.LinearColor(0.0, 0.0, 0.0, 1.0)
 
 # Parameter name, HLSL pin, default, slider minimum, slider maximum, parameter group.
 ARROW = {
-    'marker': 'HAL Ball Aim Arrow v2 (comet flame arrow)',
+    'marker': 'HAL Ball Aim Arrow v4 (round chevron, forward energy flow)',
     'material': '/Game/Assets/FX/Materials/M_FX_BallAimArrow',
     'instance': '/Game/Assets/FX/Materials/MI_FX_BallAimArrow',
     'hlsl': 'Tools/ComicDoodle/BallAimArrow.hlsl',
@@ -61,27 +63,35 @@ ARROW = {
     'scalars': (
         ('FX_FlipAxes', 'FlipAxes', 0.0, 0.0, 1.0, '01 Mesh Mapping'),     # 1 when the quad's V runs along its +X
         ('FX_Reverse', 'Reverse', 0.0, 0.0, 1.0, '01 Mesh Mapping'),       # 1 when the mapped axis runs tip to tail
-        ('FX_HeadBase', 'HeadBase', -0.05, -0.8, 0.6, '02 Shape'),         # where the head starts, -1 tail .. +1 tip
-        ('FX_HeadWidth', 'HeadWidth', 0.8, 0.1, 1.0, '02 Shape'),          # half width of the head base
-        ('FX_ShaftWidth', 'ShaftWidth', 0.34, 0.02, 1.0, '02 Shape'),      # half width of the shaft
+        ('FX_Aspect', 'Aspect', 2.3, 0.1, 8.0, '00 Driven By Runtime'),    # quad length over width
+        ('FX_TipX', 'TipX', 1.25, 0.2, 4.0, '02 Shape'),                   # tip of the chevron, half widths from the tail end of the quad
+        ('FX_ArmLength', 'ArmLength', 0.8, 0.1, 2.0, '02 Shape'),          # how far back the arms reach from the tip
+        ('FX_HeadWidth', 'HeadWidth', 0.58, 0.05, 1.0, '02 Shape'),        # half spread of the arms
+        ('FX_ShaftWidth', 'ShaftWidth', 0.2, 0.02, 1.0, '02 Shape'),       # half thickness of the stroke (also the corner radius)
         ('FX_FlameDensity', 'FlameDensity', 5.0, 0.5, 16.0, '03 Flame'),   # flame tongues across the arrow
-        ('FX_FlameAmount', 'FlameAmount', 0.22, 0.0, 0.6, '03 Flame'),     # how torn the tail end's edge is
+        ('FX_FlameAmount', 'FlameAmount', 0.08, 0.0, 0.6, '03 Flame'),     # how torn the ends of the arms are
         ('FX_ScrollSpeed', 'ScrollSpeed', 3.0, 0.0, 20.0, '03 Flame'),     # tongues flowing toward the tip
         ('FX_PulseSpeed', 'PulseSpeed', 6.0, 0.0, 20.0, '03 Flame'),       # heat pulse running to the tip
-        ('FX_PulseDepth', 'PulseDepth', 0.08, 0.0, 0.3, '03 Flame'),       # how much the white heart shrinks between pulses
-        ('FX_MidDepth', 'MidDepth', 0.11, 0.0, 0.5, '04 Bands'),           # distance in from the edge where the pale band starts
-        ('FX_CoreDepth', 'CoreDepth', 0.22, 0.0, 0.5, '04 Bands'),         # ... and where the white heart starts
+        ('FX_PulseDepth', 'PulseDepth', 0.04, 0.0, 0.3, '03 Flame'),       # how much the white heart shrinks between pulses
+        ('FX_MidDepth', 'MidDepth', 0.05, 0.0, 0.5, '04 Bands'),           # distance in from the edge where the pale band starts
+        ('FX_CoreDepth', 'CoreDepth', 0.11, 0.0, 0.5, '04 Bands'),         # ... and where the white heart starts
         ('FX_MidLift', 'MidLift', 0.35, 0.0, 1.0, '04 Bands'),             # pale band toward white
         ('FX_AuraWidth', 'AuraWidth', 0.08, 0.01, 0.4, '05 Aura'),
         ('FX_AuraStrength', 'AuraStrength', 0.2, 0.0, 1.0, '05 Aura'),
         ('FX_FillGain', 'FillGain', 1.05, 0.0, 8.0, '06 Color'),
         ('FX_CoreGain', 'CoreGain', 1.15, 0.0, 8.0, '06 Color'),
         ('FX_Opacity', 'Opacity', 0.88, 0.0, 1.0, '06 Color'),
+        ('FX_FlowLayers', 'FlowLayers', 3.0, 0.0, 4.0, '07 Energy Flow'),   # thin chevrons streaming forward at once (whole number)
+        ('FX_FlowSpeed', 'FlowSpeed', 0.5, 0.0, 4.0, '07 Energy Flow'),   # passes per second of each one
+        ('FX_FlowTravel', 'FlowTravel', 2.3, 0.0, 6.0, '07 Energy Flow'),    # how far ahead of the arrow they run, half widths
+        ('FX_FlowLine', 'FlowLine', 0.14, 0.0, 0.3, '07 Energy Flow'),     # half thickness of each; 0 turns the flow off
+        ('FX_FlowOpacity', 'FlowOpacity', 1.0, 0.0, 1.0, '07 Energy Flow'),
+        ('FX_FlowSteps', 'FlowSteps', 6.0, 0.0, 24.0, '07 Energy Flow'),   # positions held in one pass; 0 glides (smears under TAA)
     ),
     'vectors': (
         ('FX_Color', 'Color', unreal.LinearColor(0.98, 0.62, 0.12, 1.0), '00 Driven By Runtime'),
     ),
-    'driven': ('FX_Color',),
+    'driven': ('FX_Color', 'FX_Aspect'),
 }
 # Pulse rings of the launched-ball trail ("force field" layers the ball leaves behind). NS_BallInkTrail draws each
 # ring as one flat sprite (custom facing +Z, aligned to the ball's travel when the ring is born) with this single
@@ -293,6 +303,7 @@ HOLD = {
         ('FX_Kind', 'Kind', 0.0, 0.0, 1.0, '01 Kind'),                    # 0 ball orbit rings, 1 holder marker
         ('FX_FlipV', 'FlipV', 0.0, 0.0, 1.0, '01 Kind'),                  # 1 when the far side of the ball is at V = 1
         ('FX_BallRadius', 'BallRadius', 0.5, 0.0, 1.0, '00 Driven By Runtime'),  # drawn ball radius, sprite half extents
+        ('FX_Rings', 'Rings', 0.0, 0.0, 1.0, '02 Ball Rings'),            # 1 draws the two orbit rings; 0 (team's pick, 2026-11-30) leaves only the energy field
         ('FX_OrbitWidth', 'OrbitWidth', 0.88, 0.1, 0.95, '02 Ball Rings'),  # ring half length, sprite half extents
         ('FX_OrbitHeight', 'OrbitHeight', 0.27, 0.02, 0.9, '02 Ball Rings'),  # ring half height: the squash that reads as an orbit
         ('FX_OrbitLine', 'OrbitLine', 0.075, 0.005, 0.2, '02 Ball Rings'),  # half thickness at the comet's head
@@ -320,11 +331,58 @@ HOLD = {
         ('FX_FillGain', 'FillGain', 1.05, 0.0, 8.0, '06 Color'),
         ('FX_CoreGain', 'CoreGain', 1.15, 0.0, 8.0, '06 Color'),
         ('FX_Opacity', 'Opacity', 0.9, 0.0, 1.0, '06 Color'),
+        ('FX_FieldGap', 'FieldGap', 0.1, 0.0, 0.5, '07 Ball Energy Field'),        # shape to the rippling energy line
+        ('FX_FieldLine', 'FieldLine', 0.018, 0.0, 0.1, '07 Ball Energy Field'),      # half thickness of that line; 0 turns the field off
+        ('FX_FieldWaveCount', 'FieldWaveCount', 9.0, 0.0, 64.0, '07 Ball Energy Field'),  # waves in one lap (rounded to whole)
+        ('FX_FieldWaveAmp', 'FieldWaveAmp', 0.022, 0.0, 0.2, '07 Ball Energy Field'),     # height of a wave
+        ('FX_FieldWaveSpeed', 'FieldWaveSpeed', 0.334, 0.0, 4.0, '07 Ball Energy Field'),  # waves passing a point per second
+        ('FX_FieldFill', 'FieldFill', 0.35, 0.0, 1.0, '07 Ball Energy Field'),         # wash between the shape and the line
     ),
     'vectors': (
         ('FX_Color', 'Color', unreal.LinearColor(0.98, 0.62, 0.12, 1.0), '00 Driven By Runtime'),
     ),
     'driven': ('FX_Color', 'FX_BallRadius'),
+}
+
+# Energy outline along the real silhouette of the car that holds a ball: the same two lines as the orbit rings on the ball,
+# the outer one rippling. A post process pass over the custom stencil the holder's meshes write (UHALHoldOutlineSubsystem).
+# It took the place of the holder marker (MI_FX_BallHoldRing_Roof). Lengths are in body widths as seen on screen. The
+# defaults are the team's pick from the slider mock-up of 2026-11-30, where the car was 110 units wide: 11 waves,
+# amplitude 2, inner line 2 and outer line 3 thick, flow 1.75. The inner line sits on the contour; the outer line was then
+# pulled in from 12 to about 6.6 and the band between the two filled in, after the team saw it in the game.
+OUTLINE = {
+    'marker': 'HAL Ball Hold Outline v2 (double line along the holder silhouette, rippling outer line)',
+    'material': '/Game/Assets/FX/Materials/M_FX_BallHoldOutline',
+    'instance': '/Game/Assets/FX/Materials/MI_FX_BallHoldOutline',
+    'hlsl': 'Tools/ComicDoodle/BallHoldOutline.hlsl',
+    'post_process': True,
+    # Scene texture pins: Custom node pin, scene texture id.
+    'scene_textures': (('Scene14', 'PPI_POST_PROCESS_INPUT0'), ('Scene1', 'PPI_SCENE_DEPTH'),
+                       ('Scene13', 'PPI_CUSTOM_DEPTH'), ('Scene25', 'PPI_CUSTOM_STENCIL')),
+    'sources': ('Time',),
+    'scalars': (
+        ('FX_InnerGap', 'InnerGap', 0.012, 0.0, 0.5, '01 Shape'),          # silhouette to the middle of the inner line
+        ('FX_OuterGap', 'OuterGap', 0.06, 0.0, 0.5, '01 Shape'),           # inner line to the outer line
+        ('FX_InnerLine', 'InnerLine', 0.009, 0.001, 0.1, '02 Lines'),      # half thickness of the inner line
+        ('FX_OuterLine', 'OuterLine', 0.0136, 0.001, 0.1, '02 Lines'),     # half thickness of the outer line
+        ('FX_WaveCount', 'WaveCount', 11.0, 0.0, 64.0, '03 Wave'),         # waves in one lap of the car (rounded to whole)
+        ('FX_WaveAmp', 'WaveAmp', 0.018, 0.0, 0.2, '03 Wave'),             # height of a wave
+        ('FX_WaveSpeed', 'WaveSpeed', 0.334, 0.0, 4.0, '03 Wave'),         # waves passing a point per second
+        ('FX_FillOpacity', 'FillOpacity', 0.35, 0.0, 1.0, '04 Fill'),      # solid wash between the car and the outer line
+        ('FX_MidLift', 'MidLift', 0.35, 0.0, 1.0, '05 Color'),
+        ('FX_FillGain', 'FillGain', 1.05, 0.0, 8.0, '05 Color'),
+        ('FX_Opacity', 'Opacity', 0.9, 0.0, 1.0, '05 Color'),
+        ('FX_DepthTolerance', 'DepthTolerance', 30.0, 0.0, 500.0, '00 Driven By Runtime'),  # cm
+    ),
+    # Per held ball, all zero while unused: stencil value / pop scale / body width in viewport heights; centre in viewport
+    # UV / reach in viewport heights; holder colour.
+    'vectors': tuple(item for index in range(4) for item in (
+        ('FX_Target%dShape' % index, 'Target%dShape' % index, unreal.LinearColor(0.0, 0.0, 0.0, 0.0), '00 Driven By Runtime'),
+        ('FX_Target%dPlace' % index, 'Target%dPlace' % index, unreal.LinearColor(0.0, 0.0, 0.0, 0.0), '00 Driven By Runtime'),
+        ('FX_Target%dColor' % index, 'Target%dColor' % index, unreal.LinearColor(0.0, 0.0, 0.0, 0.0), '00 Driven By Runtime'),
+    )),
+    'driven': ('FX_DepthTolerance',) + tuple('FX_Target%d%s' % (index, part) for index in range(4)
+                                             for part in ('Shape', 'Place', 'Color')),
 }
 
 report = {}
@@ -372,19 +430,27 @@ def build(spec):
     out = report.setdefault(spec['material'], {})
     material, created = ensure_asset(spec['material'], unreal.Material, unreal.MaterialFactoryNew())
     out['material_created'] = created
-    material.set_editor_property('material_domain', unreal.MaterialDomain.MD_SURFACE)
-    material.set_editor_property('blend_mode', unreal.BlendMode.BLEND_TRANSLUCENT)
-    material.set_editor_property('shading_model', unreal.MaterialShadingModel.MSM_UNLIT)
-    material.set_editor_property('two_sided', spec.get('two_sided', True))
-    material.set_editor_property('disable_depth_test', spec['disable_depth_test'])
-    if spec['usage']:
-        material.set_editor_property(spec['usage'], True)
+    post_process = spec.get('post_process', False)
+    if post_process:
+        # Before depth of field: ahead of temporal anti-aliasing, so the traced lines are smoothed with the rest of the
+        # scene, and ahead of the tone mapper, so the paint reads like the unlit rings drawn in the world.
+        material.set_editor_property('material_domain', unreal.MaterialDomain.MD_POST_PROCESS)
+        material.set_editor_property('blendable_location', unreal.BlendableLocation.BL_SCENE_COLOR_BEFORE_DOF)
+    else:
+        material.set_editor_property('material_domain', unreal.MaterialDomain.MD_SURFACE)
+        material.set_editor_property('blend_mode', unreal.BlendMode.BLEND_TRANSLUCENT)
+        material.set_editor_property('shading_model', unreal.MaterialShadingModel.MSM_UNLIT)
+        material.set_editor_property('two_sided', spec.get('two_sided', True))
+        material.set_editor_property('disable_depth_test', spec['disable_depth_test'])
+        if spec['usage']:
+            material.set_editor_property(spec['usage'], True)
     clear_graph(material)
 
     code = (ROOT / spec['hlsl']).read_text(encoding='utf-8')
     custom = node(material, unreal.MaterialExpressionCustom, 400, 0, description=spec['marker'], desc=spec['marker'],
-                  code=code, output_type=unreal.CustomMaterialOutputType.CMOT_FLOAT4)
-    names = spec['sources'] + tuple(pin for _, pin, _, _, _, _ in spec['scalars']) \
+                  code=code, output_type=unreal.CustomMaterialOutputType.CMOT_FLOAT3 if post_process
+                  else unreal.CustomMaterialOutputType.CMOT_FLOAT4)
+    names = tuple(pin for pin, _ in spec.get('scene_textures', ())) + spec['sources'] + tuple(pin for _, pin, _, _, _, _ in spec['scalars']) \
         + tuple(pin for _, pin, _, _ in spec['vectors'])
     pins = []
     for pin in names:
@@ -393,7 +459,12 @@ def build(spec):
         pins.append(item)
     custom.set_editor_property('inputs', pins)
 
-    wire(node(material, unreal.MaterialExpressionTextureCoordinate, -700, -460), custom, 'UV')
+    if 'UV' in spec['sources']:
+        wire(node(material, unreal.MaterialExpressionTextureCoordinate, -700, -460), custom, 'UV')
+    for index, (pin, texture) in enumerate(spec.get('scene_textures', ())):
+        # Each node also tells the compiler that the pass reads this scene texture; the HLSL then samples its neighbours.
+        wire(node(material, unreal.MaterialExpressionSceneTexture, -1100, -460 + index * 220,
+                  scene_texture_id=getattr(unreal.SceneTextureId, texture)), custom, pin)
     if 'Time' in spec['sources']:
         wire(node(material, unreal.MaterialExpressionTime, -700, -360), custom, 'Time')
     if 'Local' in spec['sources']:
@@ -432,14 +503,18 @@ def build(spec):
                       parameter_name=name, default_value=default, group=group)
         wire(vector, custom, pin, 'RGB')
 
-    emissive = node(material, unreal.MaterialExpressionComponentMask, 820, -60, r=True, g=True, b=True, a=False)
-    coverage = node(material, unreal.MaterialExpressionComponentMask, 820, 140, r=False, g=False, b=False, a=True)
-    wire(custom, emissive)
-    wire(custom, coverage)
-    if not MAT.connect_material_property(emissive, '', unreal.MaterialProperty.MP_EMISSIVE_COLOR):
-        raise RuntimeError('Could not connect the emissive output of ' + spec['material'])
-    if not MAT.connect_material_property(coverage, '', unreal.MaterialProperty.MP_OPACITY):
-        raise RuntimeError('Could not connect the coverage output of ' + spec['material'])
+    if post_process:
+        if not MAT.connect_material_property(custom, '', unreal.MaterialProperty.MP_EMISSIVE_COLOR):
+            raise RuntimeError('Could not connect the emissive output of ' + spec['material'])
+    else:
+        emissive = node(material, unreal.MaterialExpressionComponentMask, 820, -60, r=True, g=True, b=True, a=False)
+        coverage = node(material, unreal.MaterialExpressionComponentMask, 820, 140, r=False, g=False, b=False, a=True)
+        wire(custom, emissive)
+        wire(custom, coverage)
+        if not MAT.connect_material_property(emissive, '', unreal.MaterialProperty.MP_EMISSIVE_COLOR):
+            raise RuntimeError('Could not connect the emissive output of ' + spec['material'])
+        if not MAT.connect_material_property(coverage, '', unreal.MaterialProperty.MP_OPACITY):
+            raise RuntimeError('Could not connect the coverage output of ' + spec['material'])
 
     messages = MAT.recompile_material(material)
     out['compile_messages'] = [str(item) for item in messages] if messages else []
@@ -480,10 +555,10 @@ def build(spec):
     return built
 
 
-# Optional section filter: pass section names (ARROW PULSE WEDGE COMET SHELL STATUS HOLD) after the script path to rebuild only
+# Optional section filter: pass section names (ARROW PULSE WEDGE COMET SHELL STATUS HOLD OUTLINE) after the script path to rebuild only
 # those, e.g. "CreateComicDoodleAssets.py PULSE". No arguments rebuilds everything. A filtered run writes its
 # report to ComicDoodle_Authoring_<SECTIONS>.json so it never overwrites the full run's report.
-SECTIONS = {'ARROW': ARROW, 'PULSE': PULSE, 'WEDGE': WEDGE, 'COMET': COMET, 'SHELL': SHELL, 'STATUS': STATUS, 'HOLD': HOLD}
+SECTIONS = {'ARROW': ARROW, 'PULSE': PULSE, 'WEDGE': WEDGE, 'COMET': COMET, 'SHELL': SHELL, 'STATUS': STATUS, 'HOLD': HOLD, 'OUTLINE': OUTLINE}
 SELECTED = [name.upper() for name in sys.argv[1:]]
 UNKNOWN = [name for name in SELECTED if name not in SECTIONS]
 if UNKNOWN:

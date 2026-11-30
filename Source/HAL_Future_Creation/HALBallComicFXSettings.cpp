@@ -50,11 +50,16 @@ bool FHALBallComicFXConfig::Validate(FString& Error) const
 		{ Error = TEXT("Aim arrow size must be positive and its offsets must not be negative."); return false; }
 		if (!FMath::IsFinite(AimPopSeconds) || AimPopSeconds < 0 || !FMath::IsFinite(AimPopOvershoot) || AimPopOvershoot < 1)
 		{ Error = TEXT("Aim arrow pop time must not be negative and its overshoot must be at least one."); return false; }
-		if (AimColorParameter.IsNone()) { Error = TEXT("Aim arrow colour parameter name must be set."); return false; }
+		if (AimColorParameter.IsNone() || AimAspectParameter.IsNone()) { Error = TEXT("Aim arrow colour and aspect parameter names must be set."); return false; }
 	}
-	if (bHoldRings && (!HoldBallMaterial.IsNull() || !HoldRoofMaterial.IsNull()))
+	if (bHoldRings && !HoldOutlineMaterial.IsNull() && (HoldOutlineFirstStencil < 1 || HoldOutlineFirstStencil > 252
+		|| !FMath::IsFinite(HoldOutlineReachWidths) || HoldOutlineReachWidths <= 0 || !FMath::IsFinite(HoldOutlineDepthToleranceCm)
+		|| HoldOutlineDepthToleranceCm < 0 || HoldOutlineDepthToleranceParameter.IsNone()))
+	{ Error = TEXT("Holder outline needs four stencil values within 1 to 255, a positive reach, a depth tolerance that is not negative and its parameter name."); return false; }
+	if (bHoldRings && (!HoldBallMaterial.IsNull() || !HoldRoofMaterial.IsNull() || !HoldOutlineMaterial.IsNull()))
 	{
-		if (HoldRoofMesh.IsNull()) { Error = TEXT("Hold rings and holder marker need a quad mesh while a material is assigned."); return false; }
+		if (HoldRoofMesh.IsNull() && (!HoldBallMaterial.IsNull() || !HoldRoofMaterial.IsNull()))
+		{ Error = TEXT("Hold rings and holder marker need a quad mesh while a material is assigned."); return false; }
 		// At one diameter or less the sprite has no room outside the ball for the rings.
 		if (!FMath::IsFinite(HoldBallSizeDiameterFraction) || HoldBallSizeDiameterFraction <= 1 || !FMath::IsFinite(HoldRoofSizeWidthFraction)
 			|| HoldRoofSizeWidthFraction <= 0 || !FMath::IsFinite(HoldMarkerLiftWidthFraction) || HoldMarkerLiftWidthFraction < 0
@@ -103,6 +108,8 @@ bool UHALBallComicFXSettings::CollectCookPackages(TArray<FName>& Packages, FStri
 			|| !Root(Comic.AimMesh.ToSoftObjectPath(), Comic.AimMesh.LoadSynchronous() != nullptr, TEXT("Ball aim arrow mesh")))) { return false; }
 	if (Comic.bHoldRings && !Comic.HoldBallMaterial.IsNull()
 		&& !Root(Comic.HoldBallMaterial.ToSoftObjectPath(), Comic.HoldBallMaterial.LoadSynchronous() != nullptr, TEXT("Ball hold ring material"))) { return false; }
+	if (Comic.bHoldRings && !Comic.HoldOutlineMaterial.IsNull()
+		&& !Root(Comic.HoldOutlineMaterial.ToSoftObjectPath(), Comic.HoldOutlineMaterial.LoadSynchronous() != nullptr, TEXT("Holder outline material"))) { return false; }
 	if (Comic.bHoldRings && !Comic.HoldRoofMaterial.IsNull()
 		&& (!Root(Comic.HoldRoofMaterial.ToSoftObjectPath(), Comic.HoldRoofMaterial.LoadSynchronous() != nullptr, TEXT("Holder marker material"))
 			|| !Root(Comic.HoldRoofMesh.ToSoftObjectPath(), Comic.HoldRoofMesh.LoadSynchronous() != nullptr, TEXT("Holder marker mesh")))) { return false; }

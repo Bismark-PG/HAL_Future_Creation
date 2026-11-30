@@ -176,7 +176,7 @@ void UHALNetworkGameInstance::BeginMatchResources(const FString& DestinationURL)
 	{
 		if (Comic.bTrail) { AddMatchResourcePath(Comic.TrailSystem.ToSoftObjectPath()); AddMatchResourcePath(Comic.TrailWedgeMaterial.ToSoftObjectPath()); AddMatchResourcePath(Comic.TrailWedgeMesh.ToSoftObjectPath()); }
 		if (Comic.bAim) { AddMatchResourcePath(Comic.AimMaterial.ToSoftObjectPath()); AddMatchResourcePath(Comic.AimMesh.ToSoftObjectPath()); }
-		if (Comic.bHoldRings) { AddMatchResourcePath(Comic.HoldBallMaterial.ToSoftObjectPath()); AddMatchResourcePath(Comic.HoldRoofMaterial.ToSoftObjectPath()); AddMatchResourcePath(Comic.HoldRoofMesh.ToSoftObjectPath()); }
+		if (Comic.bHoldRings) { AddMatchResourcePath(Comic.HoldBallMaterial.ToSoftObjectPath()); AddMatchResourcePath(Comic.HoldRoofMaterial.ToSoftObjectPath()); AddMatchResourcePath(Comic.HoldOutlineMaterial.ToSoftObjectPath()); AddMatchResourcePath(Comic.HoldRoofMesh.ToSoftObjectPath()); }
 	}
 	const auto& Burst=GetDefault<UHALImpactBurstSettings>()->Burst;
 	if (Burst.bEnabled) { AddMatchResourcePath(Burst.Material.ToSoftObjectPath()); if (Burst.bSparks) { AddMatchResourcePath(Burst.SparkSystem.ToSoftObjectPath()); } }
