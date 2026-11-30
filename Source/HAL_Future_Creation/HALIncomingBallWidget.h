@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
 #include "Subsystems/LocalPlayerSubsystem.h"
+#include "HALPrimaryBallIndicator.h"
 #include "HALIncomingBallWidget.generated.h"
 
 class ABasicBallActor;
@@ -36,9 +37,8 @@ namespace HALIncomingBall
 }
 
 /**
- * Local-only doodle warning: an arrow on the screen edge, in the launcher's colour, pointing at a launched ball
- * that is off screen and heading for this player's car. Reads replicated ball state and the local camera
- * projection, writes nothing but itself.
+ * Local ball HUD. Shows the marked match ball outside this camera and warns of incoming shots.
+ * Both use the same player-screen layer and replicated ball state.
  */
 UCLASS()
 class HAL_FUTURE_CREATION_API UHALIncomingBallWidget : public UUserWidget
@@ -51,8 +51,10 @@ public:
 	virtual int32 NativePaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect,
 		FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
 	const TArray<FHALIncomingBallArrow>& GetArrows() const { return Arrows; }
+	const TOptional<FHALPrimaryBallIndicator>& GetPrimaryIndicator() const { return PrimaryIndicator; }
 private:
 	TArray<FHALIncomingBallArrow> Arrows;
+	TOptional<FHALPrimaryBallIndicator> PrimaryIndicator;
 };
 
 /** One non-interactive overlay per local player; cleared on world teardown. */

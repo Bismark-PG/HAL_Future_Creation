@@ -49,6 +49,9 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category="Match Ball") TArray<FHALMatchBallArena> Arenas;
 	/** Ground cue material. A vector parameter named Color, when present, receives the cyan cue tint. */
 	UPROPERTY(Config, EditAnywhere, Category="Presentation") TSoftObjectPtr<UMaterialInterface> ReturnRingMaterial;
+	/** Nominal size of the offscreen primary-ball arrow, as a fraction of the local view's shorter edge. */
+	UPROPERTY(Config, EditAnywhere, Category="Presentation", meta=(ClampMin="0.025", ClampMax="0.10"))
+	float PrimaryArrowScreenFraction = .052f;
 	/** Default type for the placeable explosive ball and its development spawn command. */
 	UPROPERTY(Config, EditAnywhere, Category="Special Balls") TSoftObjectPtr<UHALExplosiveBallDefinition> ExplosiveBallType;
 	UPROPERTY(Config, EditAnywhere, Category="Special Balls") TSoftObjectPtr<UHALBlackHoleBallDefinition> BlackHoleBallType;

@@ -2,6 +2,26 @@
 
 正式地图 `MVPB_Match` 已配置一颗常驻主球。开赛时，服务器接管关卡预放的 `BP_BasicBall`，记下它的开球位置。玩家可以照常带球、发射、击飞或争抢这颗球。球停在场内、长时间被持有或被高高抛起，都可以继续参与比赛。
 
+<a id="primary-ball-arrow"></a>
+
+## 主球的屏外方向提示
+
+每位玩家按自己的实际镜头判断主球的位置。球壳完全离开画面后，边缘出现带箭尖的轨道仪球徽。象牙白球壳、钴蓝轨道、黄铜包边和青绿星徽与场上的主球对应。球壳重新入镜时收起。自由滚动、由车辆携带和射出后的主球都遵循这条规则。练习时，场内有一颗标记主球且允许场地交互即可显示。
+
+HUD 读取球上已有的服务器主球标记。出界销毁到重新生成期间收起，回场后自动跟随新球。来球或导弹预警与球徽靠近时，球徽沿同一方向向内让出位置。可在 **Project Settings → Game → HAL Match Ball → Presentation → Primary Arrow Screen Fraction** 调整大小，默认值为本机画面短边的 0.052。
+
+![MVPB_Match 客户端驾驶实拍，画面上边缘的星徽指向右上方的主球](../Combat/Art/PrimaryBall/Orbital_EdgeHUD.png)
+
+投影测试 `HAL.FutureCreation.Presentation.PrimaryBallIndicator.Projection` 覆盖 16:9、4:3 和 9:16、球壳部分入镜和球在镜头背后的方向。双端用例 `HAL.NetworkSmoke.PrimaryBallIndicator.FormalMatch` 在正式图上分别改变两个本地视角，再切回驾驶镜头，由主机车辆实际拾球和发射，最后触发主球回场。场上同时保留一颗特殊球，检查回场等待期间 HUD 是否收起，并在新主球生成后重新指向它。运行双端用例时，在 Listen 主机及客户端同时传入 `-HALPrimaryArrowFixture`，加 `-HALPrimaryArrowShots` 可保存各自的驾驶画面到 `Saved/PrimaryBallHUD`。
+
+2026-11-30 在 UE 5.8.3 完成复测。三种画幅的投影与普通来球预警共 2/2 通过。`MVPB_Match` 的 D3D12 主机以 1440 × 900、客户端以 1280 × 720 运行，主机出站延迟 80 ms，主球用例两端各 1/1。开赛前用两台镜头交换球的入镜和出镜状态，开赛后通过带球、发射、消失和回场检查。既有追踪导弹的双端实射回归各 1/1，被锁客户端收到屏外警告并在导弹入镜后收起。报告分别在 `Saved/PrimaryBallHUD/Geometry03`、`Match03` 和 `HomingCompat02`。另通过编辑器读取场景，确认 `MVPB_Match`、`MVPB_PracticeRoom`、`Fred_TestScene` 各有一颗标记主球。
+
+Win64 Development Editor 使用 `BuildAndLaunch.cmd -NoLaunch -NoPopup` 编译通过。为检查 HUD 和主球网络可见性在独立 Game 目标中的依赖，另执行以下命令并编译通过。
+
+```powershell
+& 'D:\Program Files\Epic Games\UE_5.8\Engine\Build\BatchFiles\Build.bat' HAL_Future_Creation Win64 Development '-Project=D:\HAL_Future_Creation\HAL_Future_Creation.uproject' -WaitMutex -NoHotReload -NoLiveCoding -MaxParallelActions=3 '-Log=D:\HAL_Future_Creation\Saved\PrimaryBallHUD\GameFinal.log'
+```
+
 ## A 款轨道仪联赛球（2026-11-25）
 
 正式主球的可见直径和物理直径都是 **230 cm**。爆炸球、黑洞球、陨石球的实体和碰撞直径都是 **200 cm**，主球大 **15%**。爆炸球的日冕会延伸到球壳外，同场看时视觉占幅更大。主球沿用 35 kg 质量。开球和回场时，球底距行车面 8 cm，静止后贴地。[四种球同镜头实拍，从左至右依次为主球、爆炸球、黑洞球、陨石球](../Combat/Art/PrimaryBall/Orbital_FourBalls.jpg)

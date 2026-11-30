@@ -39,6 +39,7 @@
 - 旧版在两门朝向差上再转 180°，把来车脚下那一侧的颜色当作出门颜色。旧用例也按物理侧面验收，所以未覆盖截图中沿黄箭尖行驶的情况。现按两门的朝向差旋转车身、速度及接触位置，并沿实际驶出方向越过出口门槛。出口受堵时，警示仍显示在来车所在的一侧。
 - 正式比赛图的 A、B 门分别为 −120°、60°。用图中车型从 A、B 各走黄、蓝两条路线，再在测试进程里将 B 旋转 180° 重测，包含斜入、侧滑和倒车。用实拍地面的箭头颜色逐次对照车辆跨门前后的速度、朝向和实际落点。旧版 8 次均出到反色，新版 8/8 同色。跨门相邻采样帧中，车辆相对门的水平速度方向最大差 0.21°，相对车头朝向最大差 0.07°。[按截图路线复现的修复前后对照](Art/ArenaPortal/MVPB_Match_Portal_Directions_20261130.jpg)
 - UE 5.8.3 Win64 Development Editor 和 Game 编译通过。Fred 单机完整穿越与蜂格专项 2/2 通过。80 ms 主机出站延迟下，Listen 主机、客户端各通过完整穿越 1/1，覆盖主球、五种特殊球、Car04 携球、Car05 风眼、Car12 飞镖、客户端自车和车辆堵门。原始路测、箭头颜色采样和自动化报告分别在 `Saved/PortalPilot/ArrowRoute{Before,After}`、`ArrowRouteSolo`、`ArrowRouteNet`。这轮关卡与蓝图包均沿用测试开始时的版本。
+- 球与独立技能另做了四条路线的实射。A→B、B→A 各沿黄、蓝箭尖穿门，逐次比对实际出口侧和运动方向。主球与五种特殊球的自由球体共 24/24，已锁定并发射的导弹、Car05 风眼、Car12 弧线飞镖共 12/12。飞镖取穿门后弧线的切向，导弹同时验证过门失锁。Fred 单机和 80 ms 主机出站延迟的 Listen 主机各通过 36/36，客户端另行验证球与技能的复制和双门反馈。复测命令为 `Automation RunTests HAL.Portal.Fred.PairedTransit`，本机报告位于 `Saved/PortalPilot/EntityArrowFourRoutes` 和 `EntityArrowFourRoutesNet`。
 
 <a id="vehicle-touch"></a>
 

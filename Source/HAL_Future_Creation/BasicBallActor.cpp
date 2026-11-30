@@ -422,6 +422,12 @@ float ABasicBallActor::GetConfiguredSphereRadius() const
 	return PhysicsRoot->GetScaledSphereRadius();
 }
 
+bool ABasicBallActor::IsNetRelevantFor(const AActor* RealViewer, const AActor* ViewTarget, const FVector& SrcLocation) const
+{
+	// The match objective can be off camera and beyond the usual physics actor cull distance.
+	return IsPrimaryMatchBall() || Super::IsNetRelevantFor(RealViewer, ViewTarget, SrcLocation);
+}
+
 void ABasicBallActor::SetPrimaryMatchBall(bool bPrimary)
 {
 	if (HasAuthority() && bPrimaryCameraTarget != bPrimary) { bPrimaryCameraTarget = bPrimary; ForceNetUpdate(); }

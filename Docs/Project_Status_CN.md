@@ -1,6 +1,10 @@
 # HAL Future Creation：项目状态与接续入口
 
+**2026-11-30　主球离开本机镜头后，画面边缘用轨道仪星徽箭头指示方向。** 球壳重新入镜即收起，主球回场后自动接续。UE 5.8.3 Win64 Development Editor 与 Game 编译通过。三种画幅的投影及来球预警回归 2/2。正式图在 80 ms 主机出站延迟下验证了两个独立视角、持球、发射和重新生成，主客各 1/1。既有追踪导弹的双端实射回归也各 1/1。箭头的大小可在 Project Settings 的 HAL Match Ball 中调节。 [客户端实拍、参数与复测记录](Networking/Match_Primary_Ball_Lifecycle_CN.md#primary-ball-arrow)
+
 **2026-11-30　传送门已按实际行驶方向修正为黄进黄出、蓝进蓝出。** 旧版在两门朝向差之外多转 180°。正式 `MVPB_Match` 用已摆实例和临时转动单门 180° 的布局重复试车，A、B 双向共 8/8 与实拍箭头同色，含倒车和斜入。UE 5.8.3 Win64 Development Editor／Game 编译通过，Fred 单机回归 2/2，通过 80 ms 主机出站延迟的 Listen 主机与客户端回归各 1/1。[修复前后同路线实拍与验证](Combat/Arena_Portal_CN.md#arrow-travel-direction)
+
+同日补测了球和独立技能在两扇门的黄、蓝四条路线。主球与五种特殊球的自由球体 24/24，飞行中的导弹、Car05 龙卷风和 Car12 飞镖 12/12。Fred 单机及 Listen 主机均通过，客户端也收到了球、技能与双门反馈。[球和技能的实射记录](Combat/Arena_Portal_CN.md#arrow-travel-direction)
 
 **2026-11-30　Car06 已按新红框恢复侧进气口和远侧小灯细节。** 在简化版上恢复旧版的进气口内凹轮廓与小灯米白灯心，其他实心简化保持。成品 `SourceArt/VehiclePortraits/T_Car_06_Icon_SolidDetails_Restored.png` 保持 1254 × 1254 透明 PNG 和原二色。逐像素确认仅恢复 3,408 像素；指定区域与旧版完全一致，框外 RGBA 差异 0，全图 alpha 差异 0。两个基准文件及 UE 纹理未覆盖，本轮未编译／Cook／UMG 实机验收。[恢复范围、验证与提示词](Presentation/Car06_Restore_SelectedDetails_20261130.md)
 

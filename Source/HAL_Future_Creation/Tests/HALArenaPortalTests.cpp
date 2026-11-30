@@ -68,6 +68,7 @@ namespace
 		const bool bPresentationOnly;
 		double Deadline = FPlatformTime::Seconds()+110., Since = -1., Observed = -1.;
 		int32 Stage = 0;
+		int32 TravellerRoute = 0;
 		TWeakObjectPtr<AActor> Probe;
 		TWeakObjectPtr<ATestVehiclePawn> Car;
 		TWeakObjectPtr<ABasicBallActor> Cargo;
@@ -82,8 +83,8 @@ namespace
 	{
 		if (FPlatformTime::Seconds()>Deadline)
 		{
-			Test.AddError(FString::Printf(TEXT("Fred portal timeout stage=%d driven=%d actor=%s xyz=%s chassis=%s held=%s, observed types=%d car=%d wind=%d dart=%d"),
-				Stage,Driven,*GetNameSafe(Probe.Get()),Probe.IsValid()?*Probe->GetActorLocation().ToCompactString():TEXT("-"),
+			Test.AddError(FString::Printf(TEXT("Fred portal timeout stage=%d route=%d driven=%d actor=%s xyz=%s chassis=%s held=%s, observed types=%d car=%d wind=%d dart=%d"),
+				Stage,TravellerRoute,Driven,*GetNameSafe(Probe.Get()),Probe.IsValid()?*Probe->GetActorLocation().ToCompactString():TEXT("-"),
 				Car.IsValid()?*Car->GetActorLocation().ToCompactString():TEXT("-"),*GetNameSafe(Cargo.IsValid()?Cargo->GetControlledBy():nullptr),SeenTypes.Num(),SeenCar,SeenWind,SeenDart));
 			return true;
 		}
@@ -95,7 +96,15 @@ namespace
 		for (TActorIterator<AHALArenaPortal> It(W);It;++It) { ++Count; if (It->GetActorLocation().Y>0.) { A=*It; } }
 		if (!A || !A->OtherGate || A->OtherGate->OtherGate!=A || Count!=2) { Test.AddError(TEXT("Expected exactly one reciprocal pair in Fred")); return true; }
 		auto* B=A->OtherGate.Get();
-		const FVector Entry=A->GetActorLocation(), Exit=B->GetActorLocation(), N=A->GetActorForwardVector(), Right=A->GetActorRightVector();
+		const bool bTestTravellerRoutes = !bPresentationOnly && (Stage < 6 || (Stage >= 12 && Stage < 15));
+		if (TravellerRoute >= 2) { Swap(A,B); }
+		const bool bYellow = TravellerRoute % 2 == 1;
+		const double ApproachSide = bYellow ? -1. : 1.;
+		const FVector Entry=A->GetActorLocation(), Exit=B->GetActorLocation();
+		const FVector N=A->GetActorForwardVector()*ApproachSide, Right=A->GetActorRightVector()*ApproachSide;
+		const auto* DestinationMark = CastChecked<UStaticMeshComponent>(B->GetDefaultSubobjectByName(TEXT("FloorMark")));
+		const FVector OutArrow = DestinationMark->GetForwardVector()*-ApproachSide;
+		const FString Route = FString::Printf(TEXT("%s %s"),TravellerRoute < 2 ? TEXT("A->B") : TEXT("B->A"),bYellow ? TEXT("yellow") : TEXT("blue"));
 		const FRotator Forward=(-N).Rotation(); const double Now=W->GetTimeSeconds();
 		if (Since>=0. && Now-Since>9.) { Deadline=0.; return false; }
 		if (W->IsNetMode(NM_Client))
@@ -180,7 +189,9 @@ namespace
 			if(Cargo.IsValid()) { Cargo->Destroy(); }
 			if(Car.IsValid()) { Car->Destroy(); }
 			Probe.Reset(); Cargo.Reset(); Car.Reset();
-			++Stage; Driven=false; Since=Observed=-1.;
+			Driven=false; Since=Observed=-1.;
+			if (bTestTravellerRoutes && ++TravellerRoute < 4) { return; }
+			TravellerRoute=0; ++Stage;
 			if (bPresentationOnly && Stage==1) { Stage=11; }   // Blocked approach and an off-centre pass.
 			if (bPresentationOnly && Stage==12) { Stage=17; }  // Reverse entry, then the render captures.
 		};
@@ -206,9 +217,10 @@ namespace
 					auto* Ball=CastChecked<ABasicBallActor>(Probe.Get());
 					Test.TestEqual(TEXT("Transport preserves ball state sequence"),Ball->GetBallStateSequence(),Sequence);
 					Test.TestTrue(TEXT("Successful passage lights both films together at the crossing"),PairedPulse(*A,*B,Since));
-					Test.TestTrue(TEXT("The ball entering along blue exits along blue"), (Ball->GetPhysicsRoot()->GetPhysicsLinearVelocity().GetSafeNormal2D()|B->GetActorForwardVector())<-.80);
+					Test.TestTrue(TEXT("Ball leaves on the matching arrow side and heading: ") + Route,
+						((Ball->GetActorLocation()-Exit)|OutArrow)>0. && (Ball->GetPhysicsRoot()->GetPhysicsLinearVelocity().GetSafeNormal2D()|OutArrow)>.80);
 				}
-				Passed(FString::Printf(TEXT("Physics crossed: %s"),*PortalBallTypes()[Stage]->GetName()));
+				Passed(FString::Printf(TEXT("Physics crossed: %s %s"),*PortalBallTypes()[Stage]->GetName(),*Route));
 			}
 			return false;
 		}
@@ -361,8 +373,21 @@ namespace
 			if(Observed>=0. || Crossed)
 			{
 				const TCHAR* Names[] = {TEXT("homing missile"),TEXT("tornado eye"),TEXT("batarang")};
-				if (Observed<0.) { Test.TestTrue(TEXT("Independent flight lights both portal films"),PairedPulse(*A,*B,Since)); }
-				Passed(FString::Printf(TEXT("Live skill crossed: %s"),Names[Stage-12]));
+				if (Observed<0.)
+				{
+					Test.TestTrue(TEXT("Independent flight lights both portal films"),PairedPulse(*A,*B,Since));
+					FVector Point=Probe->GetActorLocation(), Travel=Probe->GetVelocity();
+					if (auto* Wind=Cast<AHALTornado>(Probe.Get())) { Travel=Wind->GetState().Direction; }
+					if (auto* Dart=Cast<AHALBatarang>(Probe.Get()))
+					{
+						const float Crossing=Dart->GetState().WakeStartFraction;
+						Point=Dart->FlightPoint(Crossing);
+						Travel=Dart->FlightPoint(Crossing+.001f)-Point;
+					}
+					Test.TestTrue(FString::Printf(TEXT("%s exits on the matching arrow side and heading: %s"),Names[Stage-12],*Route),
+						((Point-Exit)|OutArrow)>0. && (Travel.GetSafeNormal2D()|OutArrow)>0.);
+				}
+				Passed(FString::Printf(TEXT("Live skill crossed: %s %s"),Names[Stage-12],*Route));
 			}
 			return false;
 		}
