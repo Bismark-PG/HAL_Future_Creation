@@ -363,7 +363,7 @@ Production texture source for an arcade sci-fi sport videogame. A transparent RG
 
 ### 深色机油动态选型（2026-11-30）
 
-三款均在 `MVPB_Match` 的同一块金属地面、同一车位和固定 −4 EV100 下拍摄。真实打滑区展开后定格赛道与车辆，只推进预览材质的流动。三段动画各 4 秒、24 帧/秒，同屏视频连续播放两轮。正式打滑区仍使用上节的深青波纹，下一步由美术选定一个方向。[三款同步播放](Images/OilFilmConcepts_20261130/ABC_Comparison.mp4)
+三款均在 `MVPB_Match` 的同一块金属地面、同一车位和固定 −4 EV100 下拍摄。真实打滑区展开后定格赛道与车辆，只推进预览材质的流动。三段动画各 4 秒、24 帧/秒，同屏视频连续播放两轮。团队选定了 B。[三款同步播放](Images/OilFilmConcepts_20261130/ABC_Comparison.mp4)
 
 | 预览 | 移动时看哪里 |
 |---|---|
@@ -383,6 +383,27 @@ Use case: photorealistic-natural. Asset type: a square macro material swatch to 
 ```
 
 </details>
+
+<a id="arena-oil-film-production"></a>
+
+### 正式打滑区 · B 款薄膜流彩（2026-11-30）
+
+黑油底上，青、紫和铜色沿同一道弯折流动。较宽的色带和收尖的高光在俯视远景中仍可辨认，薄边透出金属拼缝。在概念 B 的相同曝光、车位和动画相位下，油膜中央区域的第 95 百分位亮度从 127 到 126（显示值满量程 255）。[原概念与正式版近景对照](Images/MVPB_Match_OilFilm_B_Comparison_20261130.webp)
+
+在 Content Browser 打开 `/Game/Assets/FX/Materials/MI_SlipperyArea_OilFilm`，展开 **Oil Film** 即可试调。
+
+| 参数 | 当前值 | 画面变化 |
+|---|---|---|
+| `CartoonMix` | 0.38 | 在 0 到 1 之间增大时，密集细纹逐渐合并，高光边缘更利落。 |
+| `FilmGain` | 1.0 | 调整彩色反光的亮度，黑油底色独立。 |
+| `FlowPeriodSeconds` | 4 秒 | 持续阶段完成一轮流动的时间，调大后流动变慢。 |
+| `TealReflection`、`VioletReflection`、`CopperReflection` | 青、紫、铜 | 分别调整三处反光色。 |
+
+`BP_ExpandingSlipperyArea` 的类默认值 `Presentation → Ground Material` 从 `MI_SlipperyArea_Graffiti` 改为 `MI_SlipperyArea_OilFilm`，蓝图已编译并保存。比赛图中的已摆放实例继承此值，`BP_HALArenaEffectGenerator` 生成同一蓝图。Car11 的 `DA_Ability_SlipperyTrail` 使用独立的 `MI_SlipperyTrail_Graffiti`。正式纹理来自概念 B 的油面原图，源文件为 `SourceArt/ArenaOil/T_ArenaOil_Flow.png`。可在编辑器运行 `Tools/ArenaGenerator/BuildArenaOilFilm.py` 重建材质图。
+
+UE 5.8.3（58210709）D3D12 SM6 实拍使用 `MVPB_Match` 的比赛自动曝光和玩家跟随摄像机。在 2 秒扩到 10 米、持续 5 秒后，油膜用 1 秒分片消散。钢板凸面处通过场景深度处理低矮的板缝，车身覆盖在油膜前方。另在固定近景中核对了原概念的亮度和静止车身的遮挡。[玩家视角完整动图](Images/MVPB_Match_OilFilm_Gameplay_20261130.webp)
+
+现有地表网格 3 项、移动区域 8 项、滑油尾迹 4 项、机关生成器 6 项自动化测试全部通过。独立 Editor 从磁盘核对了蓝图默认值、地图实例、母材质、纹理与源文件引用。Windows 比赛图 Cook 包含新材质、实例和纹理，退出 0，报告一条既有的地图 `WAITING` 文本警告。四人混战中的多机关叠加观感待团队实测。
 
 <a id="hazard-brightness-20261126"></a>
 
