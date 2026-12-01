@@ -1,0 +1,127 @@
+#include "HALPickupProjectionComponent.h"
+#include "Components/MaterialBillboardComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/Texture2D.h"
+#include "Engine/World.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInterface.h"
+#include "Misc/App.h"
+
+UHALPickupProjectionComponent::UHALPickupProjectionComponent()
+{
+	PrimaryComponentTick.bCanEverTick = false;
+	SetIsReplicatedByDefault(false);
+}
+
+FVector2D UHALPickupProjectionComponent::PanelSize(float IconSizeCm)
+{
+	const double Icon = FMath::Clamp(FMath::IsFinite(IconSizeCm) ? double(IconSizeCm) : 110., 10., 1000.);
+	return FVector2D(Icon*1.5, Icon*4.);
+}
+
+void UHALPickupProjectionComponent::SetKind(EHALPickupProjectionKind NewKind)
+{
+	if (Kind == NewKind) { return; }
+	Kind = NewKind;
+	if (IsRegistered()) { Rebuild(); }
+}
+
+void UHALPickupProjectionComponent::SetProjectionShown(bool bNewShown)
+{
+	bShown = bNewShown;
+	if (Panel) { Panel->SetVisibility(bShown); }
+	if (Ground) { Ground->SetVisibility(bShown); }
+}
+
+void UHALPickupProjectionComponent::OnRegister()
+{
+	Super::OnRegister();
+	Rebuild();
+}
+
+void UHALPickupProjectionComponent::OnUnregister()
+{
+	Clear();
+	Super::OnUnregister();
+}
+
+#if WITH_EDITOR
+void UHALPickupProjectionComponent::PostEditChangeProperty(FPropertyChangedEvent& Event)
+{
+	Super::PostEditChangeProperty(Event);
+	if (IsRegistered()) { Rebuild(); }
+}
+#endif
+
+void UHALPickupProjectionComponent::Clear()
+{
+	if (Panel) { Panel->DestroyComponent(); Panel = nullptr; }
+	if (Ground) { Ground->DestroyComponent(); Ground = nullptr; }
+	PanelMID = nullptr; GroundMID = nullptr;
+}
+
+void UHALPickupProjectionComponent::Rebuild()
+{
+	Clear();
+	const UWorld* World = GetWorld();
+	if (!World || IsTemplate() || World->GetNetMode() == NM_DedicatedServer || !FApp::CanEverRender()) { return; }
+	const auto* Settings = GetDefault<UHALPickupProjectionSettings>();
+	const bool bRecovery = IsRecovery(Kind);
+	const FLinearColor Accent = bRecovery ? Settings->RecoveryColor : Settings->BoostColor;
+	// Sizes are world cm whatever the pickup's own scale is, so every pickup reads the same from the match camera.
+	const FVector Scale = GetComponentScale().GetAbs().ComponentMax(FVector(KINDA_SMALL_NUMBER));
+	// Unsynchronised bob and pulse between neighbouring pickups; any stable per-instance number will do.
+	const float Phase = float(GetTypeHash(GetComponentLocation()) % 628) * .01f;
+	const auto Dress = [&](UPrimitiveComponent* Part)
+	{
+		Part->SetupAttachment(this);
+		Part->SetCollisionEnabled(ECollisionEnabled::NoCollision); Part->SetGenerateOverlapEvents(false);
+		Part->SetCastShadow(false); Part->bReceivesDecals = false; Part->SetCanEverAffectNavigation(false);
+		Part->SetIsReplicated(false); Part->SetVisibility(bShown);
+		Part->RegisterComponent();
+	};
+	const auto Tint = [&](UMaterialInstanceDynamic* MID)
+	{
+		MID->SetVectorParameterValue(TEXT("FrameColor"), Settings->FrameColor);
+		MID->SetVectorParameterValue(TEXT("AccentColor"), Accent);
+		MID->SetScalarParameterValue(TEXT("Phase"), Phase);
+	};
+
+	if (UMaterialInterface* Material = Settings->PanelMaterial.LoadSynchronous())
+	{
+		const FVector2D Size = PanelSize(Settings->IconSize);
+		PanelMID = UMaterialInstanceDynamic::Create(Material, this);
+		Tint(PanelMID);
+		PanelMID->SetVectorParameterValue(TEXT("PanelSize"), FLinearColor(Size.X, Size.Y, 0, 0));
+		PanelMID->SetScalarParameterValue(TEXT("IconSize"), Size.X/1.5);
+		PanelMID->SetScalarParameterValue(TEXT("Shape"), bRecovery ? 0.f : 1.f);
+		const TSoftObjectPtr<UTexture2D>& Icon = Kind == EHALPickupProjectionKind::Heal ? Settings->HealIcon
+			: Kind == EHALPickupProjectionKind::Energy ? Settings->EnergyIcon
+			: Kind == EHALPickupProjectionKind::Guard ? Settings->GuardIcon : Settings->BoostIcon;
+		if (UTexture2D* Texture = Icon.LoadSynchronous()) { PanelMID->SetTextureParameterValue(TEXT("Icon"), Texture); }
+		Panel = NewObject<UMaterialBillboardComponent>(this, NAME_None, RF_Transient | RF_TextExportTransient);
+		FMaterialSpriteElement Element; Element.Material = PanelMID;
+		// The engine sprite maps U (our width) to BaseSizeY and V (our height) to BaseSizeX; same as the generator's forecast row.
+		Element.BaseSizeX = Size.Y*.5f; Element.BaseSizeY = Size.X*.5f;
+		Panel->SetElements({Element});
+		Panel->SetRelativeLocation(FVector(0, 0, Settings->BeamLift/Scale.Z));
+		Dress(Panel);
+	}
+
+	UStaticMesh* Mesh = Settings->GroundMesh.LoadSynchronous();
+	UMaterialInterface* Material = Mesh ? Settings->GroundMaterial.LoadSynchronous() : nullptr;
+	if (Material)
+	{
+		GroundMID = UMaterialInstanceDynamic::Create(Material, this);
+		Tint(GroundMID);
+		Ground = NewObject<UStaticMeshComponent>(this, NAME_None, RF_Transient | RF_TextExportTransient);
+		Ground->SetStaticMesh(Mesh);
+		Ground->SetMaterial(0, GroundMID);
+		const double Radius = FMath::Clamp(double(Settings->GroundRadius), 10., 1000.);
+		const double MeshRadius = FMath::Max(1., Mesh->GetBounds().BoxExtent.GetMax());
+		Ground->SetRelativeLocation(FVector(0, 0, Settings->GroundLift/Scale.Z));
+		Ground->SetRelativeScale3D(FVector(Radius/MeshRadius/Scale.X, Radius/MeshRadius/Scale.Y, 1.));
+		Dress(Ground);
+	}
+}
