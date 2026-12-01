@@ -10,6 +10,7 @@
 class UHALRoomComponent;
 class UHALMatchBallLifecycle;
 class UHALSpecialBallSupply;
+class UHALPickupSupply;
 
 UENUM(BlueprintType)
 enum class EHALMatchPhase : uint8
@@ -43,6 +44,7 @@ protected:
 	UPROPERTY(VisibleAnywhere, Category="Room") TObjectPtr<UHALRoomComponent> Room;
 	UPROPERTY(VisibleAnywhere, Category="Match|Ball") TObjectPtr<UHALMatchBallLifecycle> MatchBall;
 	UPROPERTY(VisibleAnywhere, Category="Match|Ball") TObjectPtr<UHALSpecialBallSupply> SpecialBallSupply;
+	UPROPERTY(VisibleAnywhere, Category="Match|Pickups") TObjectPtr<UHALPickupSupply> PickupSupply;
 	UPROPERTY(ReplicatedUsing = OnRep_MatchPhase, BlueprintReadOnly, Category = "Match")
 	EHALMatchPhase MatchPhase = EHALMatchPhase::WaitingForPlayers;
 

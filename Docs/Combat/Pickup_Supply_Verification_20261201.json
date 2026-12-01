@@ -1,0 +1,391 @@
+{
+  "date": "2026-12-01",
+  "head": "f6dcf8c",
+  "branch": "detached HEAD",
+  "engine": "5.8.2-56702186",
+  "execution": "Interactive Unreal Editor console; no command-line report was produced",
+  "compiled_baseline": "Saved/BuildTool/BuildAndLaunch_20261201_170201_535_30d450/Result.json",
+  "passed": 21,
+  "failed": 1,
+  "tests": [
+    {
+      "result": "Success",
+      "name": "BoostRefreshExpiryAndSkillIsolation",
+      "path": "HAL.FutureCreation.Pickups.BoostRefreshExpiryAndSkillIsolation"
+    },
+    {
+      "result": "Success",
+      "name": "Configuration",
+      "path": "HAL.FutureCreation.Pickups.Configuration"
+    },
+    {
+      "result": "Success",
+      "name": "EnergyUsesAcceptedTransaction",
+      "path": "HAL.FutureCreation.Pickups.EnergyUsesAcceptedTransaction"
+    },
+    {
+      "result": "Success",
+      "name": "FullResourcePhaseDeathRangeAndStationaryRetry",
+      "path": "HAL.FutureCreation.Pickups.FullResourcePhaseDeathRangeAndStationaryRetry"
+    },
+    {
+      "result": "Success",
+      "name": "ImmunityRefreshAndAvatarCleanup",
+      "path": "HAL.FutureCreation.Pickups.ImmunityRefreshAndAvatarCleanup"
+    },
+    {
+      "result": "Success",
+      "name": "InstantHealClampsAndClaimsOnce",
+      "path": "HAL.FutureCreation.Pickups.InstantHealClampsAndClaimsOnce"
+    },
+    {
+      "result": "Fail",
+      "name": "ReentrantOverlapCannotDoubleGrant",
+      "path": "HAL.FutureCreation.Pickups.ReentrantOverlapCannotDoubleGrant"
+    },
+    {
+      "result": "Success",
+      "name": "BagsRotationAndOwnedCleanup",
+      "path": "HAL.FutureCreation.PickupSupply.BagsRotationAndOwnedCleanup"
+    },
+    {
+      "result": "Success",
+      "name": "BlockedWarningPreservesBagAndLocation",
+      "path": "HAL.FutureCreation.PickupSupply.BlockedWarningPreservesBagAndLocation"
+    },
+    {
+      "result": "Success",
+      "name": "ConfigurationAndSharedPlatform",
+      "path": "HAL.FutureCreation.PickupSupply.ConfigurationAndSharedPlatform"
+    },
+    {
+      "result": "Success",
+      "name": "UnclaimedItemsReservePadsAndNoFloorRejects",
+      "path": "HAL.FutureCreation.PickupSupply.UnclaimedItemsReservePadsAndNoFloorRejects"
+    },
+    {
+      "result": "Success",
+      "name": "DebugGroundMeshCheckboxAndColors",
+      "path": "HAL.FutureCreation.MovementAreas.DebugGroundMeshCheckboxAndColors"
+    },
+    {
+      "result": "Success",
+      "name": "DragSourcesAndSlipperyOverlap",
+      "path": "HAL.FutureCreation.MovementAreas.DragSourcesAndSlipperyOverlap"
+    },
+    {
+      "result": "Success",
+      "name": "ExpandingGroundSurface",
+      "path": "HAL.FutureCreation.MovementAreas.ExpandingGroundSurface"
+    },
+    {
+      "result": "Success",
+      "name": "ExpandingLifecycle",
+      "path": "HAL.FutureCreation.MovementAreas.ExpandingLifecycle"
+    },
+    {
+      "result": "Success",
+      "name": "PerParameterStrongestAndOrder",
+      "path": "HAL.FutureCreation.MovementAreas.PerParameterStrongestAndOrder"
+    },
+    {
+      "result": "Success",
+      "name": "RealRootOverlapEnableAndDestroy",
+      "path": "HAL.FutureCreation.MovementAreas.RealRootOverlapEnableAndDestroy"
+    },
+    {
+      "result": "Success",
+      "name": "RecoveryReentryAndWireHistory",
+      "path": "HAL.FutureCreation.MovementAreas.RecoveryReentryAndWireHistory"
+    },
+    {
+      "result": "Success",
+      "name": "SourceLifecycleAndIndependentBuffs",
+      "path": "HAL.FutureCreation.MovementAreas.SourceLifecycleAndIndependentBuffs"
+    },
+    {
+      "result": "Success",
+      "name": "SharedClockBlockingAndBag",
+      "path": "HAL.FutureCreation.SpecialBallSupply.SharedClockBlockingAndBag"
+    },
+    {
+      "result": "Success",
+      "name": "ConfiguredRoundStartAndResults",
+      "path": "HAL.FutureCreation.UltimateEnergy.ConfiguredRoundStartAndResults"
+    },
+    {
+      "result": "Success",
+      "name": "GrantsActiveLockAndElimination",
+      "path": "HAL.FutureCreation.UltimateEnergy.GrantsActiveLockAndElimination"
+    }
+  ],
+  "failure_analysis": "HP 50 -> 75 -> 75; the unchanged PostGameplayEffectExecute clamp sends an additional same-value notification. Re-entry rejection and final HP assertions did not fail.",
+  "test_source_change": "Observe re-entry on every notification, require notifications > 0, and count exactly one non-identical OldValue/NewValue change. NOT compiled or retested yet.",
+  "asset_readback": {
+    "supply": "/Game/Data/Pickups/DA_Arena_PickupSupply.DA_Arena_PickupSupply",
+    "blueprint": "/Game/Blueprints/Pickups/BP_PickupPad.BP_PickupPad",
+    "source": "/Game/Data/Balls/DA_Arena_SpecialBallSupply.DA_Arena_SpecialBallSupply",
+    "model": "/Game/Assets/ArenaMechanics/SpecialBallPad/SM_SpecialBallPad.SM_SpecialBallPad",
+    "pool": [
+      "/Game/Blueprints/Pickups/BP_Pickup_Healing.BP_Pickup_Healing_C",
+      "/Game/Blueprints/Pickups/BP_Pickup_Energy.BP_Pickup_Energy_C",
+      "/Game/Blueprints/Pickups/BP_Pickup_ImpactImmunity.BP_Pickup_ImpactImmunity_C",
+      "/Game/Blueprints/Pickups/BP_Pickup_Boost.BP_Pickup_Boost_C"
+    ],
+    "sites": [
+      {
+        "label": "PickupPad_NW",
+        "position": [
+          -3058.738,
+          2923.811,
+          -200.274
+        ],
+        "rotation_order": 0,
+        "surface_scale": "<Struct 'Vector' (0x0000024E86EE5BB0) {x: 0.008517, y: 0.467288, z: 0.467288}>",
+        "mesh": "/Game/Assets/ArenaMechanics/SpecialBallPad/SM_SpecialBallPad.SM_SpecialBallPad"
+      },
+      {
+        "label": "PickupPad_SE",
+        "position": [
+          2941.262,
+          -2576.189,
+          -200.274
+        ],
+        "rotation_order": 1,
+        "surface_scale": "<Struct 'Vector' (0x0000024E86EE33B0) {x: 0.008517, y: 0.467288, z: 0.467288}>",
+        "mesh": "/Game/Assets/ArenaMechanics/SpecialBallPad/SM_SpecialBallPad.SM_SpecialBallPad"
+      }
+    ],
+    "first_drop_seconds": 15.0,
+    "drop_interval": 25.0,
+    "warning_seconds": 1.5,
+    "blocked_grace": 2.0,
+    "spawn_clearance": 8.0,
+    "pad_diameter": 500.0,
+    "pad_thickness": 3.0
+  },
+  "asset_hash_audit": [
+    {
+      "Path": "D:\\Unreal Shit\\HAL_Future_Creation\\Content\\Maps\\MVPB_Match.umap",
+      "Before": "3B4944BA929CFEDD2BBF636A1D8FA5CE84396ACCE6166185110977BDBB777C7C",
+      "After": "46A80F136DDF5FCCAC4770F35D7F49AA4CC430DF5B2F0E5E31D3382AB2711DB2",
+      "Unchanged": false
+    },
+    {
+      "Path": "D:\\Unreal Shit\\HAL_Future_Creation\\Content\\Data\\Balls\\DA_Arena_SpecialBallSupply.uasset",
+      "Before": "8CD484B884B59172962318200FBBB75C0280C8FE62730CC498EB37A1EAC8546A",
+      "After": "8CD484B884B59172962318200FBBB75C0280C8FE62730CC498EB37A1EAC8546A",
+      "Unchanged": true
+    },
+    {
+      "Path": "D:\\Unreal Shit\\HAL_Future_Creation\\Content\\Blueprints\\Pickups\\BP_Pickup_Boost.uasset",
+      "Before": "D9EFFF2AA60A37827C04E56E5BBAF2DE0FA32B3762E741C7B15591C08B1D909C",
+      "After": "D9EFFF2AA60A37827C04E56E5BBAF2DE0FA32B3762E741C7B15591C08B1D909C",
+      "Unchanged": true
+    },
+    {
+      "Path": "D:\\Unreal Shit\\HAL_Future_Creation\\Content\\Blueprints\\Pickups\\BP_Pickup_Energy.uasset",
+      "Before": "BB1FEE542174FFC9444FE03BF2C53FE52DA2D4776CDBE7393CD63F91F76BB511",
+      "After": "BB1FEE542174FFC9444FE03BF2C53FE52DA2D4776CDBE7393CD63F91F76BB511",
+      "Unchanged": true
+    },
+    {
+      "Path": "D:\\Unreal Shit\\HAL_Future_Creation\\Content\\Blueprints\\Pickups\\BP_Pickup_Healing.uasset",
+      "Before": "6A54AE636525BDE6E88D69095F366146322B6619B39D09835BB74C7B7A1805C7",
+      "After": "6A54AE636525BDE6E88D69095F366146322B6619B39D09835BB74C7B7A1805C7",
+      "Unchanged": true
+    },
+    {
+      "Path": "D:\\Unreal Shit\\HAL_Future_Creation\\Content\\Blueprints\\Pickups\\BP_Pickup_ImpactImmunity.uasset",
+      "Before": "62176797FB73A98759DE30226DBB0AB12348384AA1155F163C0505664C697317",
+      "After": "62176797FB73A98759DE30226DBB0AB12348384AA1155F163C0505664C697317",
+      "Unchanged": true
+    },
+    {
+      "Path": "D:\\Unreal Shit\\HAL_Future_Creation\\Content\\Assets\\ArenaMechanics\\SpecialBallPad\\M_SpecialBallPad.uasset",
+      "Before": "C15D4F022E54D0C44155E5FC8580F6A621A1A01CA70884342BF14BA92B6B5E4E",
+      "After": "C15D4F022E54D0C44155E5FC8580F6A621A1A01CA70884342BF14BA92B6B5E4E",
+      "Unchanged": true
+    },
+    {
+      "Path": "D:\\Unreal Shit\\HAL_Future_Creation\\Content\\Assets\\ArenaMechanics\\SpecialBallPad\\MI_SpecialBallPad_Housing.uasset",
+      "Before": "60B878F12C090DBFE749A7FF4999E8159068EE0E0CF24711205BCE9BDC1B5655",
+      "After": "60B878F12C090DBFE749A7FF4999E8159068EE0E0CF24711205BCE9BDC1B5655",
+      "Unchanged": true
+    },
+    {
+      "Path": "D:\\Unreal Shit\\HAL_Future_Creation\\Content\\Assets\\ArenaMechanics\\SpecialBallPad\\MI_SpecialBallPad_Lenses.uasset",
+      "Before": "C947C9B61900ED6AE822FCA9507F20D6CF247A735D47784BF9CE9D90614690B2",
+      "After": "C947C9B61900ED6AE822FCA9507F20D6CF247A735D47784BF9CE9D90614690B2",
+      "Unchanged": true
+    },
+    {
+      "Path": "D:\\Unreal Shit\\HAL_Future_Creation\\Content\\Assets\\ArenaMechanics\\SpecialBallPad\\MI_SpecialBallPad_Steel.uasset",
+      "Before": "A8EE3365DB0D27C5F7AA575D24FC0309BAFA5387DA26C7A00A4B18A1FC80F19D",
+      "After": "A8EE3365DB0D27C5F7AA575D24FC0309BAFA5387DA26C7A00A4B18A1FC80F19D",
+      "Unchanged": true
+    },
+    {
+      "Path": "D:\\Unreal Shit\\HAL_Future_Creation\\Content\\Assets\\ArenaMechanics\\SpecialBallPad\\SM_SpecialBallPad.uasset",
+      "Before": "79CC008C69126FFE3B9A675006E5D40100826BF1D2B61F7EDDAEAB857C9B92B5",
+      "After": "79CC008C69126FFE3B9A675006E5D40100826BF1D2B61F7EDDAEAB857C9B92B5",
+      "Unchanged": true
+    }
+  ],
+  "rebuild_attempt": {
+    "Project": "D:\\Unreal Shit\\HAL_Future_Creation\\HAL_Future_Creation.uproject",
+    "Engine": "D:\\Unreal Shit\\UE_5.8",
+    "EngineVersion": "5.8.2",
+    "Target": "HAL_Future_CreationEditor",
+    "Platform": "Win64",
+    "EngineChangelist": 56702186,
+    "BuildEntry": "Build.bat",
+    "Status": "Failed",
+    "BuildExitCode": 999,
+    "ExitCode": 999,
+    "EditorProcessId": null,
+    "Error": "Build failed (exit code 999). Editor was not launched.",
+    "BuildKind": "Failed",
+    "ActionCount": null,
+    "BuildSeconds": 0.1,
+    "UbtSeconds": null
+  },
+  "not_verified": [
+    "Fixed test compilation/retest",
+    "Listen Server/client pickup and supply tests",
+    "PIE driving and visual acceptance",
+    "Four-player playtest",
+    "Game target",
+    "Cook",
+    "Performance"
+  ],
+  "next": "User is running BuildAndLaunch.cmd -NoLaunch -NoPopup. Confirm success and fresh DLL, reopen Editor, repeat both native filters, then paired network tests.",
+  "evidence": [
+    "Saved/PickupSupply/EditorVerification_20261201.log",
+    "Saved/PickupSupply/CreatedAssets.json",
+    "Saved/PickupSupply/AfterAssets_Audit.json"
+  ],
+  "committed": false,
+  "pushed": false,
+  "post_rebuild_native": {
+    "build": "Saved/BuildTool/BuildAndLaunch_20261201_172152_241_2979bd/Result.json",
+    "build_exit": 0,
+    "build_seconds": 10.66,
+    "actions": 4,
+    "passed": 22,
+    "failed": 0,
+    "tests": [
+      {
+        "result": "Success",
+        "name": "DebugGroundMeshCheckboxAndColors",
+        "path": "HAL.FutureCreation.MovementAreas.DebugGroundMeshCheckboxAndColors"
+      },
+      {
+        "result": "Success",
+        "name": "DragSourcesAndSlipperyOverlap",
+        "path": "HAL.FutureCreation.MovementAreas.DragSourcesAndSlipperyOverlap"
+      },
+      {
+        "result": "Success",
+        "name": "ExpandingGroundSurface",
+        "path": "HAL.FutureCreation.MovementAreas.ExpandingGroundSurface"
+      },
+      {
+        "result": "Success",
+        "name": "ExpandingLifecycle",
+        "path": "HAL.FutureCreation.MovementAreas.ExpandingLifecycle"
+      },
+      {
+        "result": "Success",
+        "name": "PerParameterStrongestAndOrder",
+        "path": "HAL.FutureCreation.MovementAreas.PerParameterStrongestAndOrder"
+      },
+      {
+        "result": "Success",
+        "name": "RealRootOverlapEnableAndDestroy",
+        "path": "HAL.FutureCreation.MovementAreas.RealRootOverlapEnableAndDestroy"
+      },
+      {
+        "result": "Success",
+        "name": "RecoveryReentryAndWireHistory",
+        "path": "HAL.FutureCreation.MovementAreas.RecoveryReentryAndWireHistory"
+      },
+      {
+        "result": "Success",
+        "name": "SourceLifecycleAndIndependentBuffs",
+        "path": "HAL.FutureCreation.MovementAreas.SourceLifecycleAndIndependentBuffs"
+      },
+      {
+        "result": "Success",
+        "name": "BoostRefreshExpiryAndSkillIsolation",
+        "path": "HAL.FutureCreation.Pickups.BoostRefreshExpiryAndSkillIsolation"
+      },
+      {
+        "result": "Success",
+        "name": "Configuration",
+        "path": "HAL.FutureCreation.Pickups.Configuration"
+      },
+      {
+        "result": "Success",
+        "name": "EnergyUsesAcceptedTransaction",
+        "path": "HAL.FutureCreation.Pickups.EnergyUsesAcceptedTransaction"
+      },
+      {
+        "result": "Success",
+        "name": "FullResourcePhaseDeathRangeAndStationaryRetry",
+        "path": "HAL.FutureCreation.Pickups.FullResourcePhaseDeathRangeAndStationaryRetry"
+      },
+      {
+        "result": "Success",
+        "name": "ImmunityRefreshAndAvatarCleanup",
+        "path": "HAL.FutureCreation.Pickups.ImmunityRefreshAndAvatarCleanup"
+      },
+      {
+        "result": "Success",
+        "name": "InstantHealClampsAndClaimsOnce",
+        "path": "HAL.FutureCreation.Pickups.InstantHealClampsAndClaimsOnce"
+      },
+      {
+        "result": "Success",
+        "name": "ReentrantOverlapCannotDoubleGrant",
+        "path": "HAL.FutureCreation.Pickups.ReentrantOverlapCannotDoubleGrant"
+      },
+      {
+        "result": "Success",
+        "name": "BagsRotationAndOwnedCleanup",
+        "path": "HAL.FutureCreation.PickupSupply.BagsRotationAndOwnedCleanup"
+      },
+      {
+        "result": "Success",
+        "name": "BlockedWarningPreservesBagAndLocation",
+        "path": "HAL.FutureCreation.PickupSupply.BlockedWarningPreservesBagAndLocation"
+      },
+      {
+        "result": "Success",
+        "name": "ConfigurationAndSharedPlatform",
+        "path": "HAL.FutureCreation.PickupSupply.ConfigurationAndSharedPlatform"
+      },
+      {
+        "result": "Success",
+        "name": "UnclaimedItemsReservePadsAndNoFloorRejects",
+        "path": "HAL.FutureCreation.PickupSupply.UnclaimedItemsReservePadsAndNoFloorRejects"
+      },
+      {
+        "result": "Success",
+        "name": "SharedClockBlockingAndBag",
+        "path": "HAL.FutureCreation.SpecialBallSupply.SharedClockBlockingAndBag"
+      },
+      {
+        "result": "Success",
+        "name": "ConfiguredRoundStartAndResults",
+        "path": "HAL.FutureCreation.UltimateEnergy.ConfiguredRoundStartAndResults"
+      },
+      {
+        "result": "Success",
+        "name": "GrantsActiveLockAndElimination",
+        "path": "HAL.FutureCreation.UltimateEnergy.GrantsActiveLockAndElimination"
+      }
+    ],
+    "log": "Saved/PickupSupply/EditorVerification_AfterRebuild_20261201.log"
+  }
+}

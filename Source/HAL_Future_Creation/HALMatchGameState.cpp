@@ -7,6 +7,7 @@
 #include "HALRoomComponent.h"
 #include "HALMatchBallLifecycle.h"
 #include "HALSpecialBallPad.h"
+#include "HALPickupPad.h"
 #include "HALStageSparkFountain.h"
 
 AHALMatchGameState::AHALMatchGameState()
@@ -14,6 +15,7 @@ AHALMatchGameState::AHALMatchGameState()
 	Room = CreateDefaultSubobject<UHALRoomComponent>(TEXT("Room"));
 	MatchBall = CreateDefaultSubobject<UHALMatchBallLifecycle>(TEXT("MatchBall"));
 	SpecialBallSupply = CreateDefaultSubobject<UHALSpecialBallSupply>(TEXT("SpecialBallSupply"));
+	PickupSupply = CreateDefaultSubobject<UHALPickupSupply>(TEXT("PickupSupply"));
 }
 
 void AHALMatchGameState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -34,6 +36,7 @@ void AHALMatchGameState::SetMatchPhase(const EHALMatchPhase NewPhase)
 	PlayingStartedAt = NewPhase == EHALMatchPhase::Playing ? GetServerWorldTimeSeconds() : -1.;
 	MatchBall->SetPlaying(NewPhase == EHALMatchPhase::Playing);
 	SpecialBallSupply->SetPlaying(NewPhase == EHALMatchPhase::Playing);
+	PickupSupply->SetPlaying(NewPhase == EHALMatchPhase::Playing);
 	OnRep_MatchPhase();
 	ForceNetUpdate();
 }

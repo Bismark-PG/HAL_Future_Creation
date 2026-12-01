@@ -1,0 +1,268 @@
+#include "HALVehiclePickup.h"
+#include "HALAbilitySystemComponent.h"
+#include "HALGameFlowPermissions.h"
+#include "HALGameplayTags.h"
+#include "HALHealthAttributeSet.h"
+#include "HALMovementAttributeSet.h"
+#include "HALImpactReceiverComponent.h"
+#include "HALPickupEffects.h"
+#include "TestVehiclePawn.h"
+#include "Components/SphereComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Components/TextRenderComponent.h"
+#include "Engine/World.h"
+#include "GameFramework/Controller.h"
+#include "GameFramework/PlayerState.h"
+#include "Kismet/GameplayStatics.h"
+#include "NiagaraFunctionLibrary.h"
+#include "Net/UnrealNetwork.h"
+#include "TimerManager.h"
+#include "DrawDebugHelpers.h"
+#include "HAL/IConsoleManager.h"
+
+static TAutoConsoleVariable<int32> CVarHALPickupLog(TEXT("hal.PickupLog"), 0,
+	TEXT("Log accepted authority pickup transactions. 0=off,1=on."));
+
+namespace
+{
+	FColor PickupColor(EHALVehiclePickupKind Kind)
+	{
+		switch (Kind)
+		{
+		case EHALVehiclePickupKind::Healing: return FColor::Green;
+		case EHALVehiclePickupKind::Energy: return FColor::Cyan;
+		case EHALVehiclePickupKind::ImpactImmunity: return FColor(255, 180, 30);
+		default: return FColor(255, 70, 210);
+		}
+	}
+	const TCHAR* PickupName(EHALVehiclePickupKind Kind)
+	{
+		switch (Kind)
+		{
+		case EHALVehiclePickupKind::Healing: return TEXT("HEAL");
+		case EHALVehiclePickupKind::Energy: return TEXT("ENERGY");
+		case EHALVehiclePickupKind::ImpactImmunity: return TEXT("IMPACT GUARD");
+		default: return TEXT("BOOST");
+		}
+	}
+}
+
+bool FHALVehiclePickupConfig::IsValid() const
+{
+	const bool Shape = FMath::IsFinite(Radius) && Radius >= 1.f && Radius <= 1000.f;
+	if (!Shape) { return false; }
+	switch (Kind)
+	{
+	case EHALVehiclePickupKind::Healing:
+	case EHALVehiclePickupKind::Energy:
+		return FMath::IsFinite(Amount) && Amount >= .01f && Amount <= 10000.f;
+	case EHALVehiclePickupKind::ImpactImmunity:
+		return FMath::IsFinite(DurationSeconds) && DurationSeconds >= .1f && DurationSeconds <= 120.f;
+	case EHALVehiclePickupKind::Boost:
+		return FMath::IsFinite(DurationSeconds) && DurationSeconds >= .1f && DurationSeconds <= 120.f
+			&& FMath::IsFinite(AccelerationMultiplier) && AccelerationMultiplier >= 1 && AccelerationMultiplier <= 3
+			&& FMath::IsFinite(SpeedLimitMultiplier) && SpeedLimitMultiplier >= 1 && SpeedLimitMultiplier <= 3
+			&& (AccelerationMultiplier > 1 || SpeedLimitMultiplier > 1);
+	default: return false;
+	}
+}
+
+AHALVehiclePickup::AHALVehiclePickup()
+{
+	bReplicates = true; SetReplicateMovement(true); PrimaryActorTick.bCanEverTick = false;
+	Bounds = CreateDefaultSubobject<USphereComponent>(TEXT("PickupBounds")); SetRootComponent(Bounds);
+	Bounds->SetAbsolute(false, false, true); Bounds->SetWorldScale3D(FVector::OneVector);
+	Bounds->SetSphereRadius(Settings.Radius);
+	Bounds->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+	Bounds->SetCollisionObjectType(ECC_WorldDynamic); Bounds->SetCollisionResponseToAllChannels(ECR_Ignore);
+	Bounds->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Overlap);
+	Bounds->SetCollisionResponseToChannel(ECC_Pawn, ECR_Overlap);
+	Bounds->SetGenerateOverlapEvents(true); Bounds->SetCanEverAffectNavigation(false);
+	Bounds->OnComponentBeginOverlap.AddDynamic(this, &ThisClass::OverlapBegan);
+	Bounds->OnComponentEndOverlap.AddDynamic(this, &ThisClass::OverlapEnded);
+	Visual = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("PickupVisual")); Visual->SetupAttachment(Bounds);
+	Visual->SetCollisionEnabled(ECollisionEnabled::NoCollision); Visual->SetGenerateOverlapEvents(false);
+	Visual->SetCanEverAffectNavigation(false);
+	Label = CreateDefaultSubobject<UTextRenderComponent>(TEXT("PickupLabel")); Label->SetupAttachment(Bounds);
+	Label->SetRelativeLocation(FVector(0, 0, 100)); Label->SetRelativeRotation(FRotator(90, 0, 0));
+	Label->SetHorizontalAlignment(EHTA_Center); Label->SetWorldSize(32);
+	Label->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+}
+
+void AHALVehiclePickup::UpdateAppearance()
+{
+	Bounds->SetWorldScale3D(FVector::OneVector);
+	Bounds->SetSphereRadius(FMath::IsFinite(Settings.Radius) ? FMath::Clamp(Settings.Radius, 1.f, 1000.f) : 140.f);
+	Bounds->ShapeColor = PickupColor(Settings.Kind);
+	Label->SetText(FText::FromString(PickupName(Settings.Kind))); Label->SetTextRenderColor(PickupColor(Settings.Kind));
+}
+void AHALVehiclePickup::OnConstruction(const FTransform& Transform) { Super::OnConstruction(Transform); UpdateAppearance(); }
+void AHALVehiclePickup::OnRep_Settings() { UpdateAppearance(); }
+bool AHALVehiclePickup::ConfigurePickup(const FHALVehiclePickupConfig& Config)
+{
+	if (!HasAuthority() || bReady || HasActorBegunPlay() || !Config.IsValid()) { return false; }
+	Settings = Config; UpdateAppearance(); return true;
+}
+void AHALVehiclePickup::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+	DOREPLIFETIME(AHALVehiclePickup, Settings); DOREPLIFETIME(AHALVehiclePickup, Collection);
+	DOREPLIFETIME(AHALVehiclePickup, bDebugDraw);
+}
+void AHALVehiclePickup::BeginPlay()
+{
+	Super::BeginPlay(); UpdateAppearance();
+	if (!HasAuthority()) { Bounds->SetCollisionEnabled(ECollisionEnabled::NoCollision); }
+	else if (!Settings.IsValid())
+	{
+		Bounds->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		UE_LOG(LogTemp, Warning, TEXT("%s: invalid pickup configuration; disabled."), *GetNameSafe(this));
+	}
+	else { bReady = true; RefreshCandidates(); }
+#if !UE_BUILD_SHIPPING
+	UpdateDebugTimer();
+#endif
+}
+
+bool AHALVehiclePickup::TryCollect(ATestVehiclePawn* Vehicle)
+{
+	if (!HasAuthority() || !bReady || IsCollected() || bClaimInProgress || IsActorBeingDestroyed()
+		|| !Settings.IsValid() || !IsValid(Vehicle) || Vehicle->IsActorBeingDestroyed() || !Vehicle->HasAuthority()
+		|| Vehicle->GetWorld() != GetWorld() || !Vehicle->IsConfigurationValid() || !Vehicle->GetController()
+		|| Vehicle->GetController()->GetPawn() != Vehicle
+		|| !Bounds->IsOverlappingComponent(Cast<UPrimitiveComponent>(Vehicle->GetRootComponent()))) { return false; }
+	const auto Flow = HALGameFlow::Permissions(GetWorld(), Vehicle);
+	if (!Flow.bWorldInteractions || !Flow.bRecovery) { return false; }
+	auto* ASC = Cast<UHALAbilitySystemComponent>(Vehicle->GetAbilitySystemComponent());
+	const auto* Health = ASC ? ASC->GetSet<UHALHealthAttributeSet>() : nullptr;
+	if (!ASC || ASC->GetAvatarActor() != Vehicle || !ASC->IsHealthInitialized() || !Health || Health->GetCurrentHP() <= 0) { return false; }
+	TGuardValue<bool> Claim(bClaimInProgress, true);
+	float Accepted = 0;
+	if (Settings.Kind == EHALVehiclePickupKind::Energy) { Accepted = ASC->GrantUltimateEnergy(Settings.Amount); }
+	else
+	{
+		TSubclassOf<UGameplayEffect> Effect;
+		switch (Settings.Kind)
+		{
+		case EHALVehiclePickupKind::Healing:
+			if (Health->GetCurrentHP() >= Health->GetMaxHP()) { return false; }
+			Effect = UHALPickupHealingEffect::StaticClass(); break;
+		case EHALVehiclePickupKind::ImpactImmunity:
+			if (!ASC->IsImpactInitialized()) { return false; }
+			if (const auto* Receiver = Vehicle->FindComponentByClass<UHALImpactReceiverComponent>();
+				!Receiver || Receiver->GetConfiguration().Version != EHALImpactVersion::TieredV1) { return false; }
+			Effect = UHALPickupImpactImmunityEffect::StaticClass(); break;
+		case EHALVehiclePickupKind::Boost:
+			if (!ASC->GetSet<UHALMovementAttributeSet>()) { return false; }
+			Effect = UHALPickupBoostEffect::StaticClass(); break;
+		default: return false;
+		}
+		auto Context = ASC->MakeEffectContext(); Context.AddSourceObject(this);
+		const auto Spec = ASC->MakeOutgoingSpec(Effect, 1.f, Context);
+		if (!Spec.IsValid()) { return false; }
+		if (Settings.Kind == EHALVehiclePickupKind::Healing)
+		{
+			const float Before = Health->GetCurrentHP();
+			Spec.Data->SetSetByCallerMagnitude(HALGameplayTags::Data_Pickup_Healing, Settings.Amount);
+			ASC->ApplyGameplayEffectSpecToSelf(*Spec.Data);
+			// Instant GE handles are invalid even after success: observe the clamped transaction.
+			Accepted = FMath::Max(0.f, Health->GetCurrentHP() - Before);
+		}
+		else
+		{
+			Spec.Data->SetDuration(Settings.DurationSeconds, true);
+			if (Settings.Kind == EHALVehiclePickupKind::Boost)
+			{
+				Spec.Data->SetSetByCallerMagnitude(HALGameplayTags::Data_Pickup_Acceleration, Settings.AccelerationMultiplier - 1.f);
+				Spec.Data->SetSetByCallerMagnitude(HALGameplayTags::Data_Pickup_Speed, Settings.SpeedLimitMultiplier - 1.f);
+			}
+			if (ASC->ApplyGameplayEffectSpecToSelf(*Spec.Data).IsValid()) { Accepted = Settings.DurationSeconds; }
+		}
+	}
+	if (Accepted <= 0) { return false; }
+	Collection.bCollected = true; Collection.Vehicle = Vehicle; Collection.ActualAmount = Accepted;
+	GetWorldTimerManager().ClearTimer(RetryTimer); GetWorldTimerManager().ClearTimer(DebugTimer);
+	OnRep_Collection(); ForceNetUpdate();
+	// Keep the replicated receipt alive briefly, including when the item is collected in its spawn frame.
+	SetLifeSpan(1.f);
+	UE_CLOG(CVarHALPickupLog.GetValueOnGameThread(), LogTemp, Log,
+		TEXT("Pickup collected: Item=%s Kind=%s Vehicle=%s Accepted=%.2f"), *GetNameSafe(this),
+		PickupName(Settings.Kind), *GetNameSafe(Vehicle), Accepted);
+	return true;
+}
+
+void AHALVehiclePickup::RefreshCandidates()
+{
+	if (!HasAuthority() || !bReady || IsCollected() || bRefreshing) { return; }
+	TGuardValue<bool> Refresh(bRefreshing, true);
+	Bounds->UpdateOverlaps();
+	TArray<UPrimitiveComponent*> Components; Bounds->GetOverlappingComponents(Components);
+	TArray<ATestVehiclePawn*> Candidates;
+	for (auto* Component : Components)
+	{
+		auto* Vehicle = Component ? Cast<ATestVehiclePawn>(Component->GetOwner()) : nullptr;
+		if (Vehicle && Component == Vehicle->GetRootComponent()) { Candidates.AddUnique(Vehicle); }
+	}
+	Candidates.Sort([](const ATestVehiclePawn& A, const ATestVehiclePawn& B)
+	{
+		const auto* PA = A.GetPlayerState(); const auto* PB = B.GetPlayerState();
+		const int32 IA = PA ? PA->GetPlayerId() : INDEX_NONE, IB = PB ? PB->GetPlayerId() : INDEX_NONE;
+		return IA == IB ? A.GetUniqueID() < B.GetUniqueID() : IA < IB;
+	});
+	for (auto* Vehicle : Candidates) { if (TryCollect(Vehicle)) { return; } }
+	// Retry only while a chassis remains inside (full resource, phase transition or late initialization).
+	if (Candidates.IsEmpty()) { GetWorldTimerManager().ClearTimer(RetryTimer); }
+	else if (!GetWorldTimerManager().IsTimerActive(RetryTimer))
+	{ GetWorldTimerManager().SetTimer(RetryTimer, this, &ThisClass::RefreshCandidates, .1f, true); }
+}
+void AHALVehiclePickup::OverlapBegan(UPrimitiveComponent*, AActor* Other, UPrimitiveComponent* OtherComponent,
+	int32, bool, const FHitResult&)
+{
+	if (auto* Vehicle = Cast<ATestVehiclePawn>(Other); bReady && Vehicle && OtherComponent == Vehicle->GetRootComponent()) { RefreshCandidates(); }
+}
+void AHALVehiclePickup::OverlapEnded(UPrimitiveComponent*, AActor*, UPrimitiveComponent*, int32)
+{
+	if (bReady && !IsCollected()) { RefreshCandidates(); }
+}
+void AHALVehiclePickup::OnRep_Collection()
+{
+	if (!IsCollected()) { return; }
+	Bounds->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Visual->SetVisibility(false, true); Label->SetVisibility(false, true);
+	GetWorldTimerManager().ClearTimer(RetryTimer); GetWorldTimerManager().ClearTimer(DebugTimer);
+	if (bFeedbackPlayed || GetNetMode() == NM_DedicatedServer) { return; }
+	bFeedbackPlayed = true;
+	if (PickupSound) { UGameplayStatics::PlaySoundAtLocation(this, PickupSound, GetActorLocation()); }
+	if (PickupFX) { UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, PickupFX, GetActorLocation()); }
+	ReceiveCollected(Collection.Vehicle, Collection.ActualAmount);
+#if !UE_BUILD_SHIPPING
+	if (bDebugDraw)
+	{
+		DrawDebugString(GetWorld(), GetActorLocation() + FVector(0,0,120),
+			FString::Printf(TEXT("%s +%.2f%s"), PickupName(Settings.Kind), Collection.ActualAmount,
+				Settings.Kind == EHALVehiclePickupKind::Healing || Settings.Kind == EHALVehiclePickupKind::Energy ? TEXT("") : TEXT("s")),
+			nullptr, PickupColor(Settings.Kind), 1.5f, true);
+	}
+#endif
+}
+void AHALVehiclePickup::UpdateDebugTimer()
+{
+#if !UE_BUILD_SHIPPING
+	GetWorldTimerManager().ClearTimer(DebugTimer);
+	if (bDebugDraw && !IsCollected() && GetNetMode() != NM_DedicatedServer)
+	{ GetWorldTimerManager().SetTimer(DebugTimer, this, &ThisClass::DrawPickupDebug, .1f, true); }
+#endif
+}
+void AHALVehiclePickup::OnRep_DebugDraw() { UpdateDebugTimer(); }
+void AHALVehiclePickup::DrawPickupDebug()
+{
+#if !UE_BUILD_SHIPPING
+	if (bDebugDraw && !IsCollected())
+	{ DrawDebugSphere(GetWorld(), Bounds->GetComponentLocation(), Bounds->GetScaledSphereRadius(), 24, PickupColor(Settings.Kind), false, .12f, 0, 2.f); }
+#endif
+}
+void AHALVehiclePickup::EndPlay(const EEndPlayReason::Type Reason)
+{
+	GetWorldTimerManager().ClearTimer(RetryTimer); GetWorldTimerManager().ClearTimer(DebugTimer);
+	Super::EndPlay(Reason);
+}

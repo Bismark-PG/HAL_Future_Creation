@@ -2,6 +2,9 @@
 
 namespace HALGameplayTags
 {
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Data_Pickup_Healing,"Data.Pickup.Healing","Positive instant HP grant from a consumed pickup.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Data_Pickup_Acceleration,"Data.Pickup.Acceleration","Additive acceleration multiplier delta from the item boost family.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Data_Pickup_Speed,"Data.Pickup.Speed","Additive driving speed-limit multiplier delta from the item boost family.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_Energy_Area,"State.Energy.Area","One selected area energy source is active; ordinary recharge remains independent.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Effect_Energy_Area,"Effect.Vehicle.EnergyArea","Avatar-scoped state for source-aggregated ultimate energy grants.");
 	UE_DEFINE_GAMEPLAY_TAG(Effect_Ball_Electrified, "Effect.Ball.Electrified");

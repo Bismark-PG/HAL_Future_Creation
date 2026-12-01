@@ -8,6 +8,7 @@
 #include "HALVehicleCatalog.h"
 #include "HALPracticeRoomWidget.h"
 #include "HALMatchBallLifecycle.h"
+#include "HALPickupPad.h"
 #include "HALBallComicFXSettings.h"
 #include "HALImpactBurstSettings.h"
 #include "HALVehicleDoodleStatusComponent.h"
@@ -171,6 +172,7 @@ void UHALNetworkGameInstance::BeginMatchResources(const FString& DestinationURL)
 	AddMatchResourcePath(Balls->BlackHoleBallType.ToSoftObjectPath()); AddMatchResourcePath(Balls->MeteorBallType.ToSoftObjectPath());
 	AddMatchResourcePath(Balls->TimedBombBallType.ToSoftObjectPath()); AddMatchResourcePath(Balls->SpecialBallSupply.ToSoftObjectPath());
 	AddMatchResourcePath(Balls->HomingBallType.ToSoftObjectPath());
+	AddMatchResourcePath(GetDefault<UHALPickupSupplySettings>()->Supply.ToSoftObjectPath());
 	const auto& Comic=GetDefault<UHALBallComicFXSettings>()->Comic;
 	if (Comic.bEnabled)
 	{
