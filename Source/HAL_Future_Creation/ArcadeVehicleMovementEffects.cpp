@@ -10,6 +10,12 @@
 static TAutoConsoleVariable<int32> CVarHALMovementEffectLog(TEXT("hal.MovementEffectLog"), 0,
 	TEXT("Movement Epoch/revision, actual physics frame, values, replay and recovery. 0=off,1=on."));
 
+static bool NeedsPreviousPhysicsFrame(const FHALMovementSnapshot& Value)
+{
+	return Value.bHasAreaState || Value.Overdrive.Activation.IsValid() || Value.SideShift.Activation.IsValid()
+		|| Value.GravityDrive.Source.IsValid() || Value.WaterJet.Activation.IsValid();
+}
+
 void UArcadeVehicleMovementComponent::ConfigureMovementEffects(FGuid Epoch, UNetworkPhysicsComponent* History, bool bAuthority, int32 PlayerId)
 {
 	FScopeLock Lock(&PendingPhysicsDataLock);
@@ -20,12 +26,25 @@ void UArcadeVehicleMovementComponent::ConfigureMovementEffects(FGuid Epoch, UNet
 	bMovementAuthority.Store(bAuthority);
 	bMovementTickOffsetReady.Store(bAuthority);
 	bMovementResetPending = true;
+	PendingOwnerShiftActions.Reset();
 	bStandaloneMovementPending = false;
 }
 FHALMovementStatus UArcadeVehicleMovementComponent::GetMovementEffectStatus() const
 {
 	FScopeLock Lock(&PendingPhysicsDataLock);
 	return PublishedMovementStatus;
+}
+void UArcadeVehicleMovementComponent::ReceiveAnnouncedSideShift(const FHALMovementSnapshot& Definition)
+{
+	if (!Definition.SideShift.StartLeadFrames || !Definition.IsValid()) { return; }
+	FScopeLock Lock(&PendingPhysicsDataLock);
+	if (bMovementAuthority.Load() || Definition.Epoch!=MovementEpochExternal) { return; }
+	PendingOwnerShiftActions.Add(Definition);
+	if (CVarHALMovementEffectLog.GetValueOnGameThread())
+	{
+		UE_LOG(LogTemp,Log,TEXT("Owner side shift received: Player=%d Frame=%d Effective=%d Start=%d Rev=%u"),
+			MovementPlayerId.Load(),PublishedMovementStatus.ServerFrame,Definition.EffectiveServerFrame,Definition.SideShift.StartFrame,Definition.Revision);
+	}
 }
 bool UArcadeVehicleMovementComponent::QueueMovementParameters(const FHALMovementSnapshot& Value)
 {
@@ -37,7 +56,7 @@ bool UArcadeVehicleMovementComponent::QueueMovementParameters(const FHALMovement
 	{
 		FScopeLock Lock(&PendingPhysicsDataLock);
 		if (Value.Epoch != MovementEpochExternal) { return false; }
-		if ((Value.bHasAreaState || Value.Overdrive.Activation.IsValid() || Value.GravityDrive.Source.IsValid() || Value.WaterJet.Activation.IsValid()) && Value.Revision > 1)
+		if (NeedsPreviousPhysicsFrame(Value) && Value.Revision > 1)
 		{
 			const auto& Previous = PublishedMovementStatus.Definition;
 			// Coalesce GT changes until the previous command has an actual authority frame.
@@ -83,7 +102,7 @@ void UArcadeVehicleMovementComponent::ApplyMovementAction(const FVehicleMovement
 {
 	ApplyPendingMovementConfiguration();
 	if (!Action.Value.IsValidValues() || Action.Value.Epoch != MovementEpoch || !UpdatedPrimitive) { return; }
-	if ((Action.Value.bHasAreaState || Action.Value.Overdrive.Activation.IsValid() || Action.Value.GravityDrive.Source.IsValid() || Action.Value.WaterJet.Activation.IsValid()) && (!FMath::IsFinite(Action.FixedDeltaSeconds) || Action.FixedDeltaSeconds <= 0
+	if (NeedsPreviousPhysicsFrame(Action.Value) && (!FMath::IsFinite(Action.FixedDeltaSeconds) || Action.FixedDeltaSeconds <= 0
 		|| Action.FixedDeltaSeconds > 1 || (Action.Value.Revision > 1 && (!Action.Previous.IsValid()
 			|| Action.Previous.Epoch != Action.Value.Epoch || Action.Previous.Revision != Action.Value.Revision - 1)))) { return; }
 	FBodyInstance* Body = UpdatedPrimitive->GetBodyInstance();
@@ -91,10 +110,14 @@ void UArcadeVehicleMovementComponent::ApplyMovementAction(const FVehicleMovement
 	if (!Solver) { return; }
 	const int32 Frame = Solver->GetCurrentFrame() + UE::NetworkPhysicsUtils::GetNetworkPhysicsTickOffset_Internal(Solver);
 	if (Action.ServerFrame != INDEX_NONE && Action.ServerFrame != Frame) { return; }
-	if ((Action.Value.bHasAreaState || Action.Value.GravityDrive.Source.IsValid() || Action.Value.WaterJet.Activation.IsValid())
-		&& Action.Previous.IsValid() && Action.Previous.EffectiveServerFrame > Frame) { return; }
+	if (Action.Previous.IsValid() && Action.Previous.EffectiveServerFrame > Frame) { return; }
 	FHALMovementSnapshot Value = Action.Value;
 	Value.Stamp(&Action.Previous, Frame, Action.FixedDeltaSeconds);
+	RememberMovementAction(Value);
+}
+void UArcadeVehicleMovementComponent::RememberMovementAction(const FHALMovementSnapshot& Value)
+{
+	const int32 Frame=Value.EffectiveServerFrame;
 	for (const auto& Existing : MovementActions)
 	{
 		if (Existing.Revision == Value.Revision)
@@ -239,6 +262,11 @@ void UArcadeVehicleMovementComponent::PrepareMovementFrame(Chaos::FPBDRigidsSolv
 		{
 			FScopeLock Lock(&PendingPhysicsDataLock);
 			if (bStandaloneMovementPending) { Standalone = PendingStandaloneMovement; bStandaloneMovementPending = false; }
+			for (const auto& Definition:PendingOwnerShiftActions)
+			{
+				if (Definition.Epoch==MovementEpoch) { RememberMovementAction(Definition); }
+			}
+			PendingOwnerShiftActions.Reset();
 		}
 		if (Standalone.Value.IsValidValues() && Standalone.Value.Epoch == MovementEpoch)
 		{

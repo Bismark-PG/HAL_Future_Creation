@@ -65,9 +65,9 @@ private:
 #if WITH_DEV_AUTOMATION_TESTS
 	friend struct FHALSideShiftTestAccess;
 #endif
-	UFUNCTION(Server,Reliable) void ServerRequest(int8 Side,uint32 Sequence,bool bHandbrake);
+	UFUNCTION(Server,Reliable) void ServerRequest(int8 Side,uint32 Sequence,bool bHandbrake,int32 OwnerServerFrame);
 	UFUNCTION(Server,Reliable) void ServerReleaseDrift(uint32 Sequence);
-	void ProcessRequest(int8 Side,uint32 Sequence,bool bHandbrake=false);
+	void ProcessRequest(int8 Side,uint32 Sequence,bool bHandbrake=false,int32 OwnerServerFrame=INDEX_NONE);
 	void ProcessDriftRelease(uint32 Sequence);
 	void WatchActive(UWorld* World,ELevelTick TickType,float DeltaTime);
 	void TagChanged(FGameplayTag Tag,int32 Count);
@@ -84,6 +84,7 @@ private:
 	FTimerHandle EndTimer;
 	uint32 NextRequest=0, LastRequest=0;
 	int8 PendingSide=0;
+	int32 PendingOwnerFrame=INDEX_NONE;
 	bool bPendingDrift=false, bAwaitingDriftRelease=false;
 	double ReadyAt=-1;
 	bool bStopping=false;

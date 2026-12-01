@@ -16,6 +16,7 @@
 #include "Components/PrimitiveComponent.h"
 #include "Components/BoxComponent.h"
 #include "PhysicsEngine/BodyInstance.h"
+#include "PhysicsEngine/PhysicsSettings.h"
 #include "NiagaraComponent.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
@@ -36,6 +37,36 @@ namespace
 			});
 		}
 	} SideShiftNetworkFixture;
+	struct FDisplayedArcSamples
+	{
+		FVector PreviousPosition=FVector::ZeroVector;
+		double PreviousTime=-1, MaxStepExcess=0, MaxBackwardStep=0;
+		int32 Count=0;
+
+		void Observe(const ATestVehiclePawn& Pawn,const FHALSideShiftMotion& Tuning,double EntrySpeed,const FVector& TravelAxis,FAutomationTestBase& Test)
+		{
+			const double Time=Pawn.GetWorld()->GetTimeSeconds();
+			const FVector Position=Pawn.GetActorLocation();
+			if(PreviousTime>=0 && Time>PreviousTime)
+			{
+				const FVector Step=Position-PreviousPosition;
+				// Smoothstep's peak derivative is 1.5. Render frames may straddle an extra physics sample.
+				const double MaxSpeed=EntrySpeed+1.5*HALF_PI*Tuning.DriftLateralSpan*FMath::Max(1.f,Tuning.DriftArcBend)/Tuning.DurationSeconds;
+				const double Excess=Step.Size2D()-MaxSpeed*(Time-PreviousTime+GetDefault<UPhysicsSettings>()->AsyncFixedTimeStepSize);
+				if(Excess>40 && Excess>MaxStepExcess)
+				{
+					const auto Motion=Pawn.FindComponentByClass<UArcadeVehicleMovementComponent>()->GetMovementEffectStatus();
+					Test.AddInfo(FString::Printf(TEXT("Held arc catch-up dt=%.3f move=%.1f serverFrame=%d start=%d lead=%d rewinds=%d at=%s"),
+						Time-PreviousTime,Step.Size2D(),Motion.ServerFrame,Motion.Definition.SideShift.StartFrame,
+						Motion.Definition.SideShift.StartLeadFrames,Motion.RewindRequests,*Position.ToCompactString()));
+				}
+				MaxStepExcess=FMath::Max(MaxStepExcess,Excess);
+				MaxBackwardStep=FMath::Max(MaxBackwardStep,-FVector::DotProduct(Step,TravelAxis));
+				++Count;
+			}
+			PreviousTime=Time; PreviousPosition=Position;
+		}
+	};
 	class FSideShiftLive : public IAutomationLatentCommand
 	{
 		FAutomationTestBase* Test; double Deadline=FPlatformTime::Seconds()+90, Done=-1,FirstAt=-1,SecondAt=-1;
@@ -48,6 +79,8 @@ namespace
 		FVector MovingForward=FVector::ZeroVector,MovingSide=FVector::ZeroVector;
 		FVector Base=FVector::ZeroVector, Direction=FVector::ZeroVector; float Peak=0, SecondYaw=0; double RechargeAt=-1;
 		FVector SecondBase=FVector::ZeroVector, SecondForward=FVector::ZeroVector, SecondSide=FVector::ZeroVector;
+		FDisplayedArcSamples HeldSamples, MovingSamples;
+		double MovingEntrySpeed=0;
 		FGuid FirstActivation;
 		double FirstServerStart = -1;
 		bool SawTwoCharges = false;
@@ -147,6 +180,10 @@ namespace
 				FHALSideShiftTestAccess::SetInput(*P,Host?1.f:-1.f,true); Test->TestTrue(TEXT("Second shift with drift dispatches"),P->RequestPrimarySkill());
 				Second=true; SecondAt=Now;
 			}
+			if(Second && !CoreChecked && Now-SecondAt<1.)
+			{
+				HeldSamples.Observe(*P,Tuning,0.,(SecondForward+SecondSide).GetSafeNormal2D(),*Test);
+			}
 			if(Second&&!CoreChecked&&Now-SecondAt>.85) { FHALSideShiftTestAccess::SetInput(*P,0,true); }
 			const auto Charges = C->GetChargeView();
 			if (Second && Charges.Charges == 2) { SawTwoCharges = true; }
@@ -170,6 +207,10 @@ namespace
 				Test->TestTrue(TEXT("Enhanced drift reaches the saved lateral span"),FMath::IsNearlyEqual(Lateral, Tuning.DriftLateralSpan, 40.f));
 				Test->TestTrue(TEXT("Enhanced drift reaches the saved forward depth"),FMath::IsNearlyEqual(Forward, Tuning.DriftLateralSpan*Tuning.DriftArcBend, 40.f));
 				Test->TestTrue(TEXT("Held turn has no residual spinning"),CastChecked<UPrimitiveComponent>(P->GetRootComponent())->GetPhysicsAngularVelocityInRadians().Size()<.1);
+				Test->TestTrue(TEXT("Owner's displayed held arc has no large backward or catch-up step"),
+					HeldSamples.Count>=5 && HeldSamples.MaxStepExcess<40. && HeldSamples.MaxBackwardStep<40.);
+				Test->AddInfo(FString::Printf(TEXT("Held arc role=%s samples=%d max excess=%.1f cm max backward=%.1f cm"),
+					Host?TEXT("Host"):TEXT("Client"),HeldSamples.Count,HeldSamples.MaxStepExcess,HeldSamples.MaxBackwardStep));
 				Test->AddInfo(FString::Printf(TEXT("DriftArc role=%s inputAlignedAngle=%.3f lateral=%.3f forward=%.3f"),Host?TEXT("Host"):TEXT("Client"),Quarter,Lateral,Forward));
 				FHALSideShiftTestAccess::SetInput(*P,0,false);
 				Test->AddInfo(FString::Printf(TEXT("SideShift role=%s actualPeak=%.3f charges=%d own=%d observer=%d mounted=%d tireMarks=%d Base=%s InitialDirection=%s"),Host?TEXT("Host"):TEXT("Client"),Peak,C->GetChargeView().Charges,SawOwn,SawOther,SawJets,SawMarks,*Base.ToString(),*Direction.ToString()));
@@ -186,9 +227,14 @@ namespace
 						MovingYaw=P->GetActorRotation().Yaw; MovingForward=P->GetActorForwardVector().GetSafeNormal2D(); MovingSide=P->GetActorRightVector().GetSafeNormal2D()*(Host?1.f:-1.f);
 						Test->TestTrue(TEXT("An already moving and drifting owner can cast a full arc"),P->RequestPrimarySkill());
 						MovingCast=true; MovingAt=Now;
+						MovingEntrySpeed=Body->GetPhysicsLinearVelocity().Size2D();
 						Test->AddInfo(FString::Printf(TEXT("MovingArc entry role=%s speed=%.3f yawRate=%.3f"),Host?TEXT("Host"):TEXT("Client"),Body->GetPhysicsLinearVelocity().Size2D(),Body->GetPhysicsAngularVelocityInRadians().Z));
 					}
 				}
+			}
+			if(MovingCast&&!Finished)
+			{
+				MovingSamples.Observe(*P,Tuning,MovingEntrySpeed,FVector::ZeroVector,*Test);
 			}
 			if(MovingCast&&!Finished&&Now-MovingAt>.65)
 			{
@@ -197,6 +243,8 @@ namespace
 				const float Alignment=FVector::DotProduct(Velocity.GetSafeNormal2D(),P->GetActorForwardVector().GetSafeNormal2D());
 				Test->TestTrue(TEXT("Moving cast turns in the chosen direction despite cast/input latency"),Turn>Tuning.DriftTurnDegrees-25 && Turn<Tuning.DriftTurnDegrees+35);
 				Test->TestTrue(TEXT("Moving cast returns to driving along its new heading"),Velocity.Size2D()>300&&Alignment>.85);
+				Test->TestTrue(TEXT("Driving owner displays the held arc without large catch-up steps"),MovingSamples.Count>=5 && MovingSamples.MaxStepExcess<40.);
+				Test->AddInfo(FString::Printf(TEXT("Moving arc role=%s samples=%d max excess=%.1f cm"),Host?TEXT("Host"):TEXT("Client"),MovingSamples.Count,MovingSamples.MaxStepExcess));
 				Test->TestTrue(TEXT("Exit velocity is not restored to the old forward direction"),FVector::DotProduct(Velocity,MovingSide)>.5*Velocity.Size2D());
 				Test->AddInfo(FString::Printf(TEXT("MovingArc exit role=%s turn=%.3f speed=%.3f headingDot=%.5f initialForwardSpeed=%.3f sideSpeed=%.3f"),Host?TEXT("Host"):TEXT("Client"),Turn,Velocity.Size2D(),Alignment,FVector::DotProduct(Velocity,MovingForward),FVector::DotProduct(Velocity,MovingSide)));
 				FHALSideShiftTestAccess::DriveInput(*P,0,false,0);

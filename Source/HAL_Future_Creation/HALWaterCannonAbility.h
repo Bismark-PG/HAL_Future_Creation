@@ -31,7 +31,7 @@ public:
 	/** Multiplies the caster's captured attack before the recipient's normal damage modifiers. */
 	UPROPERTY(EditAnywhere, Category="Hits", meta=(ClampMin=".01", ClampMax="10")) float DamageMultiplier = .20f;
 	UPROPERTY(EditAnywhere, Category="Hits") EHALImpactTier ImpactTier = EHALImpactTier::Light;
-	UPROPERTY(EditAnywhere, Category="Hits") EHALImpactPushPreset PushDistance = EHALImpactPushPreset::Short;
+	UPROPERTY(EditAnywhere, Category="Hits") EHALImpactPushPreset PushDistance = EHALImpactPushPreset::ExtraLong;
 	UPROPERTY(EditAnywhere, Category="Hits", meta=(Units="cm/s", ClampMin="100", ClampMax="10000")) float BallLaunchSpeed = 2400;
 	UPROPERTY(EditAnywhere, Category="Recoil", meta=(Units="cm/s^2", ClampMin="0", ClampMax="6000")) float RecoilAcceleration = 1050;
 	UPROPERTY(EditAnywhere, Category="Recoil", meta=(ClampMin=".05", ClampMax="1")) float ForwardLimitScale = .55f;

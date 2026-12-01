@@ -111,6 +111,24 @@ bool FHALSideShiftArcGeometryTest::RunTest(const FString&)
 	M.bDriftAtStart=true; S={};
 	TestTrue(TEXT("Cast modifier starts the full arc despite stale continuous steering and handbrake"),S.Update(M,0,0,0,0,false,1.f/60,A));
 	TestTrue(TEXT("Stale continuous release cannot truncate a cast-time arc"),S.ArcFrames==M.ShiftFrames&&!S.bReleased);
+	FHALSideShiftTurnState Late;
+	const int32 LateFrame=M.StartFrame+M.ShiftFrames/2;
+	Late.Update(M,LateFrame,0,0,0,false,1.f/60,A,FVector(175,-80,0));
+	TestTrue(TEXT("Late owner samples exactly the authority's held arc and step velocity"),
+		Late.Equals(S) && Late.ArcStepVelocity(M,LateFrame,1.f/60).Equals(S.ArcStepVelocity(M,LateFrame,1.f/60),.01));
+	auto Announced=M;
+	Announced.StartLeadFrames=5; Announced.Stamp(nullptr,100,1.f/60);
+	TestTrue(TEXT("Announcement has no force before the accepted start frame"),!Announced.IsSliding(104)&&Announced.IsSliding(105));
+	FHALMovementSnapshot Plan; Plan.Epoch=FGuid::NewGuid(); Plan.Revision=1; Plan.SideShift=Announced; Plan.Stamp(nullptr,100,1.f/60);
+	TestTrue(TEXT("Movement history can publish the cast before its planned start"),Plan.IsValid());
+	auto TooEarly=Plan; ++TooEarly.SideShift.StartFrame;
+	TestFalse(TEXT("A start beyond the announced lead is rejected"),TooEarly.IsValid());
+	FHALSideShiftTurnState BeforeStart;
+	BeforeStart.TrackGameplayImpulse(Announced,103,FVector(-200,0,0));
+	TestTrue(TEXT("An external impulse during the announced lead carries into the arc"),
+		BeforeStart.ArcBaseVelocity.Equals(Announced.InitialVelocity+FVector(-200,0,0),.01));
+	auto Cancelled=Announced; Cancelled.bActive=false; Cancelled.Stamp(&Announced,102,1.f/60);
+	TestTrue(TEXT("Cancellation before the announced start stays valid and cannot move the car"),Cancelled.IsValid(true)&&!Cancelled.IsSliding(105));
 	M.bDriftReleased=true; S.Update(M,2,-5,-2,0,false,1.f/60,A);
 	TestTrue(TEXT("Reliable release brakes even if no continuous held packet ever arrived"),S.bReleased&&A>0&&S.ArcStepVelocity(M,2,1.f/60).IsZero());
 	TestTrue(TEXT("Early release freezes background heading instead of continuing the scripted turn"),S.ArcBackgroundVelocity(M,2).Equals(S.ArcBackgroundVelocity(M,12),.01));

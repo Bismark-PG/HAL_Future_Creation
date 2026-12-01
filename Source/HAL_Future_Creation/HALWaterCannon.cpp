@@ -313,8 +313,9 @@ void AHALWaterCannon::HitVehicle(ATestVehiclePawn& Target, const FVector& Point,
 	Request.Hit.ImpactPoint = Point;
 	Request.Hit.ImpactNormal = -Direction;
 	const auto Result = FCombatResolver::ResolveCombatHit(Action,Request);
-	UE_CLOG(HALAbilities::ShouldLog(),LogHALAbility,Log,TEXT("WaterCannon pulse target=%s hpRemoved=%.1f tier=%d"),
-		*GetNameSafe(&Target),Result.ActualHPRemoved,int32(Result.ImpactSummary.EffectiveTier));
+	UE_CLOG(HALAbilities::ShouldLog(),LogHALAbility,Log,TEXT("WaterCannon pulse target=%s hpRemoved=%.1f tier=%d impactApplied=%d outcome=%d pushCmPerSec=%s"),
+		*GetNameSafe(&Target),Result.ActualHPRemoved,int32(Result.ImpactSummary.EffectiveTier),
+		Result.bImpactApplied,int32(Result.ImpactOutcome),*Result.RuleDeltaVelocity.ToCompactString());
 }
 void AHALWaterCannon::EndPlay(EEndPlayReason::Type Reason)
 {

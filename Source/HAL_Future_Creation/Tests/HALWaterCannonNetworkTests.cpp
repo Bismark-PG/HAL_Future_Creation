@@ -12,6 +12,7 @@
 #include "../HALWaterCannon.h"
 #include "../HALWaterCannonAbility.h"
 #include "../TestVehiclePawn.h"
+#include "../VehicleHealthComponent.h"
 #include "Components/BoxComponent.h"
 #include "Components/DynamicMeshComponent.h"
 #include "Components/SphereComponent.h"
@@ -19,6 +20,7 @@
 #include "Engine/Engine.h"
 #include "Engine/StaticMesh.h"
 #include "EngineUtils.h"
+#include "GameFramework/PlayerState.h"
 #include "Materials/Material.h"
 
 struct FHALWaterCannonNetworkTestAccess
@@ -171,6 +173,84 @@ namespace
 		}
 	};
 
+	/** A stationary remote-owned victim, with both endpoints running production ground physics. */
+	class FWaterVictimPush : public IAutomationLatentCommand
+	{
+		FAutomationTestBase& Test;
+		double Deadline=FPlatformTime::Seconds()+65, ReadySince=-1, SawHitAt=-1, FinishedAt=-1;
+		bool bFloor=false, bPlaced=false, bFired=false;
+		float InitialHP=0;
+		double PeakSpeed=0, MaxTravel=0;
+		static constexpr double TargetX=20700;
+	public:
+		explicit FWaterVictimPush(FAutomationTestBase& InTest) : Test(InTest) {}
+		bool Update() override
+		{
+			const double Clock=FPlatformTime::Seconds();
+			if(FinishedAt>=0) { return Clock-FinishedAt>4; }
+			if(Clock>Deadline) { Test.AddError(FString::Printf(TEXT("Water victim trial timed out: placed=%d fired=%d HP before=%.1f"),bPlaced,bFired,InitialHP)); return true; }
+			UWorld* W=nullptr;
+			for(const auto& C:GEngine->GetWorldContexts()) if(C.World()&&C.World()->IsGameWorld()
+				&&(C.World()->GetNetMode()==NM_Client||C.World()->GetNetMode()==NM_ListenServer)) { W=C.World(); break; }
+			auto* PC=W?Cast<AHALPlayerController>(W->GetFirstPlayerController()):nullptr;
+			auto* Local=PC?Cast<ATestVehiclePawn>(PC->GetPawn()):nullptr;
+			auto* Match=W?W->GetGameState<AHALMatchGameState>():nullptr;
+			if(!Local||!Match||Match->PlayerArray.Num()!=2) { return false; }
+			const bool Host=W->GetNetMode()==NM_ListenServer;
+			if(Host&&Match->GetMatchPhase()==EHALMatchPhase::WaitingForPlayers) { PC->HALStartMatch(); }
+			if(Match->GetMatchPhase()!=EHALMatchPhase::Playing) { return false; }
+			ATestVehiclePawn* Other=nullptr;
+			for(TActorIterator<ATestVehiclePawn> It(W);It;++It) if(*It!=Local&&It->GetPlayerState()) { Other=*It; break; }
+			if(!Other) { return false; }
+			auto* Caster=Host?Local:Other;
+			auto* Victim=Host?Other:Local;
+			if(!bFloor)
+			{
+				auto* Floor=W->SpawnActor<AActor>();
+				auto* Box=NewObject<UBoxComponent>(Floor); Floor->SetRootComponent(Box);
+				Box->SetBoxExtent(FVector(4000,2000,50)); Box->SetCollisionProfileName(TEXT("BlockAll"));
+				Box->SetWorldLocation(FVector(20000,0,-50)); Box->RegisterComponent(); bFloor=true;
+			}
+			if(Host&&!bPlaced)
+			{
+				for(auto* V:{Caster,Victim})
+				{
+					V->SetActorLocationAndRotation(FVector(V==Victim?TargetX:20000,0,150),FRotator::ZeroRotator,false,nullptr,ETeleportType::TeleportPhysics);
+					auto* Root=CastChecked<UPrimitiveComponent>(V->GetRootComponent());
+					Root->SetPhysicsLinearVelocity(FVector::ZeroVector); Root->SetPhysicsAngularVelocityInRadians(FVector::ZeroVector);
+					V->ForceNetUpdate();
+				}
+				bPlaced=true;
+			}
+			const auto* HP=Victim->FindComponentByClass<UVehicleHealthComponent>();
+			if(!HP) { return false; }
+			if(ReadySince<0)
+			{
+				if(FMath::Abs(Victim->GetActorLocation().X-TargetX)>30 || HP->GetCurrentHP()<=0) { return false; }
+				InitialHP=HP->GetCurrentHP(); ReadySince=W->GetTimeSeconds();
+				if(!Host) { PC->SetName(TEXT("HAL_WaterVictim_Ready")); }
+			}
+			if(Host&&!bFired && W->GetTimeSeconds()>ReadySince+2.
+				&& Victim->GetPlayerState() && Victim->GetPlayerState()->GetPlayerName()==TEXT("HAL_WaterVictim_Ready")
+				&& Caster->FindComponentByClass<UArcadeVehicleMovementComponent>()->GetStabilityObservation().bDrivingAllowed)
+			{
+				bFired=Caster->RequestPrimarySkill();
+			}
+			const auto* Body=CastChecked<UPrimitiveComponent>(Victim->GetRootComponent());
+			PeakSpeed=FMath::Max(PeakSpeed,Body->GetPhysicsLinearVelocity().X);
+			MaxTravel=FMath::Max(MaxTravel,Victim->GetActorLocation().X-TargetX);
+			if(HP->GetCurrentHP()<InitialHP && SawHitAt<0) { SawHitAt=W->GetTimeSeconds(); }
+			if(SawHitAt>=0 && W->GetTimeSeconds()-SawHitAt>1.5)
+			{
+				Test.AddInfo(FString::Printf(TEXT("Grounded victim role=%s HP %.1f -> %.1f, forward travel %.1f cm, peak %.1f cm/s"),
+					Host?TEXT("Authority"):TEXT("Owning client"),InitialHP,HP->GetCurrentHP(),MaxTravel,PeakSpeed));
+				Test.TestTrue(TEXT("A confirmed water hit visibly displaces the grounded victim along the jet"),MaxTravel>50 && PeakSpeed>200);
+				FinishedAt=Clock;
+			}
+			return false;
+		}
+	};
+
 	/** Same car, same flat starting position and elapsed game time in each real Chaos run. */
 	class FWaterPedalRun : public IAutomationLatentCommand
 	{
@@ -261,5 +341,12 @@ bool FHALWaterPedalTest::RunTest(const FString&)
 {
 	if (!FParse::Param(FCommandLine::Get(),TEXT("HALWaterJetFixture"))) { AddWarning(TEXT("Requires the Car09 listen/client fixture")); return true; }
 	FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<FWaterPedalRun>(*this)); return true;
+}
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALWaterVictimPushTest,"HAL.NetworkSmoke.WaterCannon.GroundedVictimPush",
+	EAutomationTestFlags::ClientContext|EAutomationTestFlags::ServerContext|EAutomationTestFlags::EngineFilter)
+bool FHALWaterVictimPushTest::RunTest(const FString&)
+{
+	if(!FParse::Param(FCommandLine::Get(),TEXT("HALWaterJetFixture"))) { AddWarning(TEXT("Requires the Car09 listen/client fixture")); return true; }
+	FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<FWaterVictimPush>(*this)); return true;
 }
 #endif

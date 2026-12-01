@@ -147,6 +147,7 @@ void UHALMovementEffectBridge::Unbind()
 	ASC = nullptr;
 	bDirty = false;
 	LastPublished = {};
+	AwaitedOwnerShiftRevision = 0;
 	AreaRecoverySeconds = FVector::ZeroVector;
 	AreaSway = {};
 	Overdrive = {};
@@ -161,9 +162,22 @@ void UHALMovementEffectBridge::Unbind()
 void UHALMovementEffectBridge::EndPlay(const EEndPlayReason::Type Reason) { Unbind(); Super::EndPlay(Reason); }
 void UHALMovementEffectBridge::AttributeChanged(const FOnAttributeChangeData& Data) { bDirty = true; }
 void UHALMovementEffectBridge::StunChanged(FGameplayTag Tag, int32 Count) { bDirty = true; }
+void UHALMovementEffectBridge::ClientAnnounceSideShift_Implementation(const FHALMovementSnapshot& Definition)
+{
+	if (Movement && !GetOwner()->HasAuthority()) { Movement->ReceiveAnnouncedSideShift(Definition); }
+}
 void UHALMovementEffectBridge::Flush(UWorld* World, ELevelTick TickType, float DeltaSeconds)
 {
 	if (World != GetWorld() || !ASC || ASC->GetAvatarActor() != GetOwner() || !Movement) { return; }
+	if (AwaitedOwnerShiftRevision)
+	{
+		const auto Status=Movement->GetMovementEffectStatus();
+		if (Status.bReady && Status.Definition.Epoch==Epoch && Status.Definition.Revision>=AwaitedOwnerShiftRevision)
+		{
+			ClientAnnounceSideShift(Status.Definition);
+			AwaitedOwnerShiftRevision=0;
+		}
+	}
 	if(GetOwner()->HasAuthority()&&HookMotion.Activation.IsValid()&&HookMotion.bThrow)
 	{
 		const auto Status=Movement->GetMovementEffectStatus(); const auto& Consumed=Status.Definition.Hook;
@@ -225,6 +239,13 @@ void UHALMovementEffectBridge::Flush(UWorld* World, ELevelTick TickType, float D
 		ConfigurePhysics(); GetOwner()->ForceNetUpdate();
 	}
 	Snapshot.Revision = LastPublished.Revision + 1;
-	if (Movement->QueueMovementParameters(Snapshot)) { LastPublished = Snapshot; AreaRecoverySeconds = FVector::ZeroVector; }
+	if (Movement->QueueMovementParameters(Snapshot))
+	{
+		if (Snapshot.SideShift.StartLeadFrames && Snapshot.SideShift!=LastPublished.SideShift && GetOwner()->GetNetConnection())
+		{
+			AwaitedOwnerShiftRevision=Snapshot.Revision;
+		}
+		LastPublished = Snapshot; AreaRecoverySeconds = FVector::ZeroVector;
+	}
 	else { bDirty = true; }
 }

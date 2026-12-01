@@ -20,7 +20,7 @@ Car09 按一次主技能键便向车头持续喷水。按住油门可顶着后�
 | 水柱的垂直命中容差、出水口半宽 | Jet → Half Height / Nozzle Radius | 24 cm / 7 cm |
 | 喷口位置与俯角 | Nozzle → Mount Bone / Nozzle Offset / Aim Pitch | Car09 以 `Chassis_jnt` 为基点，偏移 `(211, 0, 95)` cm，分别沿车身前、右、上三轴，喷口朝下 `5°`（填 `-5`） |
 | 对同一辆车的脉冲间隔与伤害 | Hits → Hit Interval / Damage Multiplier | 0.5 秒 / 0.20 倍施法者攻击，命中后沿水流方向推开 |
-| 目标冲击档位与水平击退 | Hits → Impact Tier / Push Distance | Light / Short，冲击抗性、免疫、受击掉球由通用规则结算 |
+| 目标冲击档位与水平击退 | Hits → Impact Tier / Push Distance | Light / ExtraLong。当前基线每次命中沿水流增加 500 cm/s 水平速度。实际滑行距离随抓地、驾驶和碰撞变化。抗性、免疫与脱球按冲击档位结算。 |
 | 水柱命中球后的发射速度 | Hits → Ball Launch Speed | 2400 cm/s，水平向当前车头方向发射 |
 | 喷空时的后退力度 | Recoil → Recoil Acceleration | 1050 cm/s²，作用在质心 |
 | 顶着水压前进时的速度上限 | Recoil → Forward Limit Scale | 常规前进限速的 55%，使用车辆的超速修正逐步减速 |

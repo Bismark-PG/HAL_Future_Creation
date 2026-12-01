@@ -140,7 +140,7 @@ bool FHALAreaCurveTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Stun expiry does not restart or reset recovery"),Released.EvaluateScales(122).Equals(Leave.EvaluateScales(122),1.e-6));
 	FHALMovementTimeline Combined;
 	Combined.Append(Enter,254); Combined.Append(Leave,254); Combined.Append(Stunned,254); Combined.Append(Released,254); Combined.ExtendTo(140,254);
-	Bytes.Reset(); { FMemoryWriter Writer(Bytes); TestTrue(TEXT("Combined history serializes"),Combined.Serialize(Writer)); }
+	Bytes.Reset(); { FMemoryWriter Writer(Bytes); if (!TestTrue(TEXT("Combined history serializes"),Combined.Serialize(Writer))) { return false; } }
 	FHALMovementTimeline CombinedRead;
 	{ FMemoryReader Reader(Bytes); TestTrue(TEXT("Combined history deserializes"),CombinedRead.Serialize(Reader)); }
 	CombinedRead.Query(114,Old); TestFalse(TEXT("Pre-stun recovery remains controllable"),Old.bControlsBlocked);

@@ -2,6 +2,16 @@
 
 正式比赛图 `/Game/Maps/MVPB_Match` 已采用六边形拉丝钢板、整边防滑条、外圈灯带和九盏嵌地灯。中场的第十盏灯嵌在与行车面齐平的金属圆盘中央。正式图与临时图 `MVPB_Match_Temp` 共用可见地板和灯壳网格，正式图独立配置行车面、外环钢板和夜场灯光。[观众身体摇摆](#arena-crowd-sway) · [前五排欢呼与后仰角度](#arena-five-row-crowd) · [八段闪光与烟花](#arena-full-cheers) · [八段星际观众](#arena-full-crowd) · [外环与南侧看台](#arena-night-rim) · [行车碰撞](#arena-flat-drive-surface) · [比赛图灯光](#arena-match-lighting) · [六边形钢板与地灯调参](#arena-deck-inset-lights)
 
+<a id="upper-boundary-20261201"></a>
+
+## 2026-12-01 看台侧的高空边界与地面预警
+
+正式图保留约 1.97 m 高的可见护网 `Path`。场边新增独立的 `Arena Upper Boundary`，使用 `SM_ArenaDeck_UpperBoundary` 的 128 段简单盒碰撞。内侧距场心 69.4 m，底部低于行车面 25 cm，顶部高出行车面 30 m。车辆和球会撞到侧壁，摄像机查询可穿过。场心上方开放。
+
+正式比赛图的六边形板比平整的物理行车面高 3.75 cm，部分灯壳高出 6.85 cm。Car06 的 `FX → Ground Lift` 和陨石球的 `Ground Warning Lift` 都设为 12 cm。两项只调整渲染高度，技能半径与陨石伤害圆心仍由服务器计算。
+
+方折纹来自正式图可见内场 `base_circle_inflatable_007_1374` 的网格 `SM_0254_base_circle_inflatable_007`。在同一机位把扫描面放回 3 cm，给内场换纯色材质仍出现相同缺口，单独隐藏内场后红圈恢复完整。隐藏物理地面 `Floor` 对缺口没有影响。正式图保留这块内场及其六边形材质。旧行车网格 `SM_ArenaDeck_DriveSurface` 仍被临时图 `MVPB_Match_Temp` 引用。本机逐层对照在 `Saved/FourPlayerFixes/PatternIsolation/`。
+
 <a id="compact-rim-20261126"></a>
 
 ## 2026-11-26 正式比赛场缩短外围赛道

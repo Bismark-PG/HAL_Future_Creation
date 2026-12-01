@@ -210,7 +210,7 @@ void AHALMeteorStrike::DrawFlight(double Age)
 	GroundFX->SetVisibility(bGroundWarning || (bImpact && After < 1.f));
 	if (bGroundWarning || bImpact)
 	{
-		GroundFX->SetWorldLocation(Ground + FVector::UpVector*3.);
+		GroundFX->SetWorldLocation(Ground + FVector::UpVector * Type.GroundWarningLift);
 		if (bImpact && ImpactGroundMID)
 		{
 			if (GroundFX->GetMaterial(0) != ImpactGroundMID) { GroundFX->SetMaterial(0, ImpactGroundMID); }

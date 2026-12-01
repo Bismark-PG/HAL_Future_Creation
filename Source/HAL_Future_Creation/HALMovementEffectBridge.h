@@ -49,6 +49,8 @@ private:
 	void AttributeChanged(const FOnAttributeChangeData& Data);
 	void StunChanged(FGameplayTag Tag, int32 Count);
 	void Flush(UWorld* World, ELevelTick TickType, float DeltaSeconds);
+	/** Deliver the physics-stamped arc to the driver before its short motion begins. */
+	UFUNCTION(Client,Reliable) void ClientAnnounceSideShift(const FHALMovementSnapshot& Definition);
 	UFUNCTION() void OnRep_Epoch();
 	UPROPERTY(ReplicatedUsing=OnRep_Epoch) FGuid Epoch;
 	UPROPERTY(Transient) TObjectPtr<UHALAbilitySystemComponent> ASC;
@@ -65,6 +67,7 @@ private:
 	FHALWaterJetDrive WaterJet;
 	FHALDriveTuningValues DriveTuning;
 	FHALMovementSnapshot LastPublished;
+	uint32 AwaitedOwnerShiftRevision = 0;
 	int32 BoundPlayerId = INDEX_NONE;
 	bool bDirty = false;
 	bool bLastFlowBlocked = false;

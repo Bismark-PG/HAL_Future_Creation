@@ -25,6 +25,9 @@ struct HAL_FUTURE_CREATION_API FHALSideShiftMotion
 	/** Cast-time modifier travels with the skill request; its release is a reliable edge. */
 	UPROPERTY() bool bDriftAtStart = false;
 	UPROPERTY() bool bDriftReleased = false;
+	/** Authority announces a remote owner's short held-drift arc ahead of its first physics step. */
+	static constexpr uint8 MaxStartLeadFrames = 15;
+	UPROPERTY() uint8 StartLeadFrames = 0;
 	UPROPERTY() FVector Direction = FVector::ZeroVector;
 	UPROPERTY() FVector InitialForward = FVector::ForwardVector;
 	UPROPERTY() FVector Origin = FVector::ZeroVector;
@@ -63,7 +66,6 @@ struct HAL_FUTURE_CREATION_API FHALSideShiftTurnState
 	UPROPERTY() int32 ArcStartFrame = INDEX_NONE;
 	UPROPERTY() int32 ArcFrames = 0;
 	UPROPERTY() float ArcSpan = 0;
-	UPROPERTY() FVector ArcOrigin = FVector::ZeroVector;
 	/** Launch reference used by this replayable latch, so a portal can rebase an active arc. */
 	UPROPERTY() FVector ReferenceOrigin = FVector::ZeroVector;
 	UPROPERTY() float ReferenceYaw = 0;

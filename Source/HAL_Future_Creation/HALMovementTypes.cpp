@@ -153,7 +153,8 @@ bool FHALMovementSnapshot::IsValid() const
 	return IsValidValues() && GravityDrive.IsValid(true) && (!GravityDrive.Source.IsValid() || GravityDrive.StartFrame <= EffectiveServerFrame)
 		&& WaterJet.IsValid(true) && WaterJet.StartFrame <= EffectiveServerFrame
 		&& Hook.IsValid(true) && (!Hook.Activation.IsValid() || int64(Hook.StartFrame) <= int64(EffectiveServerFrame)+((Hook.bThrow||Hook.bSwing)?1:0))
-		&& SideShift.IsValid(true) && (!SideShift.Activation.IsValid() || SideShift.StartFrame<=EffectiveServerFrame)
+		&& SideShift.IsValid(true) && (!SideShift.Activation.IsValid()
+			|| int64(SideShift.StartFrame)<=int64(EffectiveServerFrame)+SideShift.StartLeadFrames)
 		&& bOverdriveValid && bSwayValid && EffectiveServerFrame >= 0 && (!bHasAreaState
 		|| (AreaAcceleration.IsValid(true) && AreaSpeed.IsValid(true) && AreaGrip.IsValid(true)
 			&& AreaAcceleration.StartFrame <= EffectiveServerFrame && AreaSpeed.StartFrame <= EffectiveServerFrame

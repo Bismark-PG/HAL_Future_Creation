@@ -171,6 +171,9 @@ bool FHALWaterGameplayTest::RunTest(const FString&)
 	const float First = HP->GetCurrentHP();
 	TestTrue(TEXT("First touch damages and applies configured impact"),First < Before
 		&& B->FindComponentByClass<UHALImpactReceiverComponent>()->GetLastImpact().EffectiveTier == Config->ImpactTier);
+	const auto& PulseImpact=B->FindComponentByClass<UHALImpactReceiverComponent>()->GetLastImpact();
+	TestTrue(TEXT("Production water jet delivers a distinct horizontal push on an unprotected vehicle"),
+		PulseImpact.DesiredHorizontalDeltaSpeed >= 450.f && PulseImpact.EffectiveTier == EHALImpactTier::Light);
 	TestEqual(TEXT("Front car occludes the aligned rear car"),RearHP->GetCurrentHP(),RearBefore);
 	TestEqual(TEXT("Configured impact/drop threshold governs held ball"),Held->GetBallState(),
 		Config->ImpactTier >= D->Impact.MinimumDropTier && D->Impact.bDropOnImpact ? EBasicBallState::Free : EBasicBallState::Controlled);

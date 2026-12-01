@@ -53,7 +53,8 @@ struct HAL_FUTURE_CREATION_API FHALPursuitFX
 	UPROPERTY(EditAnywhere,BlueprintReadOnly,Category="Range",meta=(ClampMin="0.02",ClampMax="0.5")) float ScanWidth=.12f;
 	UPROPERTY(EditAnywhere,BlueprintReadOnly,Category="Range",meta=(ClampMin="0",ClampMax="1")) float ScanOpacity=.18f;
 	UPROPERTY(EditAnywhere,BlueprintReadOnly,Category="Range",meta=(ClampMin="0.005",ClampMax="0.1")) float RingWidth=.025f;
-	UPROPERTY(EditAnywhere,BlueprintReadOnly,Category="Range",meta=(ClampMin="1",ClampMax="30",Units="cm")) float GroundLift=3;
+	/** Clearance above the traced driving surface for the visible deck panels and lamp housings. */
+	UPROPERTY(EditAnywhere,BlueprintReadOnly,Category="Range",meta=(ClampMin="1",ClampMax="30",Units="cm")) float GroundLift=12;
 	UPROPERTY(EditAnywhere,BlueprintReadOnly,Category="Arrest",meta=(ClampMin="10",ClampMax="150",Units="cm")) float ArrestSize=65;
 	UPROPERTY(EditAnywhere,BlueprintReadOnly,Category="Arrest",meta=(ClampMin="10",ClampMax="200",Units="cm")) float ArrestHeight=55;
 	UPROPERTY(EditAnywhere,BlueprintReadOnly,Category="Arrest",meta=(ClampMin="0.1",ClampMax="5")) float ArrestPulseSpeed=1.5f;

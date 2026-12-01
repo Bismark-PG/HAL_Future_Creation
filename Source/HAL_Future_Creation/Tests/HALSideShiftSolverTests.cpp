@@ -114,6 +114,15 @@ bool FHALSideShiftSolverTest::RunTest(const FString&)
 	}
 	const auto Standing=Reset(FVector::ZeroVector); Publish(1); const auto StandingEnd=Observe(22);
 	TestTrue(TEXT("Standing start also moves 3m"),FMath::Abs(StandingEnd.Position.Y-Standing.Position.Y-300)<8);
+	Reset(FVector::ZeroVector);
+	auto DuringShift=Publish(1);
+	Observe(5);
+	const int32 CastFrame=M->GetMovementEffectStatus().Definition.SideShift.StartFrame;
+	DuringShift.Revision=++Revision; DuringShift.GripScale=.8f;
+	TestTrue(TEXT("Grip update accepted during translation"),M->QueueMovementParameters(DuringShift));
+	Observe(2);
+	TestEqual(TEXT("A real movement revision cannot restart the ongoing side shift"),
+		M->GetMovementEffectStatus().Definition.SideShift.StartFrame,CastFrame);
 	FVehicleInputCmd Drift; Drift.bHandbrake=true;
 	for(float Side:{-1.f,1.f})
 	{

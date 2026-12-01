@@ -18,6 +18,8 @@
 #include "TimerManager.h"
 #include "GameFramework/Controller.h"
 #include "GameFramework/GameStateBase.h"
+#include "GameFramework/PlayerState.h"
+#include "PhysicsEngine/PhysicsSettings.h"
 #include "Net/UnrealNetwork.h"
 
 UHALSideShiftComponent::UHALSideShiftComponent()
@@ -124,16 +126,25 @@ bool UHALSideShiftComponent::Request(float Steering,bool bHandbrake)
 	const int8 Side=Steering<0?-1:1; ++NextRequest; if(!NextRequest) { ++NextRequest; }
 	bAwaitingDriftRelease=bHandbrake;
 	if(GetOwner()->HasAuthority()) { ProcessRequest(Side,NextRequest,bHandbrake); }
-	else { ServerRequest(Side,NextRequest,bHandbrake); }
+	else
+	{
+		const auto* Movement=bHandbrake ? P->FindComponentByClass<UArcadeVehicleMovementComponent>() : nullptr;
+		const auto Status=Movement ? Movement->GetMovementEffectStatus() : FHALMovementStatus{};
+		ServerRequest(Side,NextRequest,bHandbrake,Status.bReady ? Status.ServerFrame : INDEX_NONE);
+	}
 	return true;
 }
-void UHALSideShiftComponent::ServerRequest_Implementation(int8 Side,uint32 Sequence,bool bHandbrake) { ProcessRequest(Side,Sequence,bHandbrake); }
-void UHALSideShiftComponent::ProcessRequest(int8 Side,uint32 Sequence,bool bHandbrake)
+void UHALSideShiftComponent::ServerRequest_Implementation(int8 Side,uint32 Sequence,bool bHandbrake,int32 OwnerServerFrame)
+{
+	ProcessRequest(Side,Sequence,bHandbrake,OwnerServerFrame);
+}
+void UHALSideShiftComponent::ProcessRequest(int8 Side,uint32 Sequence,bool bHandbrake,int32 OwnerServerFrame)
 {
 	if(!GetOwner()->HasAuthority()||(Side!=-1&&Side!=1)||!Sequence||!FVehicleNetInputData::IsNewerSequence(Sequence,LastRequest)) { return; }
 	LastRequest=Sequence;
 	TGuardValue<int8> Direction(PendingSide,Side);
 	TGuardValue<bool> Drift(bPendingDrift,bHandbrake);
+	TGuardValue<int32> FrameHint(PendingOwnerFrame,OwnerServerFrame);
 	if(auto* ASC=BoundASC.Get();ASC&&UsesPrimary()) { ASC->TryActivateAbilityInput(HALGameplayTags::Input_Ability_Primary); }
 }
 void UHALSideShiftComponent::ObserveHandbrake(bool bHeld)
@@ -157,6 +168,24 @@ bool UHALSideShiftComponent::Start()
 	if(!Bridge||!M) { return false; }
 	FHALSideShiftMotion Motion=Config->Motion; Motion.Activation=FGuid::NewGuid(); Motion.bActive=true;
 	Motion.bDriftAtStart=bPendingDrift;
+	const auto* Pawn=CastChecked<ATestVehiclePawn>(GetOwner());
+	const float StepSeconds=GetDefault<UPhysicsSettings>()->AsyncFixedTimeStepSize;
+	int32 OwnerAhead=0;
+	float RTT=0.f;
+	if(Motion.bDriftAtStart && Pawn->IsPlayerControlled() && !Pawn->IsLocallyControlled() && StepSeconds>0)
+	{
+		const auto* State=Pawn->GetPlayerState();
+		RTT=State ? State->GetPingInMilliseconds()*.001f : 0.f;
+		const auto Authority=M->GetMovementEffectStatus();
+		if(PendingOwnerFrame>=0 && Authority.bReady && Authority.ServerFrame>=0)
+		{
+			OwnerAhead=FMath::Clamp(PendingOwnerFrame-Authority.ServerFrame,0,int32(FHALSideShiftMotion::MaxStartLeadFrames));
+		}
+		// Cover the owner's prediction lead and delivery through the network physics history.
+		// The advisory frame can only delay this player's accepted cast within a bounded window.
+		Motion.StartLeadFrames=FMath::Clamp(3+OwnerAhead+FMath::CeilToInt(1.5f*RTT/StepSeconds),3,int32(FHALSideShiftMotion::MaxStartLeadFrames));
+	}
+	const float LeadSeconds=Motion.StartLeadFrames*StepSeconds;
 	const auto Pose=M->GetContactObservation();
 	if(!Pose.bValid) { return false; }
 	Motion.InitialForward=Pose.Rotation.GetForwardVector().GetSafeNormal2D();
@@ -171,21 +200,22 @@ bool UHALSideShiftComponent::Start()
 	if(!Motion.IsValid(false)) { return false; }
 	FGameplayEffectContextHandle Context=ASC->MakeEffectContext(); Context.AddSourceObject(GetOwner());
 	FGameplayEffectSpec Spec(GetDefault<UHALSideShiftStateEffect>(),Context,1);
-	Spec.SetDuration(FMath::Max(Motion.DurationSeconds,Motion.DriftSeconds)+.05f,true);
+	const float Lifetime=LeadSeconds+FMath::Max(Motion.DurationSeconds,Motion.DriftSeconds);
+	Spec.SetDuration(Lifetime+.05f,true);
 	const auto Effect=ASC->ApplyGameplayEffectSpecToSelf(Spec); if(!Effect.IsValid()) { return false; }
 	// Replace the old tail only after the new transaction is valid. Stop never refills charges.
 	Stop(); ActiveEffect=Effect;
-	Visual.Activation=Motion.Activation; Visual.FX=Config->FX; Visual.StartServerTime=ServerTime();
+	Visual.Activation=Motion.Activation; Visual.FX=Config->FX; Visual.StartServerTime=ServerTime()+LeadSeconds;
 	Visual.ShiftSeconds=Motion.DurationSeconds; Visual.DriftSeconds=Motion.DriftSeconds;
 	Visual.Direction=Motion.Direction; Visual.Side=PendingSide; Visual.bDriving=true;
 	HALSound::Broadcast(GetOwner(),EHALMatchSound::ShiftJet,GetOwner()->GetActorLocation());
 	ReadyAt=Visual.StartServerTime+Motion.DurationSeconds;
 	Bridge->SetSideShiftMotion(Motion);
 	WorldHandle=FWorldDelegates::OnWorldPostActorTick.AddUObject(this,&ThisClass::WatchActive);
-	GetWorld()->GetTimerManager().SetTimer(EndTimer,this,&ThisClass::Stop,FMath::Max(Motion.DurationSeconds,Motion.DriftSeconds)+.02f,false);
+	GetWorld()->GetTimerManager().SetTimer(EndTimer,this,&ThisClass::Stop,Lifetime+.02f,false);
 	OnRep_Visual(); GetOwner()->ForceNetUpdate();
-	UE_CLOG(HALAbilities::ShouldLog(),LogHALAbility,Log,TEXT("SideShift started Pawn=%s Side=%d Distance=%.2f ArcSpan=%.2f Bend=%.2f Duration=%.3f Drift=%.3f Origin=%s Direction=%s"),
-		*GetNameSafe(GetOwner()),int32(PendingSide),Motion.Distance,Motion.DriftLateralSpan,Motion.DriftArcBend,Motion.DurationSeconds,Motion.DriftSeconds,*Pose.Position.ToString(),*Motion.Direction.ToString());
+	UE_CLOG(HALAbilities::ShouldLog(),LogHALAbility,Log,TEXT("SideShift started Pawn=%s Side=%d Distance=%.2f ArcSpan=%.2f Bend=%.2f Duration=%.3f Drift=%.3f LeadFrames=%d OwnerAhead=%d RTTms=%.0f Origin=%s Direction=%s"),
+		*GetNameSafe(GetOwner()),int32(PendingSide),Motion.Distance,Motion.DriftLateralSpan,Motion.DriftArcBend,Motion.DurationSeconds,Motion.DriftSeconds,int32(Motion.StartLeadFrames),OwnerAhead,RTT*1000.f,*Pose.Position.ToString(),*Motion.Direction.ToString());
 	return true;
 }
 void UHALSideShiftComponent::WatchActive(UWorld* World,ELevelTick,float)

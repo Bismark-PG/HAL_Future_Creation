@@ -13,7 +13,8 @@ bool FHALSideShiftMotion::IsValid(bool bStamped) const
 {
 	if(!IsValidTuning()) { return false; }
 	if(!Activation.IsValid()) { return *this==FHALSideShiftMotion{}; }
-	return !Direction.ContainsNaN()&&FMath::IsNearlyEqual(Direction.SizeSquared(),1.,.001)&&FMath::Abs(Direction.Z)<.001
+	return StartLeadFrames<=MaxStartLeadFrames&&(StartLeadFrames==0||bDriftAtStart)
+		&&!Direction.ContainsNaN()&&FMath::IsNearlyEqual(Direction.SizeSquared(),1.,.001)&&FMath::Abs(Direction.Z)<.001
 		&&!InitialForward.ContainsNaN()&&FMath::IsNearlyEqual(InitialForward.SizeSquared(),1.,.001)&&FMath::Abs(InitialForward.Z)<.001
 		&&FMath::Abs(FVector::DotProduct(InitialForward,Direction))<.001&&!Origin.ContainsNaN()&&!InitialVelocity.ContainsNaN()&&InitialVelocity.Size()<50000
 		&&FMath::IsFinite(InitialLateralSpeed)&&FMath::Abs(InitialLateralSpeed)<=50000
@@ -61,20 +62,20 @@ void FHALSideShiftMotion::Stamp(const FHALSideShiftMotion* Previous,int32 Frame,
 	if(Previous&&Previous->Activation==Activation&&Previous->StartFrame>=0)
 	{
 		StartFrame=Previous->StartFrame; ShiftFrames=Previous->ShiftFrames; DriftFrames=Previous->DriftFrames;
-		EndFrame=bActive?Previous->EndFrame:FMath::Min(Previous->EndFrame,Frame);
+		EndFrame=bActive?Previous->EndFrame:FMath::Clamp(Frame,StartFrame,Previous->EndFrame);
 		return;
 	}
-	StartFrame=Frame;
+	StartFrame=Frame+StartLeadFrames;
 	ShiftFrames=FMath::Clamp(FMath::CeilToInt(DurationSeconds/FixedDelta),1,300);
 	DriftFrames=FMath::Clamp(FMath::CeilToInt(DriftSeconds/FixedDelta),1,300);
-	EndFrame=bActive?Frame+FMath::Max(ShiftFrames+1,DriftFrames):Frame;
+	EndFrame=bActive?StartFrame+FMath::Max(ShiftFrames+1,DriftFrames):StartFrame;
 }
 void FHALSideShiftMotion::Serialize(FArchive& Ar)
 {
 	bool Has=Activation.IsValid(); Ar.SerializeBits(&Has,1);
 	if(!Has) { if(Ar.IsLoading()) { *this={}; } return; }
 	Ar<<Distance<<DurationSeconds<<MaximumAcceleration<<DriftLateralSpan<<DriftArcBend<<DriftSeconds<<DriftTurnDegrees<<DriftInputThreshold<<DriftYawRate<<DriftResponse<<MaximumYawAcceleration;
-	Ar<<Activation<<bActive<<bDriftAtStart<<bDriftReleased<<Direction<<InitialForward<<Origin<<InitialVelocity<<InitialLateralSpeed<<StartFrame<<EndFrame<<ShiftFrames<<DriftFrames;
+	Ar<<Activation<<bActive<<bDriftAtStart<<bDriftReleased<<StartLeadFrames<<Direction<<InitialForward<<Origin<<InitialVelocity<<InitialLateralSpeed<<StartFrame<<EndFrame<<ShiftFrames<<DriftFrames;
 }
 
 void FHALSideShiftTurnState::TrackGameplayImpulse(const FHALSideShiftMotion& M,int32 Frame,const FVector& Impulse)
@@ -94,14 +95,14 @@ void FHALSideShiftTurnState::TrackGameplayImpulse(const FHALSideShiftMotion& M,i
 			ArcBaseVelocity = Rotation.RotateVector(ArcBaseVelocity);
 			if (bConsumed)
 			{
-				ArcOrigin = M.Origin + Rotation.RotateVector(ArcOrigin-ReferenceOrigin);
 				OriginYaw = FMath::UnwindDegrees(OriginYaw+Delta);
 				TargetYaw = FMath::UnwindDegrees(TargetYaw+Delta);
 			}
 			ReferenceOrigin=M.Origin; ReferenceYaw=Yaw;
 		}
 	}
-	if(M.IsSliding(Frame)||M.IsDrifting(Frame)) { ArcBaseVelocity+=FVector(Impulse.X,Impulse.Y,0); }
+	const bool bWaitingForStart=M.bActive&&M.StartFrame>=0&&Frame>=M.StartFrame-M.StartLeadFrames&&Frame<M.StartFrame;
+	if(bWaitingForStart||M.IsSliding(Frame)||M.IsDrifting(Frame)) { ArcBaseVelocity+=FVector(Impulse.X,Impulse.Y,0); }
 }
 bool FHALSideShiftTurnState::Update(const FHALSideShiftMotion& M,int32 Frame,float Yaw,float Rate,float Steering,bool Held,float Dt,float& A,const FVector& Position,const FVector& GameplayImpulse)
 {
@@ -117,9 +118,16 @@ bool FHALSideShiftTurnState::Update(const FHALSideShiftMotion& M,int32 Frame,flo
 		// Heading and travel share a forward-entry, same-side turn; reversing only
 		// chassis yaw against the old side-entry arc makes wheel paths fold back.
 		TargetYaw=FMath::UnwindDegrees(OriginYaw+Side*M.DriftTurnDegrees);
-		ArcStartFrame=Frame; ArcFrames=FMath::Max(1,M.StartFrame+M.ShiftFrames-Frame); ArcOrigin=Position;
-		const FVector PriorTravel=Position-M.Origin-M.InitialVelocity*((Frame-M.StartFrame)*Dt);
-		ArcSpan=FMath::Clamp(M.DriftLateralSpan-float(FVector::DotProduct(PriorTravel,M.Direction)),0.f,M.DriftLateralSpan);
+		ArcStartFrame=M.bDriftAtStart?M.StartFrame:Frame;
+		ArcFrames=M.StartFrame+M.ShiftFrames-ArcStartFrame;
+		ArcSpan=M.DriftLateralSpan;
+		// Only an actual mid-shift input consumes the distance already translated.
+		// Observing an already-held cast late must sample the original curve at this frame.
+		if(!M.bDriftAtStart)
+		{
+			const FVector PriorTravel=Position-M.Origin-M.InitialVelocity*((Frame-M.StartFrame)*Dt);
+			ArcSpan=FMath::Clamp(M.DriftLateralSpan-float(FVector::DotProduct(PriorTravel,M.Direction)),0.f,M.DriftLateralSpan);
+		}
 	}
 	if(!bHasTarget) { return false; }
 	if(!Intent&&!bReleased) { ReleaseProgress=ArcProgress(Frame); bReleased=true; }
@@ -142,7 +150,7 @@ bool FHALSideShiftTurnState::IsValid() const
 	return !ReferenceOrigin.ContainsNaN() && FMath::IsFinite(ReferenceYaw)
 		&& FMath::IsFinite(OriginYaw)&&FMath::IsFinite(TargetYaw)&&FMath::Abs(OriginYaw)<=180&&FMath::Abs(TargetYaw)<=180
 		&&FMath::IsFinite(ReleaseProgress)&&ReleaseProgress>=0&&ReleaseProgress<=1
-		&&FMath::IsFinite(ArcSpan)&&ArcSpan>=0&&ArcSpan<=2000&&!ArcOrigin.ContainsNaN()&&!ArcBaseVelocity.ContainsNaN()&&FMath::Abs(ArcBaseVelocity.Z)<.001
+		&&FMath::IsFinite(ArcSpan)&&ArcSpan>=0&&ArcSpan<=2000&&!ArcBaseVelocity.ContainsNaN()&&FMath::Abs(ArcBaseVelocity.Z)<.001
 		&&(ArcFrames==0?ArcStartFrame==INDEX_NONE:(ArcFrames>0&&ArcFrames<=300&&ArcStartFrame>=0))
 		&&(Activation.IsValid()?((!bHasTarget&&!bReleased)||bConsumed):(!bConsumed&&!bHasTarget&&!bReleased&&OriginYaw==0&&TargetYaw==0));
 }
@@ -151,7 +159,7 @@ bool FHALSideShiftTurnState::Equals(const FHALSideShiftTurnState& B) const
 	return ReferenceOrigin.Equals(B.ReferenceOrigin,.05) && FMath::IsNearlyEqual(ReferenceYaw,B.ReferenceYaw,.05f)
 		&& Activation==B.Activation&&bConsumed==B.bConsumed&&bHasTarget==B.bHasTarget&&bReleased==B.bReleased
 		&&FMath::IsNearlyEqual(ReleaseProgress,B.ReleaseProgress,.0001f)
-		&&ArcStartFrame==B.ArcStartFrame&&ArcFrames==B.ArcFrames&&FMath::IsNearlyEqual(ArcSpan,B.ArcSpan,.05f)&&ArcOrigin.Equals(B.ArcOrigin,.05)&&ArcBaseVelocity.Equals(B.ArcBaseVelocity,.05)
+		&&ArcStartFrame==B.ArcStartFrame&&ArcFrames==B.ArcFrames&&FMath::IsNearlyEqual(ArcSpan,B.ArcSpan,.05f)&&ArcBaseVelocity.Equals(B.ArcBaseVelocity,.05)
 		&&FMath::Abs(FMath::FindDeltaAngleDegrees(OriginYaw,B.OriginYaw))<.05f&&FMath::Abs(FMath::FindDeltaAngleDegrees(TargetYaw,B.TargetYaw))<.05f;
 }
 void FHALSideShiftTurnState::Serialize(FArchive& Ar)
@@ -159,7 +167,7 @@ void FHALSideShiftTurnState::Serialize(FArchive& Ar)
 	Ar<<Activation<<OriginYaw<<TargetYaw<<bConsumed<<bHasTarget<<bReleased;
 	if (Activation.IsValid()) { Ar<<ReferenceOrigin<<ReferenceYaw; }
 	else if (Ar.IsLoading()) { ReferenceOrigin=FVector::ZeroVector; ReferenceYaw=0.f; }
-	Ar<<ArcStartFrame<<ArcFrames<<ArcSpan<<ArcOrigin<<ArcBaseVelocity<<ReleaseProgress;
+	Ar<<ArcStartFrame<<ArcFrames<<ArcSpan<<ArcBaseVelocity<<ReleaseProgress;
 	if(!IsValid()) { Ar.SetError(); }
 }
 float FHALSideShiftTurnState::ArcProgress(int32 Frame) const

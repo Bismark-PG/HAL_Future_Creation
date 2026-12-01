@@ -73,6 +73,8 @@ public:
 	UPROPERTY(EditAnywhere, AdvancedDisplay, Category="Meteor|Impact FX") TObjectPtr<UStaticMesh> ImpactCloudMesh;
 	UPROPERTY(EditAnywhere, AdvancedDisplay, Category="Meteor|Impact FX") TObjectPtr<UMaterialInterface> ImpactCloudMaterial;
 	UPROPERTY(EditAnywhere, Category="Meteor|Impact FX") TObjectPtr<UMaterialInterface> ImpactGroundMaterial;
+	/** Render clearance above the authoritative impact point for both the warning and impact ring. */
+	UPROPERTY(EditAnywhere, Category="Meteor|Impact FX", meta=(ClampMin="1", ClampMax="30", Units="cm")) float GroundWarningLift = 12.f;
 	float GetCloudDuration() const { return ImpactSeconds + (ImpactVolumeMesh ? CloudTailSeconds : 0.f); }
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Meteor|Tracking Marker") TObjectPtr<UTexture2D> MarkerCore;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Meteor|Tracking Marker") TObjectPtr<UTexture2D> MarkerJaws;

@@ -77,6 +77,7 @@ public:
 	void ConfigureMovementEffects(FGuid Epoch, UNetworkPhysicsComponent* History, bool bAuthority, int32 PlayerId);
 	void SetMovementTickOffsetReady(bool bReady) { bMovementTickOffsetReady.Store(bReady); }
 	bool QueueMovementParameters(const FHALMovementSnapshot& Value);
+	void ReceiveAnnouncedSideShift(const FHALMovementSnapshot& Definition);
 	FHALMovementStatus GetMovementEffectStatus() const;
 	/** Thread-safe copy of the last actually consumed input; for cosmetic observers only. */
 	FHALVehiclePresentationInput GetPresentationInput() const;
@@ -124,6 +125,7 @@ private:
 	void ApplyMovementAction(const FVehicleMovementParameterAction& Action);
 	void PrepareMovementFrame(Chaos::FPBDRigidsSolver* Solver, int32 LocalFrame, bool bReplay);
 	void ImportMovementTimeline(const FHALMovementTimeline& Timeline, Chaos::FPBDRigidsSolver* Solver, int32 LocalFrame, bool bRequestRewind);
+	void RememberMovementAction(const FHALMovementSnapshot& Value);
 	void CollectMovementAuthority(Chaos::FPBDRigidsSolver* Solver, int32 LocalFrame);
 	bool RequestMovementRewind(Chaos::FPBDRigidsSolver* Solver, int32 LocalFrame, int32 RequestedLocalFrame, bool bRequireCheckpoint = false);
 	void SimulateVehicleStep(const FVehicleNetInputData& StepInput, float DeltaTime);
@@ -212,6 +214,7 @@ private:
 	FGuid MovementEpoch;
 	FHALMovementTimeline MovementAuthorityTimeline;
 	TArray<FHALMovementSnapshot> MovementActions;
+	TArray<FHALMovementSnapshot,TInlineAllocator<2>> PendingOwnerShiftActions; // GT to PT, protected by PendingPhysicsDataLock.
 	FHALMovementSnapshot CurrentMovement;
 	FHALSideShiftTurnState SideShiftTurn;
 	bool bSideShiftTurnSteering=false;

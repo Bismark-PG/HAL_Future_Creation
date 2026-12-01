@@ -98,6 +98,7 @@ bool UHALMeteorBallDefinition::Validate(FString& Error) const
 		|| !FMath::IsWithinInclusive(RockSpinRate,0.f,1440.f) || !FMath::IsWithinInclusive(AirflowStrength,0.f,1.f)
 		|| !FMath::IsWithinInclusive(AirflowSpeed,0.f,8.f)
 		|| !FMath::IsWithinInclusive(CloudCoverage,.35f,.94f) || !FMath::IsWithinInclusive(CloudLift,0.f,.65f)
+		|| !FMath::IsWithinInclusive(GroundWarningLift,1.f,30.f)
 		|| !FMath::IsWithinInclusive(CloudCurl,0.f,2.f) || !FMath::IsWithinInclusive(ShockRingWidth,2.f,100.f)
 		|| !FMath::IsWithinInclusive(CloudExpansionFraction,.2f,.95f) || !FMath::IsWithinInclusive(CloudTailSeconds,0.f,1.5f)
 		|| !FMath::IsWithinInclusive(ShockRingIntensity,0.f,4.f)
