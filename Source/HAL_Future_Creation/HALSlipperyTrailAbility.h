@@ -4,10 +4,11 @@
 #include "Engine/DataAsset.h"
 #include "GameplayEffect.h"
 #include "HALSlipperyTrail.h"
+#include "HALMatchAudio.h"
 #include "HALSlipperyTrailAbility.generated.h"
 
 UCLASS()
-class HAL_FUTURE_CREATION_API UHALSlipperyTrailConfig : public UDataAsset
+class HAL_FUTURE_CREATION_API UHALSlipperyTrailConfig : public UHALSoundProfile
 {
 	GENERATED_BODY()
 public:

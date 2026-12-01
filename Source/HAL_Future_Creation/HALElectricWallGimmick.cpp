@@ -1,4 +1,5 @@
 #include "HALElectricWallGimmick.h"
+#include "HALMatchAudio.h"
 #include "BasicBallActor.h"
 #include "Components/SphereComponent.h"
 #include "HALGameFlowPermissions.h"
@@ -111,6 +112,7 @@ void AHALElectricWallGimmick::BeginPlay()
 	FString Error;
 	bReady = Config.Validate(Error);
 	if (!bReady) { UE_LOG(LogTemp,Error,TEXT("Electric wall %s disabled: invalid geometry/timing. %s"),*GetName(),*Error); return; }
+	if (GetContactSurface()==ElectricField) { HALSound::Loop(this,EHALMatchSound::ElectricWallLoop,1.f); }
 	GetWorldTimerManager().SetTimer(ScanTimer,this,&ThisClass::ScanContacts,Config.ScanInterval,true,0.f);
 }
 void AHALElectricWallGimmick::EndPlay(const EEndPlayReason::Type Reason)
@@ -172,6 +174,7 @@ bool AHALElectricWallGimmick::ApplyContact(ATestVehiclePawn* Target,UPrimitiveCo
 		Record.bHasEntryLocation ? &Record.EntryLocation : nullptr)) { return false; }
 	if (!ASC->ApplyStun(Config.StunSeconds,this)) { return false; }
 	const bool bShocked = ASC->MarkShockedForCurrentStun(this);
+	HALSound::Broadcast(this,EHALMatchSound::ElectricDischarge,Body->GetComponentLocation());
 	Record.bTriggered = true; Record.BounceEndsAt=GetWorld()->GetTimeSeconds()+BounceSeconds+Config.ScanInterval; ++AcceptedContactCount; ForceNetUpdate();
 	if (CVarHALElectricWallLog.GetValueOnGameThread())
 	{

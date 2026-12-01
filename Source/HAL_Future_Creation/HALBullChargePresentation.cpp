@@ -1,4 +1,5 @@
 #include "HALBullChargeComponent.h"
+#include "HALMatchAudio.h"
 #include "HALBullChargeAbility.h"
 #include "HALVehiclePresentationComponent.h"
 #include "HALVehicleStatusFXSettings.h"
@@ -343,6 +344,7 @@ void UHALBullChargeComponent::ConsumeImpactFX(const FHALBullChargeImpactFXEvent&
 		|| !VisualState.FX.bEnabled || !VisualState.FX.IsValid()
 		|| ServerTime(*GetWorld()) >= VisualState.StartServerTime + VisualState.DurationSeconds) { return; }
 	LastImpactFXSequence = Event.Sequence;
+	HALSound::At(GetOwner(),EHALMatchSound::RamHit,Event.Point);
 	++ReceivedImpactFXCount;
 	UE_CLOG(CVarChargeFXLog.GetValueOnGameThread(), LogTemp, Log,
 		TEXT("BullChargeFX impact Pawn=%s Sequence=%u Strength=%.3f Activation=%s Point=%s"),

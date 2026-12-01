@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "BasicBallActor.h"
+#include "HALMatchAudio.h"
 #include "HALTornado.h"
 #include "HALWaterCannon.h"
 #include "CoreGlobals.h"
@@ -11,6 +12,7 @@
 #include "HALBallPresentationComponent.h"
 #include "UObject/UnrealType.h"
 #include "VehicleDefinition.h"
+#include "HALTimedBombBall.h"
 #include "VehicleConfigurationApplication.h"
 #include "VehicleKnockbackSettings.h"
 
@@ -514,6 +516,12 @@ void ABasicBallActor::CommitRepState(const FBallRepState& NewState, const AActor
 {
 	check(HasAuthority());
 	const EBasicBallState PreviousState = RepState.State;
+	if (NewState.State!=PreviousState)
+	{
+		if (NewState.State==EBasicBallState::Launched) { HALSound::Broadcast(this,EHALMatchSound::BallLaunch,GetActorLocation(),1.f,nullptr,Definition); }
+		else if (NewState.State==EBasicBallState::Controlled && !IsA<AHALTimedBombBall>()) { HALSound::Broadcast(this,EHALMatchSound::BallCapture,GetActorLocation(),1.f,nullptr,Definition); }
+		else if (PreviousState==EBasicBallState::Controlled && NewState.State==EBasicBallState::Free) { HALSound::Broadcast(this,EHALMatchSound::BallDrop,GetActorLocation(),1.f,nullptr,Definition); }
+	}
 	FBallRepState Committed = NewState;
 	if (PreviousState == EBasicBallState::Controlled && NewState.State != EBasicBallState::Controlled)
 	{
@@ -668,6 +676,13 @@ void ABasicBallActor::OnPhysicsRootHit(
 	FVector NormalImpulse,
 	const FHitResult& Hit)
 {
+	if (HasAuthority() && IsValid(OtherActor) && !Cast<APawn>(OtherActor) && RepState.State!=EBasicBallState::Controlled
+		&& (UsesStandardFlight() || RepState.State==EBasicBallState::Free) && PhysicsRoot->GetMass()>0.f)
+	{
+		const float DeltaSpeed=NormalImpulse.Size()/PhysicsRoot->GetMass();
+		const double Now=GetWorld()->GetTimeSeconds();
+		if (DeltaSpeed>100.f && Now-LastBounceSound>.18) { LastBounceSound=Now; HALSound::Broadcast(this,EHALMatchSound::BallBounce,Hit.ImpactPoint,FMath::Clamp(DeltaSpeed/650.f,.20f,1.f),nullptr,Definition); }
+	}
 	if (!HasAuthority() || bResolvingDamageHit || RepState.State != EBasicBallState::Launched
 		|| !IsValid(OtherActor) || OtherActor == RepState.LastLauncherPawn)
 	{
@@ -707,6 +722,7 @@ bool ABasicBallActor::TryElectrifyFromWall(const AHALElectricWallGimmick& Wall)
 	if (!HasAuthority() || !IsConfigurationValid() || !AllowsElectricWallCharge() || !CanUseBall()
 		|| GetBallState()!=EBasicBallState::Launched || ElectricCharge.bActive || Wall.GetWorld()!=GetWorld()
 		|| !Wall.GetBallChargeParameters(Bonus,Seconds)) { return false; }
+	HALSound::Broadcast(this,EHALMatchSound::BallCharged,GetActorLocation(),1.f,nullptr,Definition);
 	ElectricCharge.bActive=true; ElectricCharge.BonusDamage=Bonus; ElectricCharge.StunSeconds=Seconds;
 	ForceNetUpdate(); OnRep_ElectricCharge(); return true;
 }
@@ -760,6 +776,7 @@ void ABasicBallActor::ResolveLaunchedContact(AActor* OtherActor, UPrimitiveCompo
 	const FHALCombatHitResult Resolution = FCombatResolver::ResolveCombatHit(LaunchAction, Request);
 	if (Resolution.bHitAccepted)
 	{
+		HALSound::Broadcast(this,EHALMatchSound::BallHit,Hit.ImpactPoint,1.f,nullptr,Definition);
 		ConsumeElectricCharge(); // Resolve accepted, including immune targets; rejected contacts preserve charge.
 		LastResolvedHitEventSequence = CandidateEventSequence;
 		bool bShouldLogHit = bLogDamageHits;

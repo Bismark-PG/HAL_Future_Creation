@@ -1,4 +1,6 @@
 #include "HALVehiclePresentationComponent.h"
+#include "HALMatchAudio.h"
+#include "VehicleHealthComponent.h"
 #include "HALBattleTopComponent.h"
 #include "HALVehiclePresentationConfig.h"
 #include "HALVehicleAnimInstance.h"
@@ -104,6 +106,8 @@ void UHALVehiclePresentationComponent::EndPlay(const EEndPlayReason::Type Reason
 
 void UHALVehiclePresentationComponent::StopPresentation()
 {
+	HALSound::Loop(GetOwner(),EHALMatchSound::EngineLoop,0.f);
+	HALSound::Loop(GetOwner(),EHALMatchSound::SkidLoop,0.f);
 	ClearStatusFXBindings();
 	ClearTireSkids();
 	ClearImpactBursts();
@@ -141,6 +145,8 @@ void UHALVehiclePresentationComponent::ResetPose()
 	SuspensionDebugElapsed = 0;
 	bHasSample = false;
 	PreviousController.Reset();
+	bHadWheelSupport=false;
+	LastDownwardSpeed=0.f;
 	PublishElapsed = 0;
 }
 
@@ -260,6 +266,22 @@ void UHALVehiclePresentationComponent::TickComponent(float DeltaTime, ELevelTick
 	}
 	UpdateSuspension(DeltaTime);
 	UpdateTireSkids(Velocity, bDrivingLeanAllowed);
+	const bool bSupported=WheelSupports[0].bHit || WheelSupports[1].bHit || WheelSupports[2].bHit || WheelSupports[3].bHit;
+	const float Speed=FMath::Clamp(float(Velocity.Size2D()/2100.),0.f,1.f);
+	const uint8 Pedals=ReadTireSkidInputs();
+	const bool bReverse=Frame.ForwardSpeedCmPerSecond < -60.f;
+	const bool bThrottle=(Pedals & (bReverse ? 2 : 4))!=0;
+	const auto* Health=GetOwner()->FindComponentByClass<UVehicleHealthComponent>();
+	const bool bRunning=!Health || !Health->IsHealthReady() || Health->GetCurrentHP()>0.f;
+	HALSound::Loop(GetOwner(),EHALMatchSound::EngineLoop,bRunning ? .34f+.54f*Speed+.12f*bThrottle : 0.f,(bReverse ? .66f : .73f)+.83f*Speed+.14f*bThrottle,false,Config);
+	const float SideSpeed=FMath::Abs(FVector::DotProduct(Velocity,Body->GetRightVector()));
+	const float Slip=FMath::Clamp((SideSpeed-100.f)/550.f,0.f,1.f);
+	const float Brake=Frame.TireSkidReasons ? FMath::Max(.25f,Speed) : 0.f;
+	HALSound::Loop(GetOwner(),EHALMatchSound::SkidLoop,bRunning && bSupported ? FMath::Max(Slip,Brake) : 0.f,.86f+.25f*Speed,false,Config);
+	if (bHasSample && bSupported && !bHadWheelSupport && LastDownwardSpeed>170.f)
+	{ HALSound::At(GetOwner(),EHALMatchSound::Landing,Position,FMath::Clamp(LastDownwardSpeed/850.f,.2f,1.f),Config); }
+	bHadWheelSupport=bSupported;
+	LastDownwardSpeed=bSupported ? 0.f : FMath::Max(LastDownwardSpeed,float(-Velocity.Z));
 	bHasSample = true;
 	Frame.bValid = true;
 }

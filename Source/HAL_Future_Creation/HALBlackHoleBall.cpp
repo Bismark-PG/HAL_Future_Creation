@@ -1,4 +1,5 @@
 #include "HALBlackHoleBall.h"
+#include "HALMatchAudio.h"
 
 #include "CombatResolver.h"
 #include "Components/SphereComponent.h"
@@ -112,6 +113,7 @@ bool AHALBlackHoleBall::ApplyContact(AActor* Other, const FVector& Origin, const
 		if (!Result.bHitAccepted) { return false; }
 		DirectDamage = Result.ActualHPRemoved;
 	}
+	HALSound::Broadcast(this,EHALMatchSound::BlackHoleSeedHit,Origin,1.f,nullptr,Definition);
 	UE_LOG(LogHALBlackHoleBall, Log, TEXT("Consumed %s Launcher=%s Contact=%s Point=%s Floor=%s DirectHP=%.1f"),
 		*GetName(), *GetNameSafe(GetLaunchedBy()), *GetNameSafe(Other), *Origin.ToCompactString(), *Transform.GetLocation().ToCompactString(), DirectDamage);
 	// A lethal direct hit can end the round synchronously.

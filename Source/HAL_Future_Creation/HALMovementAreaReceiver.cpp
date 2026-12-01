@@ -1,4 +1,5 @@
 #include "HALMovementAreaReceiver.h"
+#include "HALMatchAudio.h"
 #include "HALAbilitySystemComponent.h"
 #include "HALGameplayTags.h"
 #include "HALMovementAttributeSet.h"
@@ -119,6 +120,7 @@ void UHALMovementAreaReceiver::UpdateEffects()
 			if (!SlipperyHandle.IsValid()) { UE_LOG(LogTemp, Error, TEXT("Movement area grip GE rejected on %s."), *GetNameSafe(GetOwner())); }
 		}
 	}
+	if (!bAppliedSlippery && Selection.bHasSlippery && SlipperyHandle.IsValid()) { HALSound::Broadcast(GetOwner(),EHALMatchSound::SlickContact,GetOwner()->GetActorLocation()); }
 	AppliedScales = Target;
 	bAppliedDrag = Selection.bHasDrag; bAppliedSlippery = Selection.bHasSlippery;
 	if (bSlowChanged || bGripChanged) { ASC->GetOwner()->ForceNetUpdate(); }

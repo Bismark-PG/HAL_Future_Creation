@@ -1,4 +1,5 @@
 #include "HALExpandingSlipperyArea.h"
+#include "HALMatchAudio.h"
 
 #include "Components/SceneComponent.h"
 #include "Components/PrimitiveComponent.h"
@@ -71,6 +72,7 @@ void AHALExpandingSlipperyArea::BeginPlay()
 	}
 	const auto* State = GetWorld()->GetGameState();
 	StartedAt = State ? State->GetServerWorldTimeSeconds() : GetWorld()->GetTimeSeconds();
+	HALSound::Broadcast(this,EHALMatchSound::OilSpread,GetActorLocation());
 	UpdateArea();
 	// Gameplay ends at GameplaySeconds; the remaining life is only the visual dissolve on every peer.
 	SetLifeSpan(Settings.GameplaySeconds() + (Presentation.HasUsableMaterial() ? Presentation.DissolveSeconds : 0.f));

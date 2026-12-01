@@ -153,6 +153,7 @@ protected:
 	UPROPERTY(VisibleInstanceOnly, Category = "Ball|Configuration")
 	bool bConfigurationValid = true;
 
+	double LastBounceSound = -1.;
 	bool ApplyDefinition(bool bPreview);
 
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;

@@ -1,4 +1,5 @@
 #include "HALIncomingBallWidget.h"
+#include "HALMatchAudio.h"
 #include "BasicBallActor.h"
 #include "HALGameFlowPermissions.h"
 #include "HALHomingBall.h"
@@ -144,6 +145,10 @@ void UHALIncomingBallWidget::NativeTick(const FGeometry& MyGeometry, float InDel
 		if (Missile)
 		{
 			const auto& Type = *Missile->GetHomingType();
+			if (Missile->GetLockedVehicle()==Pawn && HALSound::IsListener(Pawn))
+			{
+				if (auto* Mixer=HALSound::Get(Missile)) { Mixer->Shot(Missile,EHALMatchSound::MissileOffscreenWarning,FVector::ZeroVector,1.f,true,&Type); }
+			}
 			Arrow->bMissileLock = true;
 			Arrow->bShown = true;
 			Arrow->Color = Type.CoronaColor;

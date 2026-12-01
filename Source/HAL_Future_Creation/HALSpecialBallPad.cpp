@@ -1,4 +1,5 @@
 #include "HALSpecialBallPad.h"
+#include "HALMatchAudio.h"
 
 #include "HALBlackHoleBall.h"
 #include "HALGameFlowPermissions.h"
@@ -108,6 +109,7 @@ void AHALSpecialBallPad::OnRep_Warning()
 	const auto* State = GetWorld()->GetGameState();
 	const double LocalNow = GetWorld()->GetTimeSeconds();
 	const double Age = State ? State->GetServerWorldTimeSeconds() - Warning.StartedAt : 0.;
+	if (Warning.Duration>0 && Warning.Ball!=EHALPadBall::None) { HALSound::Phase(this,EHALMatchSound::SupplyIncoming,Warning.StartedAt,GetActorLocation()); }
 	// The shader uses these values and game time; even a client joining mid-warning sees the current beat.
 	Surface->SetCustomPrimitiveDataFloat(0, static_cast<float>(Warning.Ball));
 	Surface->SetCustomPrimitiveDataFloat(1, LocalNow - FMath::Max(0., Age));

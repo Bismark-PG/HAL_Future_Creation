@@ -1,4 +1,5 @@
 #include "HALSpecialBallCue.h"
+#include "HALMatchAudio.h"
 #include "HALBombActor.h"
 #include "HALBlackHoleBall.h"
 #include "HALMeteorBall.h"
@@ -213,6 +214,15 @@ void AHALSpecialBallCue::OnRep_State()
 	bPrepared = true;
 	const float Age = FMath::Max(0., BallCueTime(*GetWorld()) - State.Started);
 	if (Age >= State.Type->CueSeconds(State.Kind)) { return; }
+	EHALMatchSound Sound = EHALMatchSound::BallArrival;
+	if (State.Kind==EHALBallCue::Expiration) { Sound=EHALMatchSound::BallExpire; }
+	else if (State.Kind==EHALBallCue::Impact || State.Kind==EHALBallCue::MountedImpact)
+	{
+		if (State.Type->IsA<UHALTimedBombBallDefinition>()) { Sound=EHALMatchSound::TimedBombBurst; }
+		else if (State.Type->IsA<UHALHomingBallDefinition>()) { Sound=EHALMatchSound::MissileImpact; }
+		else { Sound=EHALMatchSound::ExplosiveBurst; }
+	}
+	HALSound::Phase(this,Sound,State.Started,GetActorLocation(),State.Type);
 	if (State.Kind == EHALBallCue::Expiration)
 	{
 		const auto* Hole = Cast<UHALBlackHoleBallDefinition>(State.Type);

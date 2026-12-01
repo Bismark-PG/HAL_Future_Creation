@@ -1,4 +1,5 @@
 #include "HALMeteorBall.h"
+#include "HALMatchAudio.h"
 
 #include "HALBombActor.h"
 #include "HALPlayerState.h"
@@ -184,6 +185,7 @@ void AHALMeteorStrike::BeginPlay()
 			}
 			GetWorldTimerManager().SetTimer(SampleTimer, this, &ThisClass::SampleTarget, .04f, true);
 		}
+		HALSound::Broadcast(this,EHALMatchSound::MeteorMark,State.Ground,1.f,nullptr,State.Type);
 		GetWorldTimerManager().SetTimer(PhaseTimer, this, &ThisClass::LockGround, State.Type->TrackingSeconds);
 		ForceNetUpdate();
 	}
@@ -222,6 +224,7 @@ void AHALMeteorStrike::LockGround()
 	if (State.Phase != EHALMeteorPhase::Tracking) { return; }
 	if (HALSpecialBall::IsLiveOpponent(State.Target)) { MeteorGround(*State.Target, LastGround); }
 	ReleaseTarget();
+	HALSound::Broadcast(this,EHALMatchSound::MeteorFall,LastGround,1.f,nullptr,State.Type);
 	State.Phase = EHALMeteorPhase::Falling;
 	UE_LOG(LogHALMeteorBall, Log, TEXT("Locked %s ground=%s"), *GetName(), *LastGround.ToCompactString());
 	const double Remaining = State.Started + State.Type->TrackingSeconds + State.Type->FallSeconds - ServerNow();
@@ -232,6 +235,7 @@ void AHALMeteorStrike::LockGround()
 void AHALMeteorStrike::Land()
 {
 	if (State.Phase != EHALMeteorPhase::Falling || !Action.IsActive()) { return; }
+	HALSound::Broadcast(this,EHALMatchSound::MeteorImpact,LastGround,1.f,nullptr,State.Type);
 	State.Phase = EHALMeteorPhase::Impact;
 	ForceNetUpdate();
 	FHALBlastArea Area{LastGround + FVector::UpVector * 2., State.Type->DamageRadius};

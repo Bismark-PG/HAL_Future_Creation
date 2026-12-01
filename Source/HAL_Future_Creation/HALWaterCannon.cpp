@@ -44,6 +44,8 @@ AHALWaterCannon::AHALWaterCannon()
 	Alarm = CreateDefaultSubobject<UAudioComponent>(TEXT("FireSiren"));
 	Alarm->SetupAttachment(GetRootComponent());
 	Alarm->bAutoActivate = false;
+	SplashSoundPosition=CreateDefaultSubobject<USceneComponent>(TEXT("WaterContactPosition"));
+	SplashSoundPosition->SetupAttachment(GetRootComponent());
 	PrimaryActorTick.bCanEverTick = true;
 	PrimaryActorTick.TickGroup = TG_PostPhysics;
 }

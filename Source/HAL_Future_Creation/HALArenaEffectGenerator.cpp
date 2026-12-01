@@ -1,4 +1,5 @@
 #include "HALArenaEffectGenerator.h"
+#include "HALMatchAudio.h"
 
 #include "HALBlackHole.h"
 #include "HALElectricSphereGimmick.h"
@@ -332,6 +333,13 @@ float AHALArenaEffectGenerator::GetStageRemainingSeconds() const
 void AHALArenaEffectGenerator::RefreshPresentation()
 {
 	// Runs on authority (including dedicated servers) and peers, independent of render-only copies.
+	if (HasActorBegunPlay())
+	{
+		const bool bRolling=State.Stage==EHALArenaGeneratorStage::Rolling;
+		const float Progress=bRolling && State.Duration>0 ? FMath::Clamp(float((ServerNow()-State.StartedAt)/State.Duration),0.f,1.f) : 0.f;
+		HALSound::Loop(this,EHALMatchSound::ForecastRoll,bRolling ? 1.f : 0.f,1.36f-.6f*Progress);
+		if (State.Stage==EHALArenaGeneratorStage::Revealing) { HALSound::Phase(this,EHALMatchSound::ForecastLock,State.StartedAt,GetActorLocation()); }
+	}
 	if (bReady) { UpdatePillarCollision(); }
 	RefreshMeshMotion();
 	RefreshForecast();

@@ -5,11 +5,12 @@
 #include "GameplayEffect.h"
 #include "HALImpactTypes.h"
 #include "HALBattleTopFXTypes.h"
+#include "HALMatchAudio.h"
 #include "HALBattleTopAbility.generated.h"
 
 /** Battle Top gameplay and skill-specific visual tuning. */
 UCLASS()
-class HAL_FUTURE_CREATION_API UHALBattleTopConfig : public UDataAsset
+class HAL_FUTURE_CREATION_API UHALBattleTopConfig : public UHALSoundProfile
 {
 	GENERATED_BODY()
 public:

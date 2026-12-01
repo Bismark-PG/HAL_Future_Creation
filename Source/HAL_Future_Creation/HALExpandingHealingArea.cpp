@@ -1,4 +1,5 @@
 #include "HALExpandingHealingArea.h"
+#include "HALMatchAudio.h"
 #include "HALHealingAreaReceiver.h"
 #include "HALGameFlowPermissions.h"
 #include "TestVehiclePawn.h"
@@ -55,6 +56,7 @@ void AHALExpandingHealingArea::BeginPlay()
 	if (!Settings.IsValid()) { UE_LOG(LogTemp, Error, TEXT("%s: invalid expanding healing area settings."), *GetNameSafe(this)); Destroy(); return; }
 	const auto* State = GetWorld()->GetGameState();
 	StartedAt = State ? State->GetServerWorldTimeSeconds() : GetWorld()->GetTimeSeconds();
+	HALSound::Broadcast(this,EHALMatchSound::HealFieldOpen,GetActorLocation());
 	UpdateArea();
 	SetLifeSpan(Settings.ExpansionSeconds + Settings.DurationSeconds);
 	GetWorldTimerManager().SetTimer(UpdateTimer, this, &ThisClass::UpdateArea, .02f, true);

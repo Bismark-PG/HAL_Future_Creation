@@ -1,4 +1,5 @@
 #include "HALSideShiftComponent.h"
+#include "HALMatchAudio.h"
 #include "HALAbilitySystemComponent.h"
 #include "HALAbilityTypes.h"
 #include "HALGameplayTags.h"
@@ -177,6 +178,7 @@ bool UHALSideShiftComponent::Start()
 	Visual.Activation=Motion.Activation; Visual.FX=Config->FX; Visual.StartServerTime=ServerTime();
 	Visual.ShiftSeconds=Motion.DurationSeconds; Visual.DriftSeconds=Motion.DriftSeconds;
 	Visual.Direction=Motion.Direction; Visual.Side=PendingSide; Visual.bDriving=true;
+	HALSound::Broadcast(GetOwner(),EHALMatchSound::ShiftJet,GetOwner()->GetActorLocation());
 	ReadyAt=Visual.StartServerTime+Motion.DurationSeconds;
 	Bridge->SetSideShiftMotion(Motion);
 	WorldHandle=FWorldDelegates::OnWorldPostActorTick.AddUObject(this,&ThisClass::WatchActive);

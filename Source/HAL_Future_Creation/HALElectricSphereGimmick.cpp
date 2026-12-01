@@ -1,4 +1,5 @@
 #include "HALElectricSphereGimmick.h"
+#include "HALMatchAudio.h"
 #include "Components/SphereComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/BoxComponent.h"
@@ -94,6 +95,8 @@ void AHALElectricSphereGimmick::RefreshLifecycle()
 	const auto Next=SphereConfig.StageAt(Age);
 	if (!bPresented || Stage!=Next)
 	{
+		if (Next==EHALElectricSphereStage::Begin) { HALSound::Phase(this,EHALMatchSound::ElectricFieldOpen,StartedAt,GetActorLocation()); }
+		HALSound::Loop(this,EHALMatchSound::ElectricFieldLoop,Next==EHALElectricSphereStage::Over ? 0.f : 1.f);
 		Stage=Next; bPresented=true; UpdateGeometry();
 		const double Offset=Stage==EHALElectricSphereStage::Begin ? 0 : Stage==EHALElectricSphereStage::Loop ? SphereConfig.BeginSeconds : double(SphereConfig.BeginSeconds)+SphereConfig.LoopSeconds;
 		const float Duration=Stage==EHALElectricSphereStage::Begin ? SphereConfig.BeginSeconds : Stage==EHALElectricSphereStage::Loop ? SphereConfig.LoopSeconds : SphereConfig.OverSeconds;

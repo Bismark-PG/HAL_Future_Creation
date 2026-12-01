@@ -1,4 +1,5 @@
 #include "HALSmokeScreen.h"
+#include "HALMatchAudio.h"
 #include "HALSmokeScreenAbility.h"
 #include "HALSmokeScreenView.h"
 #include "HALSlipperyTrail.h"
@@ -212,6 +213,8 @@ void AHALSmokeScreen::Update()
 }
 void AHALSmokeScreen::UpdateJet()
 {
+	const bool bVentActive=IsValid(GetOwner()) && bEmitting && HALSmoke::ServerTime(GetWorld())<StartTime+Rules.EmissionSeconds;
+	HALSound::Loop(this,EHALMatchSound::SmokeVentLoop,bVentActive ? 1.f : 0.f,1.f,false,nullptr,GetOwner() ? GetOwner()->GetRootComponent() : nullptr);
 	if(!IsValid(GetOwner())||!FX.JetSystem||!FApp::CanEverRender()) { return; }
 	if(!Jet)
 	{
@@ -246,6 +249,7 @@ void AHALSmokeScreen::Destroyed()
 void AHALSmokeScreen::EndPlay(const EEndPlayReason::Type Reason)
 {
 	Cleanup();
+	HALSound::Loop(this,EHALMatchSound::SmokeVentLoop,0.f);
 	Super::EndPlay(Reason);
 }
 void AHALSmokeScreen::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const

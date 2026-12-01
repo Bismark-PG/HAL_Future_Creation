@@ -12,7 +12,7 @@ public class HAL_Future_Creation : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(new string[] { "Chaos", "ChaosCore", "Networking", "Slate", "SlateCore", "Niagara", "GeometryCore" });
 		// Editor automation constructs transient render LODs and reads back the real RHI fixture.
-		if (Target.bBuildEditor) { PrivateDependencyModuleNames.AddRange(new string[] { "RHI", "RenderCore" }); }
+		if (Target.bBuildEditor) { PrivateDependencyModuleNames.AddRange(new string[] { "RHI", "RenderCore", "AudioMixer" }); }
 		
 		// Uncomment if you are using online features
 		// PrivateDependencyModuleNames.Add("OnlineSubsystem");

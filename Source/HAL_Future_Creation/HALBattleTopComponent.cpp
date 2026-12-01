@@ -1,4 +1,5 @@
 #include "HALBattleTopComponent.h"
+#include "HALMatchAudio.h"
 
 #include "ArcadeVehicleMovementComponent.h"
 #include "BallControlComponent.h"
@@ -132,6 +133,7 @@ bool UHALBattleTopComponent::Start(UHALAbilitySystemComponent& ASC, UHALBattleTo
 			return false;
 		}
 	}
+	HALSound::Broadcast(Pawn,EHALMatchSound::TopStart,Pawn->GetActorLocation());
 	UE_CLOG(HALAbilities::ShouldLog(), LogHALAbility, Log, TEXT("BattleTop started Pawn=%s Duration=%.2f"), *GetNameSafe(Pawn), Config->DurationSeconds);
 	return true;
 }
@@ -286,6 +288,7 @@ bool UHALBattleTopComponent::ResolveWallContact(UPrimitiveComponent& Body, UPrim
 
 void UHALBattleTopComponent::OnRep_VisualState()
 {
+	HALSound::Loop(GetOwner(),EHALMatchSound::TopSpinLoop,IsActive() ? 1.f : 0.f);
 	const bool bDraw = IsActive() && GetNetMode() != NM_DedicatedServer && FApp::CanEverRender();
 	SetComponentTickEnabled(bDraw);
 	if (!bDraw) { RestoreVisual(); ClearParticles(); }

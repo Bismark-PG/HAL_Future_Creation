@@ -1,4 +1,5 @@
 #include "HALBattleTopComponent.h"
+#include "HALMatchAudio.h"
 #include "HALBattleTopAbility.h"
 #include "HALVehiclePresentationComponent.h"
 #include "HALVehicleFXTargets.h"
@@ -236,6 +237,7 @@ void UHALBattleTopComponent::MulticastContactSpark_Implementation(FGuid Activati
 	{
 		return;
 	}
+	HALSound::At(GetOwner(),EHALMatchSound::TopContact,Point);
 	SpawnSparks(false, Point, Direction, Normal);
 }
 void UHALBattleTopComponent::SpawnSparks(bool bGround, const FVector& Point, const FVector& Direction,

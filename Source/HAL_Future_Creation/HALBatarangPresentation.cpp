@@ -1,4 +1,5 @@
 #include "HALBatarang.h"
+#include "HALMatchAudio.h"
 #include "Components/DynamicMeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -157,6 +158,12 @@ void AHALBatarang::Present(double Now)
 	auto* Car = Cast<ATestVehiclePawn>(GetOwner());
 	auto* PC = Car ? Cast<APlayerController>(Car->GetController()) : nullptr;
 	const bool bOwnerView = PC && PC->IsLocalController() && PC->GetLocalPlayer() && PC->GetPawn() == Car;
+	if (bPinned && HALSound::IsListener(State.Target))
+	{
+		if (auto* Mixer=HALSound::Get(this)) { Mixer->Phase(this,EHALMatchSound::PinnedWarning,State.PhaseStart,FVector::ZeroVector,State.Config,true); }
+	}
+	const FVector SoundPoint=bBurst ? FVector(State.BurstPoint) : bPinned && State.Target ? State.Target->GetActorLocation() : FVector(State.Origin);
+	HALSound::Phase(this,bBurst ? EHALMatchSound::DartBurst : bPinned ? EHALMatchSound::DartPin : EHALMatchSound::DartThrow,State.PhaseStart,SoundPoint,State.Config);
 	if (bPinned && bOwnerView && !OwnerView)
 	{
 		const auto WidgetClass = State.Config->PinWidgetClass ? State.Config->PinWidgetClass.Get() : UHALBatarangWidget::StaticClass();

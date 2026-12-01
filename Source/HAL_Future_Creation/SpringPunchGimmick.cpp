@@ -1,4 +1,5 @@
 #include "SpringPunchGimmick.h"
+#include "HALMatchAudio.h"
 #include "HALMatchFeverDefinition.h"
 #include "HALMatchGameState.h"
 #include "HALRoomComponent.h"
@@ -316,6 +317,10 @@ void ASpringPunchGimmick::EnterState(ESpringPunchState NewState)
 	{
 		StateStartTime = Phase.Motion.StartsAt + Phase.Motion.ExtendSeconds + Phase.Motion.RetractSeconds;
 		Phase.Motion.bValid = false;
+	}
+	if (NewState==ESpringPunchState::Windup || NewState==ESpringPunchState::Extending)
+	{
+		HALSound::Broadcast(this,NewState==ESpringPunchState::Windup ? EHALMatchSound::PunchWindup : EHALMatchSound::PunchExtend,GetActorLocation());
 	}
 	if (NewState == ESpringPunchState::Extending) { ++Phase.PunchNumber; }
 
@@ -705,6 +710,7 @@ FHALCombatHitResult ASpringPunchGimmick::ResolvePunchHit(const FHitResult& Hit)
 		? Hit.GetActor()->FindComponentByClass<UVehicleHealthComponent>() : nullptr;
 	const float HPBefore = Health ? Health->GetCurrentHP() : 0.0f;
 	const FHALCombatHitResult Result = FCombatResolver::ResolveCombatHit(PunchAction, Request);
+	if (Result.bHitAccepted) { HALSound::Broadcast(this,EHALMatchSound::PunchHit,Hit.ImpactPoint); }
 #if !UE_BUILD_SHIPPING
 	if (bDebugDamageOnScreen && Result.bHitAccepted && Result.ActualHPRemoved > 0 && GEngine
 		&& GetNetMode() != NM_DedicatedServer)

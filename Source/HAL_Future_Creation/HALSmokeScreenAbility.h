@@ -3,11 +3,12 @@
 #include "Engine/DataAsset.h"
 #include "GameplayEffect.h"
 #include "HALSmokeScreenTypes.h"
+#include "HALMatchAudio.h"
 #include "HALSmokeScreenAbility.generated.h"
 
 class AHALSmokeScreen;
 UCLASS(BlueprintType)
-class HAL_FUTURE_CREATION_API UHALSmokeScreenConfig : public UDataAsset
+class HAL_FUTURE_CREATION_API UHALSmokeScreenConfig : public UHALSoundProfile
 {
 	GENERATED_BODY()
 public:

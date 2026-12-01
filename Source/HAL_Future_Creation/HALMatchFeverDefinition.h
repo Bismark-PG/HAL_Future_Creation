@@ -2,13 +2,14 @@
 
 #include "CoreMinimal.h"
 #include "Engine/DataAsset.h"
+#include "HALMatchAudio.h"
 #include "HALMatchFeverDefinition.generated.h"
 
 class USoundBase;
 
 /** Shared pacing and broadcast cue for the closing stretch of a formal match. */
 UCLASS(BlueprintType)
-class HAL_FUTURE_CREATION_API UHALMatchFeverDefinition : public UDataAsset
+class HAL_FUTURE_CREATION_API UHALMatchFeverDefinition : public UHALSoundProfile
 {
 	GENERATED_BODY()
 public:

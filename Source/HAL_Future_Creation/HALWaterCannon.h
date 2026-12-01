@@ -71,6 +71,7 @@ private:
 	UPROPERTY(Replicated) FHALWaterJetView View;
 	UPROPERTY() TObjectPtr<UDynamicMeshComponent> Mesh;
 	UPROPERTY() TObjectPtr<UAudioComponent> Alarm;
+	UPROPERTY() TObjectPtr<USceneComponent> SplashSoundPosition;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> WaterMID;
 	FHALWaterJetView LastDrawn;
 	float LastMeshAge = -1;

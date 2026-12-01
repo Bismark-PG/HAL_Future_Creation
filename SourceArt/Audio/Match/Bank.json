@@ -1,0 +1,326 @@
+{
+  "EngineLoop": {
+    "loop": true,
+    "volume": 0.42
+  },
+  "SkidLoop": {
+    "loop": true,
+    "volume": 0.36
+  },
+  "BodyImpact": {
+    "loop": false,
+    "volume": 0.64
+  },
+  "Landing": {
+    "loop": false,
+    "volume": 0.53
+  },
+  "DamageTaken": {
+    "loop": false,
+    "volume": 0.61
+  },
+  "Eliminated": {
+    "loop": false,
+    "volume": 0.68
+  },
+  "RecoveryTap": {
+    "loop": false,
+    "volume": 0.54
+  },
+  "RecoveryFlip": {
+    "loop": false,
+    "volume": 0.64
+  },
+  "OilLayLoop": {
+    "loop": true,
+    "volume": 0.33
+  },
+  "BoostStart": {
+    "loop": false,
+    "volume": 0.71
+  },
+  "TopStart": {
+    "loop": false,
+    "volume": 0.65
+  },
+  "TopSpinLoop": {
+    "loop": true,
+    "volume": 0.44
+  },
+  "TopContact": {
+    "loop": false,
+    "volume": 0.56
+  },
+  "ChargeStart": {
+    "loop": false,
+    "volume": 0.75
+  },
+  "RamHit": {
+    "loop": false,
+    "volume": 0.82
+  },
+  "TornadoGather": {
+    "loop": false,
+    "volume": 0.67
+  },
+  "TornadoLoop": {
+    "loop": true,
+    "volume": 0.45
+  },
+  "TornadoLift": {
+    "loop": false,
+    "volume": 0.64
+  },
+  "PursuitSiren": {
+    "loop": true,
+    "volume": 0.66
+  },
+  "PursuitWarning": {
+    "loop": false,
+    "volume": 0.82
+  },
+  "ArrestClasp": {
+    "loop": false,
+    "volume": 0.68
+  },
+  "ShiftJet": {
+    "loop": false,
+    "volume": 0.6
+  },
+  "SmokeVentLoop": {
+    "loop": true,
+    "volume": 0.4
+  },
+  "SmokeObscured": {
+    "loop": false,
+    "volume": 0.54
+  },
+  "FireSiren": {
+    "loop": true,
+    "volume": 0.65
+  },
+  "WaterJetLoop": {
+    "loop": true,
+    "volume": 0.46
+  },
+  "WaterContactLoop": {
+    "loop": true,
+    "volume": 0.38
+  },
+  "HookCast": {
+    "loop": false,
+    "volume": 0.63
+  },
+  "HookLatch": {
+    "loop": false,
+    "volume": 0.66
+  },
+  "HookThrow": {
+    "loop": false,
+    "volume": 0.68
+  },
+  "HookReel": {
+    "loop": false,
+    "volume": 0.56
+  },
+  "DartThrow": {
+    "loop": false,
+    "volume": 0.62
+  },
+  "DartPin": {
+    "loop": false,
+    "volume": 0.5
+  },
+  "PinSignal": {
+    "loop": false,
+    "volume": 0.57
+  },
+  "PinnedWarning": {
+    "loop": false,
+    "volume": 0.83
+  },
+  "DartBurst": {
+    "loop": false,
+    "volume": 0.77
+  },
+  "BallCapture": {
+    "loop": false,
+    "volume": 0.48
+  },
+  "BallDrop": {
+    "loop": false,
+    "volume": 0.48
+  },
+  "BallLaunch": {
+    "loop": false,
+    "volume": 0.63
+  },
+  "BallBounce": {
+    "loop": false,
+    "volume": 0.51
+  },
+  "BallHit": {
+    "loop": false,
+    "volume": 0.63
+  },
+  "BallArrival": {
+    "loop": false,
+    "volume": 0.55
+  },
+  "BallExpire": {
+    "loop": false,
+    "volume": 0.49
+  },
+  "BallCharged": {
+    "loop": false,
+    "volume": 0.6
+  },
+  "ExplosiveBurst": {
+    "loop": false,
+    "volume": 0.85
+  },
+  "BlackHoleSeedHit": {
+    "loop": false,
+    "volume": 0.67
+  },
+  "MeteorMark": {
+    "loop": false,
+    "volume": 0.58
+  },
+  "MeteorFall": {
+    "loop": false,
+    "volume": 0.66
+  },
+  "MeteorImpact": {
+    "loop": false,
+    "volume": 0.84
+  },
+  "BombMount": {
+    "loop": false,
+    "volume": 0.64
+  },
+  "BombTransfer": {
+    "loop": false,
+    "volume": 0.67
+  },
+  "FuseBeat": {
+    "loop": false,
+    "volume": 0.6
+  },
+  "TimedBombBurst": {
+    "loop": false,
+    "volume": 0.82
+  },
+  "MissileMotorLoop": {
+    "loop": true,
+    "volume": 0.48
+  },
+  "MissileOffscreenWarning": {
+    "loop": false,
+    "volume": 0.83
+  },
+  "MissileImpact": {
+    "loop": false,
+    "volume": 0.78
+  },
+  "PunchWindup": {
+    "loop": false,
+    "volume": 0.6
+  },
+  "PunchExtend": {
+    "loop": false,
+    "volume": 0.61
+  },
+  "PunchHit": {
+    "loop": false,
+    "volume": 0.77
+  },
+  "ElectricWallLoop": {
+    "loop": true,
+    "volume": 0.27
+  },
+  "ElectricDischarge": {
+    "loop": false,
+    "volume": 0.65
+  },
+  "ElectricFieldOpen": {
+    "loop": false,
+    "volume": 0.57
+  },
+  "ElectricFieldLoop": {
+    "loop": true,
+    "volume": 0.32
+  },
+  "VortexOpen": {
+    "loop": false,
+    "volume": 0.66
+  },
+  "GravityLoop": {
+    "loop": true,
+    "volume": 0.42
+  },
+  "GravityPulse": {
+    "loop": false,
+    "volume": 0.65
+  },
+  "OilSpread": {
+    "loop": false,
+    "volume": 0.52
+  },
+  "SlickContact": {
+    "loop": false,
+    "volume": 0.48
+  },
+  "HealFieldOpen": {
+    "loop": false,
+    "volume": 0.51
+  },
+  "HealingReceived": {
+    "loop": false,
+    "volume": 0.48
+  },
+  "ForecastRoll": {
+    "loop": true,
+    "volume": 0.5
+  },
+  "ForecastLock": {
+    "loop": false,
+    "volume": 0.58
+  },
+  "SupplyIncoming": {
+    "loop": false,
+    "volume": 0.59
+  },
+  "PortalEnter": {
+    "loop": false,
+    "volume": 0.59
+  },
+  "PortalExit": {
+    "loop": false,
+    "volume": 0.59
+  },
+  "PortalBlocked": {
+    "loop": false,
+    "volume": 0.55
+  },
+  "CrowdLoop": {
+    "loop": true,
+    "volume": 0.22
+  },
+  "CrowdReaction": {
+    "loop": false,
+    "volume": 0.39
+  },
+  "FeverCheer": {
+    "loop": false,
+    "volume": 0.53
+  },
+  "FireworkLaunch": {
+    "loop": false,
+    "volume": 0.65
+  },
+  "FireworkCrackle": {
+    "loop": false,
+    "volume": 0.58
+  }
+}

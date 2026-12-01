@@ -1,4 +1,5 @@
 #include "HALHookThrow.h"
+#include "HALMatchAudio.h"
 #include "HALHookThrowAbility.h"
 #include "HALHookComponent.h"
 #include "HALHookMotion.h"
@@ -74,6 +75,7 @@ bool AHALHookThrow::Start(const UHALHookThrowConfig& C)
 	Motion.Damping=Rules.Damping; Motion.MaximumAcceleration=Rules.MaximumAcceleration;
 	V->FindComponentByClass<UHALMovementEffectBridge>()->SetHookMotion(Motion);
 	StunHandle=CasterASC->RegisterGameplayTagEvent(HALGameplayTags::State_Stun,EGameplayTagEventType::NewOrRemoved).AddUObject(this,&ThisClass::CasterStun);
+	HALSound::Broadcast(this,EHALMatchSound::HookCast,Outlet());
 	SetActorTickEnabled(true); PublishState();
 	UE_CLOG(HookLog.GetValueOnGameThread(),LogTemp,Log,TEXT("Hook cast Owner=%s Activation=%s Replicated=%d RemoteRole=%d AlwaysRelevant=%d Driver=%s Initialized=%d"),*GetNameSafe(V),*State.Activation.ToString(),GetIsReplicated(),int32(GetRemoteRole()),bAlwaysRelevant,*GetNetDriverName().ToString(),IsActorInitialized());
 	return true;
@@ -155,6 +157,7 @@ bool AHALHookThrow::Capture(ATestVehiclePawn& V,const FVector& Point)
 	FGameplayEffectSpec Spec(GetDefault<UHALHookCapturedEffect>(),Context,1); Spec.SetDuration(Rules.ChoiceSeconds+Rules.SwingSeconds+.75f,true);
 	CaptureEffect=ASC->ApplyGameplayEffectSpecToSelf(Spec); // Ordinary State.Stun callback immediately drops the ball.
 	if(!CaptureEffect.IsValid()) { C->ReleaseClaim(*this); State.Target=nullptr; TargetASC.Reset(); return false; }
+	HALSound::Broadcast(this,EHALMatchSound::HookLatch,Point);
 	State.Phase=EHALHookPhase::Choosing; State.PhaseTime=ServerTime(); State.Point=Point;
 	State.TargetOffset=V.GetActorTransform().InverseTransformPosition(Point);
 	State.Right=GetOwner()->GetActorRightVector().GetSafeNormal2D(); bDirectionArmed=false;
@@ -207,6 +210,7 @@ void AHALHookThrow::ReleaseTarget(bool Throw)
 	{
 		if(Throw&&V->CanReceiveSkillEffects())
 		{
+			HALSound::Broadcast(this,EHALMatchSound::HookThrow,V->GetActorLocation());
 			FHALHookMotion Motion; Motion.Activation=State.Activation; Motion.bThrow=Motion.bPreserveHorizontal=true; Motion.DurationSeconds=.1f;
 			Motion.ThrowVelocity=FVector::UpVector*Rules.UpwardSpeed;
 			Bridge->SetHookMotion(Motion); // Preserve the actual arc/blocked momentum; add minimum ascent only.
@@ -293,6 +297,7 @@ void AHALHookThrow::Tick(float Delta)
 }
 void AHALHookThrow::PublishState(bool Reliable)
 {
+	if (State.Phase==EHALHookPhase::Returning) { HALSound::Phase(this,EHALMatchSound::HookReel,State.PhaseTime,State.Point); }
 	++State.Revision; ForceNetUpdate();
 	// A 0.3s swing/short reel-in may otherwise collapse into a later property update
 	// under packet lag or bandwidth pressure. Only discrete phase edges are reliable.
@@ -301,6 +306,7 @@ void AHALHookThrow::PublishState(bool Reliable)
 void AHALHookThrow::AcceptReplicatedState(const FHALHookState& Value)
 {
 	if(Value.Revision>=AcceptedState.Revision) { AcceptedState=Value; }
+	if (AcceptedState.Phase==EHALHookPhase::Returning) { HALSound::Phase(this,EHALMatchSound::HookReel,AcceptedState.PhaseTime,AcceptedState.Point); }
 	State=AcceptedState; SetActorTickEnabled(State.Phase!=EHALHookPhase::Finished);
 }
 void AHALHookThrow::MulticastPhase_Implementation(FHALHookState Value)

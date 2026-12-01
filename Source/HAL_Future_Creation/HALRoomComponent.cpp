@@ -1,6 +1,7 @@
 #include "HALRoomComponent.h"
 #include "HALRoomConfig.h"
 #include "HALMatchFeverDefinition.h"
+#include "HALStageSparkFountain.h"
 #include "Kismet/GameplayStatics.h"
 #include "Sound/SoundBase.h"
 #include "HALPlayerIdentitySettings.h"
@@ -32,6 +33,11 @@ void UHALRoomComponent::OnRep_Data()
 		ActiveFeverRound = Round;
 		OnFeverChanged.Broadcast(Fever);
 		const auto* State = Cast<AHALMatchGameState>(GetOwner());
+		if (Fever && State)
+		{
+			HALSound::Loop(GetOwner(),EHALMatchSound::CrowdLoop,1.f,1.f,true);
+			AHALStageSparkFountain::Celebrate(GetWorld(),Data.Match.FeverStartedAt,true);
+		}
 		if (Fever && State && Fever->CrowdCheer && GetNetMode() != NM_DedicatedServer
 			&& Data.Match.IsFeverBannerVisible(State->GetServerWorldTimeSeconds()))
 		{

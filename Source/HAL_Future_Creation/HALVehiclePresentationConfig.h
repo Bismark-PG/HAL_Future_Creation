@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Engine/DataAsset.h"
 #include "HALVehiclePresentationTypes.h"
+#include "HALMatchAudio.h"
 #include "HALVehiclePresentationConfig.generated.h"
 
 class USkeletalMesh;
@@ -184,7 +185,7 @@ struct HAL_FUTURE_CREATION_API FHALWheelPresentationConfig
 
 /** Optional, visual-only. Invalid configuration falls back without invalidating VehicleDefinition gameplay. */
 UCLASS(BlueprintType)
-class HAL_FUTURE_CREATION_API UHALVehiclePresentationConfig : public UDataAsset
+class HAL_FUTURE_CREATION_API UHALVehiclePresentationConfig : public UHALSoundProfile
 {
 	GENERATED_BODY()
 public:

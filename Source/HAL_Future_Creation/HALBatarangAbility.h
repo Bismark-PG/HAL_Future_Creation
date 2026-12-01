@@ -3,6 +3,7 @@
 #include "Engine/DataAsset.h"
 #include "HALImpactTypes.h"
 #include "HALVehicleUltimateAbility.h"
+#include "HALMatchAudio.h"
 #include "HALBatarangAbility.generated.h"
 
 class AHALBatarang;
@@ -25,7 +26,7 @@ struct FHALBatarangPinProfile
 };
 
 UCLASS(BlueprintType)
-class HAL_FUTURE_CREATION_API UHALBatarangConfig : public UDataAsset
+class HAL_FUTURE_CREATION_API UHALBatarangConfig : public UHALSoundProfile
 {
 	GENERATED_BODY()
 public:

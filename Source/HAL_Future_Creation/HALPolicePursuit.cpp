@@ -1,4 +1,5 @@
 #include "HALPolicePursuit.h"
+#include "HALMatchAudio.h"
 #include "HALPolicePursuitAbility.h"
 #include "HALPursuitTargetComponent.h"
 #include "HALAbilitySystemComponent.h"
@@ -88,10 +89,14 @@ void AHALPolicePursuit::Scan()
 		const bool Inside=InRange(*V,Record&&Record->bInside);
 		if(!Record) { if(!Inside) { continue; } Record=&State.Records.AddDefaulted_GetRef(); Record->Target=V; }
 		Record->bInside=Inside; if(Record->bArrested) { continue; }
+		const float Previous=Record->Value;
 		Record->Value=State.Rules.Integrate(Record->Value,Dt,Inside,ASC->IsStunned(),ASC->HasMatchingGameplayTag(HALGameplayTags::State_PursuitProtected));
+		if (Previous<State.Rules.Threshold*.7f && Record->Value>=State.Rules.Threshold*.7f)
+		{ HALSound::Broadcast(this,EHALMatchSound::PursuitWarning,V->GetActorLocation(),1.f,V); }
 		if(Record->Value>=State.Rules.Threshold)
 		{
 			PendingTarget=V; const bool Accepted=Receiver->AcceptArrest(*this); PendingTarget.Reset();
+			if (Accepted) { HALSound::Broadcast(this,EHALMatchSound::ArrestClasp,V->GetActorLocation()); }
 			if(Accepted) { Record->Value=0; Record->bArrested=true; }
 			UE_CLOG(LogPursuit.GetValueOnGameThread(),LogTemp,Log,TEXT("Pursuit arrest target=%s accepted=%d"),*V->GetName(),Accepted);
 		}

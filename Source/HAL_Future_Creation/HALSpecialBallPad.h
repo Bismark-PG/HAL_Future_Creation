@@ -4,6 +4,7 @@
 #include "Components/ActorComponent.h"
 #include "Engine/DataAsset.h"
 #include "GameFramework/Actor.h"
+#include "HALMatchAudio.h"
 #include "HALSpecialBallPad.generated.h"
 
 class UStaticMesh;
@@ -14,7 +15,7 @@ enum class EHALPadBall : uint8 { None UMETA(Hidden), Explosive, BlackHole, Meteo
 
 /** One supply clock and one shuffled pool for all pads in a match. */
 UCLASS(BlueprintType)
-class HAL_FUTURE_CREATION_API UHALSpecialBallSupplyDefinition : public UDataAsset
+class HAL_FUTURE_CREATION_API UHALSpecialBallSupplyDefinition : public UHALSoundProfile
 {
 	GENERATED_BODY()
 public:

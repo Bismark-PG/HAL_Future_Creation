@@ -1,6 +1,8 @@
 #include "HALVehiclePresentationComponent.h"
+#include "HALMatchAudio.h"
 #include "HALVehiclePresentationConfig.h"
 #include "HALCombatTypes.h"
+#include "HALMatchGameState.h"
 #include "VehicleRecoveryComponent.h"
 #include "ArcadeVehicleMovementComponent.h"
 #include "Components/PrimitiveComponent.h"
@@ -127,6 +129,11 @@ void UHALVehiclePresentationComponent::PublishAcceptedImpact(const FHALCombatHit
 	if (!IsValid(GetOwner()) || !GetOwner()->HasAuthority() || !bConfigured || !Config
 		|| !HALVehiclePresentation::IsImpactReboundEligible(Result)) { return; }
 	FVector Local;
+	if (Result.ImpactSummary.EffectiveTier==EHALImpactTier::Heavy)
+	{
+		if (auto* Match=GetWorld()->GetGameState<AHALMatchGameState>(); Match && Match->GetMatchPhase()==EHALMatchPhase::Playing)
+		{ HALSound::Broadcast(Match,EHALMatchSound::CrowdReaction,WorldImpactPoint,.8f); }
+	}
 	// The rebound still refuses almost vertical impulses; the burst does not need a horizontal direction.
 	const bool bRebound = Config->ImpactRebound.bEnabled && HALVehiclePresentation::ImpactLocalDirection(
 		WorldDirection, GetOwner()->GetActorQuat(), Config->ImpactRebound.MinimumHorizontalDirection, Local);

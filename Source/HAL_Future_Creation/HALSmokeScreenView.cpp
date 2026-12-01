@@ -1,4 +1,5 @@
 #include "HALSmokeScreenView.h"
+#include "HALMatchAudio.h"
 #include "HALSmokeScreen.h"
 #include "HALPlayerController.h"
 #include "Blueprint/WidgetLayoutLibrary.h"
@@ -58,6 +59,7 @@ void UHALSmokeScreenView::NativeTick(const FGeometry& G,float Delta)
 		}
 	}
 	// Preserve the last style while fading after the final source is removed.
+	if (Obscuration<=.01f && Desired>.04f) { HALSound::Private(Pawn,EHALMatchSound::SmokeObscured); }
 	Obscuration=HALSmoke::AdvanceObscuration(Obscuration,Desired,Delta,FadeIn,FadeOut,FullStrength);
 	if(ScreenMaterial)
 	{ ScreenMaterial->SetScalarParameterValue(TEXT("Strength"),Obscuration); ScreenMaterial->SetScalarParameterValue(TEXT("Clock"),float(Now)); }

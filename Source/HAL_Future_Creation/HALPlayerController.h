@@ -9,6 +9,7 @@
 #include "DrivingTuning/HALDriveTuningValues.h"
 #include "HALPlayerController.generated.h"
 
+enum class EHALMatchSound : uint8;
 class UHALDebugHUDWidget;
 class UHALAbilitySystemComponent;
 class UHALCameraDebugWidget;
@@ -29,12 +30,14 @@ public:
 	AHALPlayerController();
 	virtual void BeginPlay() override;
 	virtual void SetupInputComponent() override;
+	virtual bool GetAudioListenerAttenuationOverridePosition(FVector& OutLocation) const override;
 	virtual void PreClientTravel(const FString& URL,ETravelType Type,bool bSeamless) override;
 	virtual void PostSeamlessTravel() override;
 	virtual void TickActor(float DeltaSeconds,ELevelTick TickType,FActorTickFunction& ThisTickFunction) override;
 	UFUNCTION(Exec) void HALReturnToRoom();
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void ClientReturnToMainMenuWithTextReason_Implementation(const FText& ReturnReason) override;
+	UFUNCTION(Client, Unreliable) void ClientPrivateMatchSound(APawn* Recipient, EHALMatchSound Sound, float Volume);
 	UFUNCTION(Client, Reliable) void ClientRoomSelectionView(FVector Location, FRotator Rotation);
 
 	/** Request the transition from WaitingForPlayers to Playing. The server checks host ownership. */

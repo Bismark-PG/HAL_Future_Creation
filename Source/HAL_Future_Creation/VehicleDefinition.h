@@ -9,6 +9,7 @@
 #include "VehicleKnockbackTypes.h"
 #include "HALCombatTypes.h"
 #include "HALAbilityTypes.h"
+#include "HALMatchAudio.h"
 #include "VehicleDefinition.generated.h"
 
 class UStaticMesh;
@@ -233,7 +234,7 @@ public:
 };
 
 UCLASS(BlueprintType)
-class HAL_FUTURE_CREATION_API UBallDefinition : public UDataAsset
+class HAL_FUTURE_CREATION_API UBallDefinition : public UHALSoundProfile
 {
 	GENERATED_BODY()
 public:

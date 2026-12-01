@@ -3,10 +3,11 @@
 #include "Engine/DataAsset.h"
 #include "GameplayEffect.h"
 #include "HALPolicePursuitTypes.h"
+#include "HALMatchAudio.h"
 #include "HALPolicePursuitAbility.generated.h"
 class AHALPolicePursuit;
 UCLASS()
-class HAL_FUTURE_CREATION_API UHALPolicePursuitConfig : public UDataAsset
+class HAL_FUTURE_CREATION_API UHALPolicePursuitConfig : public UHALSoundProfile
 {
 	GENERATED_BODY()
 public:

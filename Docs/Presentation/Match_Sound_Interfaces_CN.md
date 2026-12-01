@@ -1,19 +1,19 @@
 # MVP-B 比赛音效接口清单
 
-**2026-11-30 · 首版制作范围**　策划已确认驾驶共用音色、被挂镖者私人警告、观众反应和 Fever 庆典，并增加正式开场的看台烟花。接口基线取自 `main/b5d60eb`、UE 5.8.3 的正式选车目录及 `MVPB_Match`。下表的“已有”表示当前资产已接线，其余首轮项需要制作或配置。
+**2026-12-01 · 正式首版**　81 项均已配置。12 台车共用动力与轮胎音色，十份专属技能 DA 和五份特殊球 DA 可调各自的声音。正式比赛开场与 Fever 入场在四段看台前沿播放斜向场内的窄束火花。表内“已有”标记沿用的四个字段。 [共用音效 DA](../../Content/Data/Audio/DA_MatchAudio.uasset) · [81 份声音源文件](../../SourceArt/Audio/Match)
 
 ## 范围和读法
 
-| 配置范围 | 首轮 | 选配 | 首轮中已经接入 |
+| 配置范围 | 首轮 | 选配 | 正式已配 |
 |---|---:|---:|---:|
-| 车辆通用驾驶与反馈 | 8 | 5 | 0 |
-| 车辆技能 | 28 | 6 | 3 |
-| 球的通用交互与五种特殊球 | 20 | 8 | 0 |
-| 场地机关 | 20 | 7 | 0 |
-| 观众与赛事演出 | 5 | 3 | 1 |
-| **合计** | **81** | **29** | **4** |
+| 车辆通用驾驶与反馈 | 8 | 5 | 8 |
+| 车辆技能 | 28 | 6 | 28 |
+| 球的通用交互与五种特殊球 | 20 | 8 | 20 |
+| 场地机关 | 20 | 7 | 20 |
+| 观众与赛事演出 | 5 | 3 | 5 |
+| **合计** | **81** | **29** | **81** |
 
-每个英文名代表**一个可独立配置的声音用途**。同一素材可以覆盖多个接口，一个循环也可以包含起音、持续和收尾。弹簧拳空挥时只响机械出拳，打中车才叠加重击。首轮 81 个接口中，4 个已有绑定，77 个需要接线。制作交付包含生成初版素材、导入工程、配置实际播放，并在比赛视角试听。
+每个英文名代表**一个可独立配置的声音用途**。同一素材可以覆盖多个接口，一个循环也可以包含起音、持续和收尾。弹簧拳空挥时只响机械出拳，打中车才叠加重击。77 项通过 `Audio` 映射取声，另 4 项沿用原字段并换为新素材。29 项选配留待后续制作。
 
 表中未特别注明的音效都在动作发生处 **3D 播放**，附近玩家按距离听到。“本人”指指定玩家的本地提示。“全场”指每台参与比赛或观战的客户端各播一次。`Loop` 指持续声音，表内写明挂在哪里、随什么变化、何时收起。
 
@@ -31,12 +31,12 @@
 
 ## 2. 车辆技能
 
-正式目录有 12 台车。按当前配置可用的主技能有 **10 种**，加上已定给 Car10 的钩锁，共 **11 种**。Car01 实际装滑油，Car02 使用通用加速，两车在选车页的技能图标使用车号占位。**Car10 已定钩锁、Car11 已定滑油，但正式比赛里两台目前都继承通用加速。** 这两处挂载有待后续单独接线。Car01 和 Car11 只需做一份滑油声音。核对路径为选车目录 → 车型 Pawn → 车型 Definition 的技能授予 → 必要时读取比赛 PlayerState 的默认技能。 [选车目录](../../Content/Data/Gameflow/DA_VehicleCatalog_Default.uasset) · [车型配置](../../Content/Data/MVP_B) · [当前默认技能](../../Content/Blueprints/PlayerState/BP_HALPlayerState.uasset) · [车型与技能图标设计归属](Vehicle_Skill_Icons_CN.md)
+正式目录有 12 台车。正式车型共用 **11 种**主技能。Car01 实际装滑油，Car02 使用通用加速，两车在选车页的技能图标使用车号占位。**Car10 已装钩锁，Car11 已装滑油。** 两车均由当前车型的 `Input.Ability.Primary` 授予专属技能，满充时间均为 20 秒。Car01 与 Car11 共用滑油泵声。核对路径为选车目录 → 车型 Pawn → 车型 Definition 的技能授予 → 必要时读取比赛 PlayerState 的默认技能。 [选车目录](../../Content/Data/Gameflow/DA_VehicleCatalog_Default.uasset) · [车型配置](../../Content/Data/MVP_B) · [当前默认技能](../../Content/Blueprints/PlayerState/BP_HALPlayerState.uasset) · [车型与技能图标设计归属](Vehicle_Skill_Icons_CN.md)
 
 | 对应车辆与技能 | 首轮接口 | 选配接口 | 发动、实际生效与结束 |
 |---|---|---|---|
 | Car01／Car11 · 铺滑油 | `OilLayLoop` | — | 实际开始铺油时在施放车起泵，无法铺设时停，恢复铺设时续播。对手真正进入油面，复用第 4 节的滑油接触和自身轮胎声。同一段连续铺设只开一条泵声。 |
-| Car02 · 通用加速（Car10／11 当前也走此项） | `BoostStart` | `BoostLoop` | 加速获准生效时在车上起声。持续推进层随实际加速效果结束淡出。冷却或能量不足时按键不会起声。 |
+| Car02 · 通用加速 | `BoostStart` | `BoostLoop` | 加速获准生效时在车上起声。持续推进层随实际加速效果结束淡出。冷却或能量不足时按键不会起声。 |
 | Car03 · 战斗陀螺 | `TopStart`、`TopSpinLoop`、`TopContact` | — | 车体展开、持续自转、技能确实打到对手或有效弹墙。接触按目标或接触段限频，撞车和弹墙可换音色。收势随转速淡出。持球发动或甩出自由球由球播发射声。 |
 | Car04 · 蛮牛冲撞 | `ChargeStart`、`RamHit` | `ChargeDriveLoop` | 冲锋姿态开启时起声。正面撞击通过速度、角度判定才播重音，侧擦用普通碰撞。撞球后若成功发射，由球播发射声。可选推进层随实际推进强度变化，动作结束收起。 |
 | Car05 · 龙卷风 | `TornadoGather`、`TornadoLoop`、`TornadoLift` | `TornadoEnd` | 聚风从起点响，风柱成形后声源跟风眼移动。遇墙停住但风柱仍有效时继续响。真正卷起一辆车才在受力处加上抛声，消散时收风。卷飞自由球和解除来球攻击资格走球的共用接口。 |
@@ -47,7 +47,7 @@
 | Car10 · 钩锁甩投（已定，待挂载） | `HookCast`、`HookLatch`、`HookThrow`、`HookReel` | `HookSwingLoop` | 车头出钩 → 钩住首辆有效车 → 实际脱钩甩出 → 收链。落空、撞墙、选方向超时或中断只收链。持续张力可跟钩点，实际甩出时释压。 |
 | Car12 · 震荡钉镖 | `DartThrow`、`DartPin`、`PinSignal`（已有）、`PinnedWarning`、`DartBurst` | `DartFlightLoop` | 出手在车头。确认挂镖时，附近听到金属扎入，施放者单独听命中确认，被钉者单独听一声可辨认的危险提示。按每枚镖的首次挂载去重。手动和到时引爆共用目标车上一声，落空或清理随飞行收尾。 |
 
-**配置建议**　专属技能随各自现有 `DA_Ability_*` 配置。钩锁用 `DA_Ability_HookThrow`，铺油用 `DA_Ability_SlipperyTrail`。继承的通用加速可在 `GA_MovementBoost` 默认配置引用共用声音。技能栏图标、车型选择、声音播放三者按各自的来源核对。 [技能 DA 目录](../../Content/Data/Abilities) · [钩锁各阶段](../Combat/Hook_Throw_Ability_CN_v0.1.md) · [Car12 挂镖与引爆](../Combat/Car12_Batarang_CN.md)
+**配置建议**　专属技能随各自现有 `DA_Ability_*` 配置。钩锁用 `DA_Ability_HookThrow`，铺油用 `DA_Ability_SlipperyTrail`。通用加速读取 `DA_MatchAudio.Audio` 中的 `BoostStart`。技能栏图标、车型选择、声音播放三者按各自的来源核对。 [技能 DA 目录](../../Content/Data/Abilities) · [钩锁各阶段](../Combat/Hook_Throw_Ability_CN_v0.1.md) · [Car12 挂镖与引爆](../Combat/Car12_Batarang_CN.md)
 
 ## 3. 球的交互与五种特殊球
 
@@ -64,7 +64,7 @@
 | 定时炸弹球 · `DA_Ball_TimedBomb` | `BombMount`、`BombTransfer`、`FuseBeat`、`TimedBombBurst` | `BombPatrolLoop` | 初次上车是点火磁扣声，转交是旧扣松开到新扣合上的一组动作。原球被挤掉仍走普通脱球。引信跟球，随剩余时间加快，转交或掉地从当前剩余时间续拍。挂车归零只打持有者，声音在车头。落地归零对范围内所有车辆生效，爆声在地面，两者可换音色。未点火巡游到期走自然消散。 |
 | 跟踪导弹球 · `DA_Ball_Homing` | `MissileMotorLoop`、`MissileOffscreenWarning`、`MissileImpact` | `MissileLockLost` | 点火起射覆盖通用发射音，推进声跟弹体，音高随实速上升。只有被锁定者在导弹出屏时听方位提示，回屏、永久失锁、命中或消失即收。射出时没有对手就直飞。高速甩开或传送导致失锁后继续推进，撞中才爆，烟幕不会解除追踪。选配脱锁音仅提示原目标。 |
 
-**配置建议**　通用项提供默认音色，在同一份球型 DA 的拟增 `Audio` 分组覆盖。补给盘负责投放前的预告，球负责真正出现。特殊球已有的到场、消散、命中和挂车命中表现可作为接线点。定时炸弹的磁扣声优先于同次普通拾球声。 [五种球型 DA](../../Content/Data/Balls) · [球型与生命周期](../Combat/Special_Ball_Base_CN.md) · [已有表现事件](../../Source/HAL_Future_Creation/HALSpecialBallCue.h)
+**配置建议**　通用项提供默认音色，在同一份球型 DA 的 `Audio` 分组覆盖。补给盘负责投放前的预告，球负责真正出现。特殊球已有的到场、消散、命中和挂车命中表现可作为接线点。定时炸弹的磁扣声优先于同次普通拾球声。 [五种球型 DA](../../Content/Data/Balls) · [球型与生命周期](../Combat/Special_Ball_Base_CN.md) · [已有表现事件](../../Source/HAL_Future_Creation/HALSpecialBallCue.h)
 
 ## 4. 场地机关
 
@@ -82,7 +82,7 @@
 | 特殊球生成盘 | `SupplyIncoming` | — | 只有选中的盘播投放预警，可按待供球型改变音色。取消或换盘时收掉旧提示，实际成功投放由球播到场音。 |
 | 双向传送门 | `PortalEnter`、`PortalExit`、`PortalBlocked` | `MembraneTouch` | 同一次成功传送在两门各播一端，黄、蓝方向复用。堵门只在尝试的入口短促反馈。选配贴膜声在开始接触时轻响，贴住期间不会循环触发。携球车辆算一次，独立球、龙卷风和飞镖各按实际穿越一次。 |
 
-**配置建议**　机关本体在现有机关 BP 的默认表现配置引用声音，同类实例复用。球盘预警挂现有供球 DA。Fever 改了生成器的等待时间后，预警跟随新一轮的真实起止。持续音高取决于机关当前动作速度。 [机关资产](../../Content/Blueprints/MapMechanic) · [供球配置](../../Content/Data/Balls/DA_Arena_SpecialBallSupply.uasset) · [传送、贴膜与堵门](../Combat/Arena_Portal_CN.md) · [治疗区](../Combat/Expanding_Healing_Area_CN_v0.1.md)
+**配置建议**　机关共用音色在 `DA_MatchAudio.Audio` 中按事件调整，同类实例复用。球盘预警挂现有供球 DA。Fever 改了生成器的等待时间后，预警跟随新一轮的真实起止。持续音高取决于机关当前动作速度。 [机关资产](../../Content/Blueprints/MapMechanic) · [供球配置](../../Content/Data/Balls/DA_Arena_SpecialBallSupply.uasset) · [传送、贴膜与堵门](../Combat/Arena_Portal_CN.md) · [治疗区](../Combat/Expanding_Healing_Area_CN_v0.1.md)
 
 ## 5. 观众、Fever 与烟花
 
@@ -94,20 +94,20 @@
 
 **配置建议**　点位属于正式比赛图，开场和 Fever 共用位置与两段音色，分别配演出节奏。已有 `DA_MatchFever.CrowdCheer` 继续负责 Fever 人群欢呼。场内原有八组看台特效会独立随机播放小烟花，火星朝向看台。新演出由比赛开场和 Fever 事件驱动，用面向场内的窄束，各端按同一回合时刻同步画面和声音。 [看台现有特效与落点](ArenaFloor_SatinMetal_CN.md#arena-full-cheers) · [比赛开场](../../Source/HAL_Future_Creation/HALPracticeRoomTravel.cpp) · [Fever 入场](../../Source/HAL_Future_Creation/HALRoomComponent.cpp)
 
-## 四个已经可以换素材的字段
+## 沿用原播放入口的四个字段
 
 | 配置资产与字段 | 当前素材 | 当前播放方式 |
 |---|---|---|
-| `DA_Ability_Car06_PolicePursuit → FX.SirenSound` | `SW_Pursuit_Siren` | 追缉车上的 3D 警笛循环，已有音量、内半径和衰减距离。 [播放入口](../../Source/HAL_Future_Creation/HALPolicePursuitPresentation.cpp) |
-| `DA_Ability_Car09_WaterCannon → Siren` | `SW_Car09_FireHiLo` | 消防车上的 3D 高低双音警号，已有音量和距离配置。 [播放入口](../../Source/HAL_Future_Creation/HALWaterCannonPresentation.cpp) |
-| `DA_Ability_Car12_Batarang → PinSignal` | `SW_BatarangLock` | 挂镖成功后仅施放者听一次 2D 确认音。它和目标车上的金属扎入声有不同听众。 [播放入口](../../Source/HAL_Future_Creation/HALBatarangPresentation.cpp) |
-| `DA_MatchFever → CrowdCheer` | `SW_MatchFeverCrowd` | 本地 2D 入场欢呼，依据回合与横幅有效窗口去重，错过横幅窗口的玩家跳过这次欢呼。 [播放入口](../../Source/HAL_Future_Creation/HALRoomComponent.cpp) |
+| `DA_Ability_Car06_PolicePursuit → FX.SirenSound` | `SW_PursuitSiren` | 追缉车上的 3D 警笛循环，已有音量、内半径和衰减距离。 [播放入口](../../Source/HAL_Future_Creation/HALPolicePursuitPresentation.cpp) |
+| `DA_Ability_Car09_WaterCannon → Siren` | `SW_FireSiren` | 消防车上的 3D 高低双音警号，已有音量和距离配置。 [播放入口](../../Source/HAL_Future_Creation/HALWaterCannonPresentation.cpp) |
+| `DA_Ability_Car12_Batarang → PinSignal` | `SW_PinSignal` | 挂镖成功后仅施放者听一次 2D 确认音。它和目标车上的金属扎入声有不同听众。 [播放入口](../../Source/HAL_Future_Creation/HALBatarangPresentation.cpp) |
+| `DA_MatchFever → CrowdCheer` | `SW_FeverCheer` | 本地 2D 入场欢呼，依据回合与横幅有效窗口去重，错过横幅窗口的玩家跳过这次欢呼。 [播放入口](../../Source/HAL_Future_Creation/HALRoomComponent.cpp) |
 
-## 配置与联机播放约定（提议）
+## 配置与联机播放
 
-- **每个接口至少可配声音和音量。** 声音引用使用 `USoundBase`，可填 Sound Wave、Sound Cue 等可播放资源，留空即可静音。世界声支持距离衰减，循环支持淡入淡出。冷却、并发上限、音高变化在会重复或连续播放的项目上开放。距离用厘米，冷却与淡入淡出用秒。动力、轮胎、技能与球、机关、观众与礼花可分组调音量。
+- **每个接口至少可配声音和音量。** 声音引用使用 `USoundBase`，可填 Sound Wave、Sound Cue 等可播放资源，留空即可静音。世界声支持距离衰减，循环支持淡入淡出。`RetriggerSeconds` 调同源短音的最小间隔，`FadeSeconds` 调循环淡入淡出。距离用厘米，时间用秒。驾驶与技能状态驱动音高。已有四个字段沿用各自的播放参数。
 - **位置与听众。** 发射、碰撞、爆炸和穿门按世界位置播放，附近车手与观战镜头按距离听见。导弹屏外预警只给被锁定者，挂镖确认只给施放者。私人提示在换车、切观战或目标失效时停止。优先保留本人面对的导弹、炸弹引信、弹簧拳前摇，让看台和远处发动机在这些声音出现时稍退。
-- **触发与去重。** 权威状态确认命中、扣血、传送、转交和爆炸。一次性事件带上来源、位置、事件编号及服务端时刻，需要时附受影响玩家与强度。每个本地视角只播放一次，Listen 主机也走这条路径。若施放者用本地预测先播起手音，按同一动作编号合并后到的确认。以爆炸球打中两辆车为例，世界里是一声爆炸，两个确实扣血的玩家各自可听一声受击，观众最多欢呼一次。
+- **触发与去重。** 权威状态确认命中、扣血、传送、转交和爆炸。确认的世界短音走单次多播，本地按来源、用途和冷却限频。复用阶段复制的声音按服务端起始时刻去重。受伤、治疗、回正点按和追缉预警由目标控制器接收，被挂镖者和屏外导弹则由本地所有权与威胁状态判定。以爆炸球打中两辆车为例，世界里是一声爆炸，两个确实扣血的玩家各自可听一声受击，观众最多欢呼一次。
 - **持续声跟实体，重复接触要限频。** 车、球和独立技能各自拥有循环。穿门后移动声源，状态结束或 Actor 销毁时收音。晚加入或重新进入相关范围时，按当前阶段和服务器时间续播引信、风柱、警笛等循环，跳过已经过去的一次性声音。Dedicated Server 只产生事实，播放在有听众的客户端进行。
 - **后续验收用听众做交叉检查。** 在正式图分别从施放者、被命中者、附近第三辆车和观战位试听。重点核对主机有没有双响、导弹出入屏是否及时收音、转交后引信是否连续、堵门时对门是否安静，以及 Fever 欢呼中能否听清来袭提示。
 
@@ -127,8 +127,22 @@
 2. **被钉者私人警告列入首轮。** 被挂镖瞬间响一次，和施放者的成功提示采用容易区分的节奏。能随时手动引爆，因此传达的是“你身上有镖”。
 3. **首版声音采用未来感、Party Game 的体育赛场风格。** 首轮先对齐动力拉转、Car06 警笛和看台烟花的音色。警笛保留可辨认的高低呼应，重做音头、扫频和循环衔接，再和原版以相近响度对比。四人混音时从被挂镖者、被导弹锁定者视角试听，检验发动机、警号和欢呼叠加时私人提示的清晰度。
 
-**看台烟花首测摆法（提议）**　在四段看台前缘先放四个可单独移动、转向的演出点。窄直金白火花从座区边缘斜向场内上方，顶端散成细星。开场取比赛从 `Countdown` 进入 `Playing` 的一拍，短促齐发。Fever 随入场欢呼以两对点位错拍喷发，两种节奏各播一组。用中场与靠边的默认跟车镜头实拍，调整出镜长度、亮度与覆盖位置，让球轨迹和场地预警清楚可读。礼花的游戏表现不参与碰撞和伤害。
+**看台烟花点位。** `MVPB_Match` 的 `Presentation/Match Fireworks` 内有四个 `StageSpark_*`，可单独移动、转向。局部 +X 朝场内，`Elevation` 控制仰角，`SparkSpeed` 控制喷速，`JetSeconds` 控制持续时间。窄直金白火花从座区边缘斜向场内上方，顶端散成细星。开场取比赛从 `Countdown` 进入 `Playing` 的一拍，短促齐发。Fever 随入场欢呼以两对点位错拍喷发，两种节奏各播一组。用中场与靠边的默认跟车镜头实拍，调整出镜长度、亮度与覆盖位置，让球轨迹和场地预警清楚可读。礼花的游戏表现不参与碰撞和伤害。
 
-**正式车型挂载范围待定。** Car10 的设计归属是钩锁、Car11 是滑油。两种技能的声音均属首轮。待确认的是此次是否同步修改正式车型的技能授予，以便从选车直接验收。
+**素材维护。** 原创合成脚本位于 `Tools/MatchAudio/GenerateSounds.py`。`ConfigureMatchAudio.py` 是首版建库脚本，会重新导入并设置首版混音参数。日常改音色可在对应 DA 替换 `Sound`，改响度调 `Volume`，换源文件可用编辑器的 Reimport。`VerifyMatchAudio.py` 可在独立编辑器的 Python 命令行只读复核已保存的首版资产并输出 `Saved/MatchAudio/BankReadback.json`。
 
-**核对方式**　通过 UE 编辑器命令行只读加载正式目录的 12 份车型 Definition、比赛 PlayerState、含五种球型的供给配置与比赛图，交叉检查工程声音资产的引用方和 C++ 播放入口。四个已接字段均读到实际声音引用。当前证据覆盖资产绑定和播放条件。实际听感、衰减距离与四人混音待带声实测。
+**素材复查。** UE 5.8.3 独立进程从 81 份已保存的 Sound Wave 导出 PCM，逐声道对照原 WAV，并核对每个资产的重新导入路径。采样率均为 48 kHz，声道数、样本数一致，16 位样本最大差为一个量化单位。16 条循环通过接缝检查，全部 81 条通过非静音、峰值和内容唯一性检查。77 项配置和四个沿用字段均能解析，Car10／11 技能、四个点位的朝向及材质均从正式资产读回。只读验证运行结果为 0 错误、0 警告。
+
+## 2026-12-01 运行复查
+
+| 场景 | 方法与实测结果 |
+|---|---|
+| 连续施放烟幕和滑油 | 用正式技能配置在同一辆车上各起两次效果。声音各随本次施放的实体管理、声源跟随车身。销毁较早的实体后，后一次的声音继续播放，销毁后一次实体时才收音。 |
+| 私人提示 | 飞镖用 60 ms 主机出站延迟，客户端钉中主机，双方各收到一次掷出、扎入和爆炸，只有被钉的主机收到私人警告。导弹用 80 ms 主机出站延迟，锁定客户端，屏外提示只到达该客户端。世界命中声在两端各响一次。 |
+| 四人换图连赛 | 四个本地进程走正式 Exhibition 流程，打完两局并返房。公共球声直接使用本地配置，有独立声音的球型通过稳定资产路径传递覆盖项。修复后四端各通过 1 次，无测试警告，两局主球触地和开场四束烟花在每端均有记录。首局测试会提前返房，第二局完整播到火星尾声。 |
+| 开场与 Fever | 正式比赛图用 D3D12 和实际音频设备运行。开场四点齐发，Fever 第二对延后 0.42 秒，重复通知只播一轮。比赛结束后观众循环停止。约 7.6 秒的 48 kHz 立体声主混音录音有信号，未出现满幅削波。中场与近看台各拍一帧，靠边的跟车视角能看到斜入场内的窄束火花。 |
+| 构建与入包 | UE 5.8.3 Win64 Development 的 Editor 和 Game 均编译成功。66 项相关自动化通过，正式图声画回归 1/1。Windows Cook 成功，成品资产注册表含全部 81 份声音、音效库和喷束材质。Cook 保留了此前同图已有的一条 `WAITING` 文本本地化警告。 |
+
+本机报告在 `Saved/MatchAudio`，其中 `BankReadback.json` 可查每份原音与导出的对照，`StagePlayback/StageMix.wav` 可试听实机输出。控制台运行 `Automation RunTests HAL.RenderSmoke.MatchAudio.StageAndAudience` 可复测声画、循环清理并重新录音。测试使用正式比赛图、Listen GameMode 和音频设备。在后台离屏录制时，测试进程设置 `au.DisableAppVolume 1` 以免失去窗口焦点后系统静音。四人同时开技能时，警告与人群的相对响度仍留给团队真人试听。
+
+Editor 复建使用 `BuildAndLaunch.cmd -NoLaunch -NoPopup`。为确认非编辑器模块也能链接，另行调用同一引擎的 `Engine/Build/BatchFiles/Build.bat HAL_Future_Creation Win64 Development -Project=D:/HAL_Future_Creation/HAL_Future_Creation.uproject -WaitMutex -NoHotReload -NoLiveCoding -Log=D:/HAL_Future_Creation/Saved/MatchAudio/GameBuildFinal.log`。

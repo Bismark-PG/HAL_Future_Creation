@@ -1,4 +1,5 @@
 #include "HALBullChargeComponent.h"
+#include "HALMatchAudio.h"
 #include "HALBullChargeAbility.h"
 #include "HALVehiclePresentationComponent.h"
 #include "HALBattleTopComponent.h"
@@ -187,6 +188,7 @@ bool UHALBullChargeComponent::Start(UHALAbilitySystemComponent& ASC, UHALBullCha
 	}
 	// Commit motion only after the held-ball transaction succeeds. A rejected launch
 	// must retain the previous motion/recovery rather than publish a cancelled charge.
+	HALSound::Broadcast(Pawn,EHALMatchSound::ChargeStart,Pawn->GetActorLocation());
 	Bridge->SetOverdriveMotion(Motion);
 	VisualState.FX = InConfig.FX;
 	VisualState.DurationSeconds = InConfig.Motion.DurationSeconds;

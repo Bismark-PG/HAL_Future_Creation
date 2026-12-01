@@ -1,10 +1,12 @@
 #include "HALHealingAreaReceiver.h"
+#include "HALMatchAudio.h"
 #include "HALAbilitySystemComponent.h"
 #include "HALGameplayTags.h"
 #include "HALHealthAttributeSet.h"
 #include "HALExpandingHealingArea.h"
 #include "GameplayEffectExtension.h"
 #include "GameFramework/Actor.h"
+#include "GameFramework/Pawn.h"
 #include "HAL/IConsoleManager.h"
 
 static TAutoConsoleVariable<int32> CVarHALHealingAreaLog(TEXT("hal.HealingAreaLog"), 0,
@@ -93,13 +95,14 @@ void UHALHealingAreaReceiver::HealthChanged(const FOnAttributeChangeData& Data)
 {
 	// Synchronous death cleanup prevents a queued periodic pulse from reviving the eliminated Avatar.
 	if (Data.NewValue <= 0.f) { ClearForOwnerExit(); }
-#if !UE_BUILD_SHIPPING
 	// Attribute delegates carry the actual clamped HP delta and the GE that caused it.
 	// Another skill's heal, base-value reset or MaxHP change must not look like an area pulse.
 	if (!CanHeal() || Data.Attribute != UHALHealthAttributeSet::GetCurrentHPAttribute()
 		|| Data.NewValue <= Data.OldValue || !Data.GEModData
 		|| Data.GEModData->EffectSpec.GetContext().GetSourceObject() != this
 		|| !Data.GEModData->EffectSpec.Def || !Data.GEModData->EffectSpec.Def->IsA<UHALHealingAreaEffect>()) { return; }
+	HALSound::Broadcast(GetOwner(),EHALMatchSound::HealingReceived,GetOwner()->GetActorLocation(),1.f,Cast<APawn>(GetOwner()));
+#if !UE_BUILD_SHIPPING
 	AHALExpandingHealingArea* DebugArea = nullptr;
 	for (const auto& Pair : Sources)
 	{

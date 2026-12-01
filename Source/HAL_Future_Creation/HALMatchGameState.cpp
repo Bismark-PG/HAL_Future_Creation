@@ -1,11 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "HALMatchGameState.h"
+#include "HALMatchAudio.h"
 
 #include "Net/UnrealNetwork.h"
 #include "HALRoomComponent.h"
 #include "HALMatchBallLifecycle.h"
 #include "HALSpecialBallPad.h"
+#include "HALStageSparkFountain.h"
 
 AHALMatchGameState::AHALMatchGameState()
 {
@@ -18,6 +20,7 @@ void AHALMatchGameState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& O
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(AHALMatchGameState, MatchPhase);
+	DOREPLIFETIME(AHALMatchGameState, PlayingStartedAt);
 }
 
 void AHALMatchGameState::SetMatchPhase(const EHALMatchPhase NewPhase)
@@ -28,13 +31,36 @@ void AHALMatchGameState::SetMatchPhase(const EHALMatchPhase NewPhase)
 	}
 
 	MatchPhase = NewPhase;
+	PlayingStartedAt = NewPhase == EHALMatchPhase::Playing ? GetServerWorldTimeSeconds() : -1.;
 	MatchBall->SetPlaying(NewPhase == EHALMatchPhase::Playing);
 	SpecialBallSupply->SetPlaying(NewPhase == EHALMatchPhase::Playing);
 	OnRep_MatchPhase();
 	ForceNetUpdate();
 }
 
+void AHALMatchGameState::MulticastMatchSound_Implementation(EHALMatchSound Id, FVector_NetQuantize Point, float Volume, AActor* Source, const TSoftObjectPtr<UHALSoundProfile>& OverrideProfile)
+{
+	if (GetNetMode() == NM_DedicatedServer) { return; }
+	const UHALSoundProfile* Profile = OverrideProfile.IsNull() ? nullptr : OverrideProfile.LoadSynchronous();
+	if (Id == EHALMatchSound::CrowdReaction)
+	{
+		if (MatchPhase==EHALMatchPhase::Playing)
+		{
+			if (auto* Mixer=HALSound::Get(this)) { Mixer->Shot(this,Id,Point,Volume,true,Profile); }
+		}
+	}
+	else { HALSound::At(Source ? Source : this,Id,Point,Volume,Profile); }
+}
+
 void AHALMatchGameState::OnRep_MatchPhase()
 {
+	const bool bPlaying = MatchPhase==EHALMatchPhase::Playing;
+	HALSound::Loop(this,EHALMatchSound::CrowdLoop,bPlaying ? (Room && Room->GetActiveFever() ? 1.f : .66f) : 0.f,1.f,true);
+	OnRep_PlayingStartedAt();
 	OnMatchPhaseChanged.Broadcast(MatchPhase);
+}
+
+void AHALMatchGameState::OnRep_PlayingStartedAt()
+{
+	if (MatchPhase==EHALMatchPhase::Playing) { AHALStageSparkFountain::Celebrate(GetWorld(),PlayingStartedAt,false); }
 }

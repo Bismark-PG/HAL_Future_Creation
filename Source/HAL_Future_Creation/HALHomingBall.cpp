@@ -1,4 +1,5 @@
 #include "HALHomingBall.h"
+#include "HALMatchAudio.h"
 
 #include "TestVehiclePawn.h"
 #include "Components/SphereComponent.h"
@@ -213,6 +214,7 @@ void AHALHomingBall::RefreshFlightVisual()
 {
 	if (GetNetMode() == NM_DedicatedServer) { return; }
 	const bool bFlying = Flight.Started >= 0.;
+	if (!bFlying) { HALSound::Loop(this,EHALMatchSound::MissileMotorLoop,0.f); }
 	Exhaust->SetVisibility(bFlying);
 	SetActorTickEnabled(bFlying);
 }
@@ -224,6 +226,7 @@ void AHALHomingBall::Tick(float DeltaSeconds)
 	if (!Type || Flight.Started < 0.) { return; }
 	const double Age = FMath::Max(0., ServerNow() - Flight.Started);
 	const float Gain = Type->SpeedFraction(Age);
+	HALSound::Loop(this,EHALMatchSound::MissileMotorLoop,.62f+.38f*Gain,.78f+.68f*Gain,false,Type);
 	const float Flutter = 1.f + .07f * FMath::Sin(float(Age) * 31.f);
 	Exhaust->SetRelativeScale3D(FVector(Type->ExhaustLength * (.24f + .76f * Gain) * Flutter, Flutter, Flutter));
 }

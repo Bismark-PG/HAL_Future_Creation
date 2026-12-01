@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "VehicleHealthComponent.h"
+#include "HALMatchAudio.h"
+#include "GameFramework/Pawn.h"
 
 #include "AbilitySystemGlobals.h"
 #include "HALAbilitySystemComponent.h"
@@ -93,6 +95,15 @@ float UVehicleHealthComponent::GetMaxHP() const
 
 void UVehicleHealthComponent::HandleAttributeChanged(const FOnAttributeChangeData& Data)
 {
+	if (GetOwner()->HasAuthority() && Data.Attribute==UHALHealthAttributeSet::GetCurrentHPAttribute() && IsHealthReady() && Data.OldValue>0.f && Data.NewValue<Data.OldValue)
+	{
+		HALSound::Broadcast(GetOwner(),EHALMatchSound::DamageTaken,GetOwner()->GetActorLocation(),1.f,Cast<APawn>(GetOwner()));
+		if (Data.NewValue<=0.f)
+		{
+			HALSound::Broadcast(GetOwner(),EHALMatchSound::Eliminated,GetOwner()->GetActorLocation());
+			HALSound::Broadcast(GetOwner(),EHALMatchSound::CrowdReaction,GetOwner()->GetActorLocation());
+		}
+	}
 	if (bLogHealthChanges && Data.Attribute == UHALHealthAttributeSet::GetCurrentHPAttribute() && IsHealthReady())
 	{
 		UE_LOG(LogTemp, Log, TEXT("Vehicle %s GAS HP: %.1f -> %.1f"),

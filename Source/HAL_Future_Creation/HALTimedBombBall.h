@@ -108,6 +108,7 @@ private:
 	bool bFreeGravity = true;
 	FTimerHandle PatrolTimer, FuseTimer;
 	double LastPatrolTime = 0.;
+	int32 LastFuseBeat = INDEX_NONE;
 	double LastCollisionBatch = -1.;
 	bool bWatchingCollisions = false;
 };

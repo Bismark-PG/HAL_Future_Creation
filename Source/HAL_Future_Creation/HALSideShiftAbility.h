@@ -6,6 +6,7 @@
 #include "HALSideShiftMotion.h"
 #include "HALVehicleFXMount.h"
 #include "HALVehiclePresentationConfig.h"
+#include "HALMatchAudio.h"
 #include "HALSideShiftAbility.generated.h"
 
 class UNiagaraSystem;
@@ -40,7 +41,7 @@ struct HAL_FUTURE_CREATION_API FHALSideShiftFX
 };
 
 UCLASS(BlueprintType)
-class HAL_FUTURE_CREATION_API UHALSideShiftConfig : public UDataAsset
+class HAL_FUTURE_CREATION_API UHALSideShiftConfig : public UHALSoundProfile
 {
 	GENERATED_BODY()
 public:

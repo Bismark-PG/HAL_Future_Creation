@@ -3,11 +3,12 @@
 #include "Engine/DataAsset.h"
 #include "GameplayEffect.h"
 #include "HALHookThrowTypes.h"
+#include "HALMatchAudio.h"
 #include "HALHookThrowAbility.generated.h"
 
 class AHALHookThrow;
 UCLASS(BlueprintType)
-class HAL_FUTURE_CREATION_API UHALHookThrowConfig : public UDataAsset
+class HAL_FUTURE_CREATION_API UHALHookThrowConfig : public UHALSoundProfile
 {
 	GENERATED_BODY()
 public:

@@ -17,6 +17,7 @@
 #include "HALMatchGameMode.h"
 #include "HALPracticeRoomGameMode.h"
 #include "HALMatchGameState.h"
+#include "HALMatchAudio.h"
 #include "HALNetworkGameInstance.h"
 #include "HALDebugHUDWidget.h"
 #include "HALMatchHUDWidget.h"
@@ -40,6 +41,21 @@ AHALPlayerController::AHALPlayerController()
 {
 	bAutoManageActiveCameraTarget = true;
 }
+bool AHALPlayerController::GetAudioListenerAttenuationOverridePosition(FVector& OutLocation) const
+{
+	if (const auto* Car=Cast<ATestVehiclePawn>(GetPawn()); Car && GetViewTarget()==Car)
+	{
+		OutLocation=Car->GetActorLocation();
+		return true;
+	}
+	return Super::GetAudioListenerAttenuationOverridePosition(OutLocation);
+}
+
+void AHALPlayerController::ClientPrivateMatchSound_Implementation(APawn* Recipient, EHALMatchSound Sound, float Volume)
+{
+	if (GetPawn()==Recipient) { HALSound::Private(Recipient,Sound,Volume); }
+}
+
 void AHALPlayerController::SetupInputComponent()
 {
 	Super::SetupInputComponent();

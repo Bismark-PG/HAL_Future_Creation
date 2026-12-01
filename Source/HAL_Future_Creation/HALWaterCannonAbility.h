@@ -3,6 +3,7 @@
 #include "Engine/DataAsset.h"
 #include "HALImpactTypes.h"
 #include "HALVehicleUltimateAbility.h"
+#include "HALMatchAudio.h"
 #include "HALWaterCannonAbility.generated.h"
 
 class AHALWaterCannon;
@@ -11,7 +12,7 @@ class UMaterialInterface;
 class USoundBase;
 
 UCLASS(BlueprintType)
-class HAL_FUTURE_CREATION_API UHALWaterCannonConfig : public UDataAsset
+class HAL_FUTURE_CREATION_API UHALWaterCannonConfig : public UHALSoundProfile
 {
 	GENERATED_BODY()
 public:

@@ -1,4 +1,5 @@
 #include "HALBlackHole.h"
+#include "HALMatchAudio.h"
 
 #include "ArcadeVehicleMovementComponent.h"
 #include "Components/SceneComponent.h"
@@ -313,6 +314,8 @@ void AHALBlackHole::UpdateField()
 	const double Elapsed = Age();
 	if (Elapsed < 0) { return; }
 	const EHALBlackHoleStage Stage = Settings.StageAt(Elapsed);
+	HALSound::Phase(this,EHALMatchSound::VortexOpen,StartedAt,GetActorLocation());
+	HALSound::Loop(this,EHALMatchSound::GravityLoop,Stage==EHALBlackHoleStage::Ended ? 0.f : 1.f,.84f+.30f*GetPreparationProgress());
 	if (!bPresented || PresentedStage != Stage)
 	{
 		bPresented = true;
@@ -328,7 +331,7 @@ void AHALBlackHole::UpdateField()
 	{
 		const int32 NextPulse = Settings.PulseIndexAt(Elapsed);
 		const bool bPulse = NextPulse > PulseIndex;
-		if (bPulse) { PulseIndex = NextPulse; ForceNetUpdate(); }
+		if (bPulse) { PulseIndex = NextPulse; ForceNetUpdate(); HALSound::Broadcast(this,EHALMatchSound::GravityPulse,GetActorLocation()); }
 		// Never stack missed pulses or accumulate an unbounded force after a stalled server frame.
 		ApplyAttraction(Elapsed, float(FMath::Clamp(Elapsed - LastUpdateAge, 0., .1)), bPulse);
 		LastUpdateAge = Elapsed;

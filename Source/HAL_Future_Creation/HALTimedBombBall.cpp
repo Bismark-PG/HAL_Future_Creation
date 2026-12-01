@@ -1,4 +1,5 @@
 #include "HALTimedBombBall.h"
+#include "HALMatchAudio.h"
 #include "ArcadeVehicleMovementComponent.h"
 #include "BallControlComponent.h"
 #include "HALAbilitySystemComponent.h"
@@ -228,6 +229,7 @@ bool AHALTimedBombBall::TryMount(ATestVehiclePawn& Target, AActor* Passer)
 	Transfer.From = Start;
 	Transfer.FromCar = Passer;
 	Transfer.To = &Target;
+	HALSound::Broadcast(this,Passer ? EHALMatchSound::BombTransfer : EHALMatchSound::BombMount,HoldTarget.GetLocation(),1.f,nullptr,Definition);
 	CommitContactHolder(Target);
 	PhysicsRoot->SetWorldLocation(HoldTarget.GetLocation(),false,nullptr,ETeleportType::TeleportPhysics);
 	const auto* Chassis = CastChecked<UPrimitiveComponent>(Target.GetRootComponent());
@@ -358,6 +360,12 @@ void AHALTimedBombBall::Paint()
 	const float Left = Armed ? FMath::Max(0., FuseEnd-Now) : Type()->FuseSeconds;
 	const float Urgency = Armed && Type()->UrgentSeconds > 0.f ? 1.f-FMath::Clamp(Left/Type()->UrgentSeconds,0.f,1.f) : 0.f;
 	const float Phase = Type()->FuseSeconds - Left + 1.5f*Type()->UrgentSeconds*Urgency*Urgency;
+	const int32 BeatIndex=FMath::FloorToInt(Phase);
+	if (Armed && Left>0.f && BeatIndex!=LastFuseBeat)
+	{
+		LastFuseBeat=BeatIndex;
+		HALSound::At(this,EHALMatchSound::FuseBeat,GetActorLocation(),.7f+.3f*Urgency,Type());
+	}
 	const float Beat = FMath::Pow(.5f+.5f*FMath::Cos(UE_TWO_PI*Phase),4.f);
 	AActor* Car = GetControlledBy();
 	float ArrivalOpening = 0.f, SeatFlash = 0.f;

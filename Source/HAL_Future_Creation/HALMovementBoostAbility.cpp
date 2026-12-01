@@ -1,4 +1,5 @@
 #include "HALMovementBoostAbility.h"
+#include "HALMatchAudio.h"
 #include "HALGameFlowPermissions.h"
 #include "HALAbilitySystemComponent.h"
 #include "HALAbilityTypes.h"
@@ -60,5 +61,6 @@ EHALUltimateStart UHALMovementBoostAbility::StartUltimate(FGameplayAbilitySpecHa
 	const auto Spec = MakeOutgoingGameplayEffectSpec(Handle, Info, Activation, MovementEffectClass, GetAbilityLevel(Handle, Info));
 	if (!Spec.IsValid() || !FMath::IsFinite(Spec.Data->GetDuration()) || Spec.Data->GetDuration() <= 0) { return EHALUltimateStart::Failed; }
 	ActiveUltimateEffect = ApplyGameplayEffectSpecToOwner(Handle, Info, Activation, Spec);
+	if (ActiveUltimateEffect.IsValid() && Info->AvatarActor.IsValid()) { HALSound::Broadcast(Info->AvatarActor.Get(),EHALMatchSound::BoostStart,Info->AvatarActor->GetActorLocation()); }
 	return ActiveUltimateEffect.IsValid() ? EHALUltimateStart::Completed : EHALUltimateStart::Failed;
 }

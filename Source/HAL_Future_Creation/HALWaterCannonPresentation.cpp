@@ -1,4 +1,5 @@
 #include "HALWaterCannon.h"
+#include "HALMatchAudio.h"
 
 #include "Components/AudioComponent.h"
 #include "Components/DynamicMeshComponent.h"
@@ -323,6 +324,18 @@ void AHALWaterCannon::Present()
 {
 	const float Age=FMath::Max(0.,ServerTime()-StartTime);
 	const bool bAlive=Age<Config->Duration;
+	HALSound::Loop(this,EHALMatchSound::WaterJetLoop,bAlive && View.bFlowing ? 1.f : 0.f,1.f,false,Config);
+	const bool bSplash=bAlive && View.bFlowing && !View.Contacts.IsEmpty();
+	if (bSplash)
+	{
+		const FHALWaterJetContact* Widest=&View.Contacts[0];
+		for (const auto& Contact : View.Contacts)
+		{
+			if (Contact.LastLane-Contact.FirstLane > Widest->LastLane-Widest->FirstLane) { Widest=&Contact; }
+		}
+		SplashSoundPosition->SetRelativeLocation(Widest->Point);
+	}
+	HALSound::Loop(this,EHALMatchSound::WaterContactLoop,bSplash ? 1.f : 0.f,1.f,false,Config,SplashSoundPosition);
 	if(!bSirenStarted&&Config->Siren&&bAlive)
 	{
 		Alarm->SetSound(Config->Siren);

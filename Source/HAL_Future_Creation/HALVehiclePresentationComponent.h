@@ -142,6 +142,8 @@ private:
 	float SuspensionDebugElapsed = 0;
 	float SpinDegrees[4] {};
 	FVector PreviousPosition = FVector::ZeroVector;
+	float LastDownwardSpeed = 0.f;
+	bool bHadWheelSupport = false;
 	float PublishElapsed = 0;
 	bool bHasSample = false;
 	bool bConfigured = false;

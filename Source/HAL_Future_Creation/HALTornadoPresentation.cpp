@@ -1,4 +1,5 @@
 #include "HALTornado.h"
+#include "HALMatchAudio.h"
 #include "NiagaraComponent.h"
 #include "NiagaraSystem.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -7,6 +8,10 @@
 
 void AHALTornado::UpdatePresentation(float)
 {
+	const double SoundAge = ServerTime()-State.StartServerTime;
+	const auto SoundPhase = State.Rules.Phase(SoundAge);
+	if (SoundPhase==EHALTornadoPhase::Gathering) { HALSound::Phase(this,EHALMatchSound::TornadoGather,State.StartServerTime,GetActorLocation()); }
+	HALSound::Loop(this,EHALMatchSound::TornadoLoop,SoundPhase==EHALTornadoPhase::Active ? 1.f : 0.f);
 	if (!FApp::CanEverRender() || GetNetMode() == NM_DedicatedServer || !GetWorld()->FXSystem.IsValid()
 		|| !State.FX.System || !State.FX.IsValid()) { return; }
 	const auto& FX = State.FX; const auto& R = State.Rules;

@@ -6,12 +6,13 @@
 #include "HALImpactTypes.h"
 #include "HALOverdriveMotion.h"
 #include "HALBullChargeFXTypes.h"
+#include "HALMatchAudio.h"
 #include "HALBullChargeAbility.generated.h"
 
 class UCurveFloat;
 
 UCLASS()
-class HAL_FUTURE_CREATION_API UHALBullChargeConfig : public UDataAsset
+class HAL_FUTURE_CREATION_API UHALBullChargeConfig : public UHALSoundProfile
 {
 	GENERATED_BODY()
 public:

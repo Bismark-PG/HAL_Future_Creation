@@ -1,4 +1,5 @@
 #include "HALSlipperyTrail.h"
+#include "HALMatchAudio.h"
 
 #include "ArcadeVehicleMovementComponent.h"
 #include "Components/PrimitiveComponent.h"
@@ -170,6 +171,7 @@ bool AHALSlipperyTrail::Start(const FHALSlipperyTrailShape& InShape, const FHALS
 	Area.Sway = Handling.Sway;
 	StartTime = ServerTime();
 	AddPoint(FirstPoint, FirstNormal, 0);
+	bPumpActive=true; OnRep_Pump();
 	UpdateReceivers(0);
 	GetWorldTimerManager().SetTimer(GameplayEndHandle, this, &ThisClass::FinishGameplay, Shape.LifetimeSeconds, false);
 	SetLifeSpan(Shape.LifetimeSeconds + Presentation.DissolveSeconds);
@@ -215,13 +217,27 @@ void AHALSlipperyTrail::UpdateTrail()
 		if (FindTailGround(*Vehicle, Emission, Shape, Ground, &Normal)) { AddPoint(Ground, Normal, Age); }
 		else { bLinkNext = false; }
 	}
+	const bool bPumping=Age<Emission.EmissionSeconds && Points.Num()<Emission.MaximumPoints && bLinkNext;
+	if (bPumpActive!=bPumping) { bPumpActive=bPumping; OnRep_Pump(); ForceNetUpdate(); }
 	UpdateReceivers(Age);
+}
+
+void AHALSlipperyTrail::OnRep_Owner()
+{
+	Super::OnRep_Owner();
+	OnRep_Pump();
+}
+
+void AHALSlipperyTrail::OnRep_Pump()
+{
+	HALSound::Loop(this,EHALMatchSound::OilLayLoop,bPumpActive && GetOwner() ? 1.f : 0.f,1.f,false,nullptr,GetOwner() ? GetOwner()->GetRootComponent() : nullptr);
 }
 
 void AHALSlipperyTrail::FinishGameplay()
 {
 	if (!HasAuthority() || bGameplayEnded) { return; }
 	bGameplayEnded = true;
+	if (bPumpActive) { bPumpActive=false; OnRep_Pump(); ForceNetUpdate(); }
 	GetWorldTimerManager().ClearTimer(GameplayEndHandle);
 	ClearReceivers();
 	OnGameplayEnded.Broadcast(this);
@@ -345,6 +361,7 @@ void AHALSlipperyTrail::EndPlay(const EEndPlayReason::Type Reason)
 	GetWorldTimerManager().ClearTimer(GameplayEndHandle);
 	ClearReceivers();
 	HideGroundMesh();
+	HALSound::Loop(this,EHALMatchSound::OilLayLoop,0.f);
 	Super::EndPlay(Reason);
 }
 
@@ -354,5 +371,6 @@ void AHALSlipperyTrail::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Ou
 	DOREPLIFETIME(AHALSlipperyTrail, Shape);
 	DOREPLIFETIME(AHALSlipperyTrail, StartTime);
 	DOREPLIFETIME(AHALSlipperyTrail, Points);
+	DOREPLIFETIME(AHALSlipperyTrail, bPumpActive);
 	DOREPLIFETIME(AHALSlipperyTrail, Presentation);
 }

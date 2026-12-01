@@ -3,10 +3,11 @@
 #include "Engine/DataAsset.h"
 #include "GameplayEffect.h"
 #include "HALTornadoTypes.h"
+#include "HALMatchAudio.h"
 #include "HALTornadoAbility.generated.h"
 class AHALTornado;
 UCLASS()
-class HAL_FUTURE_CREATION_API UHALTornadoConfig : public UDataAsset
+class HAL_FUTURE_CREATION_API UHALTornadoConfig : public UHALSoundProfile
 {
 	GENERATED_BODY()
 public:

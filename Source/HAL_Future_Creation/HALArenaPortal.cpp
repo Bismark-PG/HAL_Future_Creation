@@ -1,4 +1,5 @@
 #include "HALArenaPortal.h"
+#include "HALMatchAudio.h"
 
 #include "BallControlComponent.h"
 #include "BasicBallActor.h"
@@ -209,6 +210,8 @@ void AHALArenaPortal::MulticastPass_Implementation(FVector_NetQuantize10 EntryPo
 {
 	if (GetNetMode() == NM_DedicatedServer) { return; }
 	const float LocalTime = GetWorld()->GetTimeSeconds();
+	HALSound::At(this,EHALMatchSound::PortalEnter,EntryPoint);
+	if (IsValid(OtherGate)) { HALSound::At(OtherGate,EHALMatchSound::PortalExit,ExitPoint); }
 	PulseMembrane(EntryPoint, LocalTime);
 	if (IsValid(OtherGate)) { OtherGate->PulseMembrane(ExitPoint, LocalTime); }
 }
@@ -233,6 +236,7 @@ void AHALArenaPortal::ShowBlocked(float EntrySide)
 void AHALArenaPortal::MulticastBlocked_Implementation(bool bFront)
 {
 	Marker->SetCustomPrimitiveDataFloat(1, GetWorld()->GetTimeSeconds());
+	HALSound::At(this,EHALMatchSound::PortalBlocked,GetActorLocation());
 	Marker->SetCustomPrimitiveDataFloat(2, bFront ? 1.f : -1.f);
 }
 

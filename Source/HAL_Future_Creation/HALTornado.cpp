@@ -1,4 +1,5 @@
 #include "HALTornado.h"
+#include "HALMatchAudio.h"
 #include "HALArenaPortal.h"
 #include "HALTornadoAbility.h"
 #include "HALSlipperyTrail.h"
@@ -199,6 +200,7 @@ void AHALTornado::Contacts(const FVector& From, const FVector& To, float Horizon
 		Request.Hit.TargetActor = V; Request.Hit.TargetPhysicsBody = Body;
 		Request.Hit.ImpactNormal = -Direction; Request.Hit.ImpactPoint = Body->Bounds.Origin;
 		const auto Result = FCombatResolver::ResolveCombatHit(Action,Request);
+		if (Result.bHitAccepted) { HALSound::Broadcast(this,EHALMatchSound::TornadoLift,Body->Bounds.Origin); }
 		if (Result.bHitAccepted) { ++VehicleHitCount; LastAcceptedUpwardSpeed = Result.RuleMinimumUpwardSpeed; }
 		UE_CLOG(LogTornado.GetValueOnGameThread(),LogTemp,Log,TEXT("Tornado vehicle Target=%s Accepted=%d Tier=%d Up=%.1f"),*V->GetName(),Result.bHitAccepted,int32(Result.ImpactSummary.EffectiveTier),Result.RuleMinimumUpwardSpeed);
 	}

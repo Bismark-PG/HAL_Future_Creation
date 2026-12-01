@@ -1,4 +1,5 @@
 #include "VehicleRecoveryComponent.h"
+#include "HALMatchAudio.h"
 #include "HALRecoveryPromptWidget.h"
 #include "HALHookComponent.h"
 #include "HALGameFlowPermissions.h"
@@ -152,6 +153,7 @@ bool UVehicleRecoveryComponent::Start(const FVehicleStabilityObservation& Sample
 	{ Command.FallbackAxis = FVector::VectorPlaneProject(FVector::RightVector,Command.TargetUp).GetSafeNormal(); }
 	if (!Movement || !Movement->QueueRecovery(Command)) { return false; }
 	// Ball release belongs to the accepted physics action.
+	HALSound::Broadcast(GetOwner(),EHALMatchSound::RecoveryFlip,GetOwner()->GetActorLocation());
 	Status.Sequence = Command.Sequence; Status.Phase = EVehicleRecoveryPhase::Executing;
 	Status.LastOutcome = TEXT("Started"); Status.HoldProgress = 1; Clock.ResetAttempt();
 	Status.BlockReason = NAME_None;
@@ -250,8 +252,10 @@ void UVehicleRecoveryComponent::EvaluateRecovery(bool bPressed)
 	const bool bEligible = Status.BlockReason.IsNone();
 	const bool bBriefSupportLoss = Status.BlockReason == TEXT("NoGround") && Sample.Speed <= Rules.MaximumLinearSpeed
 		&& Sample.AngularSpeed <= FMath::DegreesToRadians(Rules.MaximumAngularSpeed);
+	const float PreviousPresses=Clock.Presses;
 	const bool bStart = Clock.Advance(Rules,bEligible,bBriefSupportLoss,bPressed,Delta);
 	Status.CooldownRemaining = Clock.Cooldown;
+	if (bPressed && (bStart || Clock.Presses>PreviousPresses)) { HALSound::Broadcast(GetOwner(),EHALMatchSound::RecoveryTap,GetOwner()->GetActorLocation(),.68f+.32f*FMath::Clamp(Clock.Presses/Rules.RequiredPresses,0.f,1.f),Cast<APawn>(GetOwner())); }
 	Status.HoldProgress = Clock.Presses / Rules.RequiredPresses;
 	Status.Phase = Clock.Cooldown > 0 ? EVehicleRecoveryPhase::Cooldown
 		: Clock.Presses > 0 ? EVehicleRecoveryPhase::Holding

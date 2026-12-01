@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/GameStateBase.h"
+#include "HALMatchAudio.h"
 #include "HALMatchGameState.generated.h"
 
 class UHALRoomComponent;
@@ -33,6 +34,7 @@ public:
 
 	EHALMatchPhase GetMatchPhase() const { return MatchPhase; }
 	void SetMatchPhase(EHALMatchPhase NewPhase);
+	UFUNCTION(NetMulticast, Unreliable) void MulticastMatchSound(EHALMatchSound Id, FVector_NetQuantize Point, float Volume, AActor* Source, const TSoftObjectPtr<UHALSoundProfile>& OverrideProfile);
 
 	UPROPERTY(BlueprintAssignable, Category = "Match")
 	FHALMatchPhaseChanged OnMatchPhaseChanged;
@@ -44,6 +46,8 @@ protected:
 	UPROPERTY(ReplicatedUsing = OnRep_MatchPhase, BlueprintReadOnly, Category = "Match")
 	EHALMatchPhase MatchPhase = EHALMatchPhase::WaitingForPlayers;
 
+	UPROPERTY(ReplicatedUsing=OnRep_PlayingStartedAt) double PlayingStartedAt = -1.;
+	UFUNCTION() void OnRep_PlayingStartedAt();
 	UFUNCTION()
 	void OnRep_MatchPhase();
 };
