@@ -9,6 +9,7 @@
 // Inputs are Custom node pins supplied by Tools/ComicDoodle/CreateComicDoodleAssets.py.
 //   UV      0..1
 //   Time    seconds
+//   Exposure  scene exposure scale (Eye Adaptation node)
 //   Color   launcher identity colour, linear (written once per launch by C++)
 //   Aspect  quad length over quad width (written every frame by C++)
 //   Ball    R = ball centre from the front edge, G = drawn ball radius, both in quad half widths (every frame by C++);
@@ -17,7 +18,9 @@
 //           the ball at the quad's front edge, G = whole length of the trail. A trail that bounced is one path with a bend:
 //           the leg the ball is on has R = 0 and is cut at the bounce point, each old leg starts there with the R the
 //           new leg stopped at, so heat, taper, streaks and wisps run straight through the bend. G = 0: the quad is the
-//           whole trail (no path).
+//           whole trail (no path). B = 1 when an older leg really joins at this quad's back edge; otherwise that edge is
+//           where the trail begins (the launch point), and it fades like any other border even if the flame would reach
+//           further: cut there without a fade, it showed as a hard line across the trail after every launch.
 //   Fade    1 while the trail is live; a trail left behind (the shot ended, or the ball bounced away from this path)
 //           runs it down to 0: the core burns out first, the flame thins to streaks, then those go too
 
@@ -85,7 +88,13 @@ if (ballR > 0.0 && db < 0.0)
 	float rim = length(float2(x, db)) / ballR - 1.0;
 	heat = max(heat, (CoreLevel + 0.1) * step(rim, max(WrapRim, 0.0)) * step(0.999, fade));
 }
-float hw = max(fwidth(heat), 1e-4);
+// Past the end of the body (and at the front edge without a ball) the envelope has no width: no flame there. Without
+// this, r jumps from ~1 to ~1000 between two pixel rows where halfW reaches zero, fwidth(heat) explodes on that row and
+// the edge smoothstep comes out near 0.5 across the whole quad: a 1-pixel line across the trail, plus a hair-thin
+// needle on the axis past the tip.
+if (halfW < 1e-3 && !(ballR > 0.0 && db < 0.0)) { heat = min(heat, EdgeLevel - 1.0); }
+// The edge softening is about one pixel of heat; it never needs to cover more than a fraction of the heat range.
+float hw = clamp(fwidth(heat), 1e-4, 0.2);
 float bodyMask = smoothstep(EdgeLevel - hw, EdgeLevel + hw, heat);
 float midMask = smoothstep(MidLevel - hw, MidLevel + hw, heat);
 float coreMask = smoothstep(CoreLevel - hw, CoreLevel + hw, heat);
@@ -157,6 +166,8 @@ for (int side = 0; side < 2; ++side)
 // Nothing drawn may touch the quad border, except where two legs of one path meet: there the flame must run through.
 float v = saturate(UV.y);
 float joinFront = onPath && Path.x > 0.0 ? 1.0 : 0.0;
-float joinBack = onPath && (lengthHW - ballC + max(Path.x, 0.0)) < tailLen - 0.05 ? 1.0 : 0.0;
+float joinBack = onPath && Path.z > 0.5 && (lengthHW - ballC + max(Path.x, 0.0)) < tailLen - 0.05 ? 1.0 : 0.0;
 float border = smoothstep(1.0, 0.94, abs(x)) * max(smoothstep(1.0, 0.97, v), joinBack) * max(smoothstep(0.0, 0.03, v), joinFront);
-return float4(rgb, saturate(alpha * border * saturate(Opacity) * saturate(fade * 4.0)));
+// Paint, not light: divided by the scene exposure, so the flame shows at the Brightness set here in every arena instead of
+// growing brighter (and blooming) wherever a dim arena opens the exposure up.
+return float4(rgb * max(Brightness, 0.0) / max(Exposure, 1e-4), saturate(alpha * border * saturate(Opacity) * saturate(fade * 4.0)));

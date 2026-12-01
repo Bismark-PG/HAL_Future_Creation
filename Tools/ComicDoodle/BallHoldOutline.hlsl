@@ -6,6 +6,7 @@
 // Inputs are Custom node pins supplied by Tools/ComicDoodle/CreateComicDoodleAssets.py.
 //   Scene14 scene colour, Scene1 scene depth, Scene13 custom depth, Scene25 custom stencil (at this pixel)
 //   Time    seconds
+//   Exposure  scene exposure scale (Eye Adaptation node)
 //   Target<n>Shape  stencil value, pop scale, body width as a share of the viewport height (written by C++)
 //   Target<n>Place  centre of the car in viewport UV, and how far from it the outline can reach (viewport heights)
 //   Target<n>Color  holder identity colour, linear
@@ -80,9 +81,15 @@ colours[0] = Target0Color; colours[1] = Target1Color; colours[2] = Target2Color;
 	// Faint wash between the car and the outer line.
 	float wash = outerLo * saturate(FillOpacity);
 
-	// Scene colour is pre-exposed at this point of the frame, so the paint is too: it then reads like the rings in the world.
-	float3 paint = colours[t] * max(FillGain, 0.0) * ResolvedView.PreExposure;
-	float3 mid = lerp(colours[t], float3(1.0, 1.0, 1.0), saturate(MidLift)) * max(FillGain, 0.0) * ResolvedView.PreExposure;
+	// Paint, not light. Inside a post process material that runs before the tone mapper the engine hands over scene colour
+	// with the pre-exposure taken out, and puts it back on what the material returns (PostProcessMaterialShaders.usf). So
+	// colours here are plain scene values, the same as the emissive of the rings in the world, and like those rings the
+	// paint is divided by the scene exposure: it then shows at the Brightness set here in every arena. (Multiplying by the
+	// pre-exposure here, as this did at first, applied the exposure twice: the outline burnt out wherever a dim arena opened
+	// the exposure up, and never matched the ring round the ball.)
+	float level = max(FillGain, 0.0) * max(Brightness, 0.0) / max(Exposure, 1e-4);
+	float3 paint = colours[t] * level;
+	float3 mid = lerp(colours[t], float3(1.0, 1.0, 1.0), saturate(MidLift)) * level;
 	float alpha = saturate(max(max(inner, outer), wash)) * saturate(Opacity);
 	result = lerp(result, lerp(paint, mid, inner), alpha);
 }

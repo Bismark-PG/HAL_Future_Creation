@@ -8,6 +8,7 @@
 //   Aspect  quad length over width (written by C++)
 //   Time    seconds
 //   Color   holder identity colour, linear (written once per capture by C++)
+//   Exposure  scene exposure scale (Eye Adaptation node)
 
 float2 uv = FlipAxes > 0.5 ? UV.yx : UV;
 // In half widths of the quad, so nothing is stretched: x from -Aspect at the tail end to +Aspect at the front, y -1..1 across.
@@ -71,4 +72,6 @@ int layers = int(clamp(round(FlowLayers), 0.0, 4.0));
 float around = flow * saturate(FlowOpacity) * step(0.0005, FlowLine) * (1.0 - body);
 float alpha = body + max(aura, around);
 rgb = lerp(paint, rgb, body);
-return float4(rgb, saturate(alpha * saturate(Opacity)));
+// Paint, not light: divided by the scene exposure, so the arrow shows at the Brightness set here in every arena instead of
+// growing brighter (and blooming) wherever a dim arena opens the exposure up.
+return float4(rgb * max(Brightness, 0.0) / max(Exposure, 1e-4), saturate(alpha * saturate(Opacity)));

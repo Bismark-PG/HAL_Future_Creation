@@ -496,7 +496,7 @@ void UHALBallComicFXComponent::SpawnTrailGhost(const FHALBallComicFXConfig& Comi
 	}
 	if (!ComicConfig.TrailWedgePathParameter.IsNone())
 	{
-		Instance->SetVectorParameterValue(ComicConfig.TrailWedgePathParameter, FLinearColor(TrailQuadPath.X, TrailQuadPath.Y, 0.f, 0.f));
+		Instance->SetVectorParameterValue(ComicConfig.TrailWedgePathParameter, FLinearColor(TrailQuadPath.X, TrailQuadPath.Y, TrailQuadJoin, 0.f));
 	}
 	if (!ComicConfig.TrailWedgeFadeParameter.IsNone()) { Instance->SetScalarParameterValue(ComicConfig.TrailWedgeFadeParameter, 1.f); }
 	TrailGhostComponents[Slot]->SetVisibility(true);
@@ -535,6 +535,15 @@ void UHALBallComicFXComponent::ReleaseTrailPath(float Seconds)
 	}
 }
 
+bool UHALBallComicFXComponent::HasOlderPathLeg(double StartCm) const
+{
+	for (const FHALBallTrailGhost& Ghost : TrailGhosts)
+	{
+		if (Ghost.bPath && Ghost.PathStartCm > StartCm) { return true; }
+	}
+	return false;
+}
+
 void UHALBallComicFXComponent::UpdateTrailPath(const FHALBallComicFXConfig& ComicConfig, float DrawnRadius, double PathRunCm)
 {
 	for (int32 Index = 0; Index < TrailGhosts.Num(); ++Index)
@@ -558,7 +567,11 @@ void UHALBallComicFXComponent::UpdateTrailPath(const FHALBallComicFXConfig& Comi
 		Instance->SetVectorParameterValue(ComicConfig.TrailWedgeColorParameter, TrailColour);
 		Instance->SetScalarParameterValue(ComicConfig.TrailWedgeAspectParameter, Aspect);
 		if (!ComicConfig.TrailWedgeBallParameter.IsNone()) { Instance->SetVectorParameterValue(ComicConfig.TrailWedgeBallParameter, FLinearColor(0.f, 0.f, 0.f, 0.f)); }
-		if (!ComicConfig.TrailWedgePathParameter.IsNone()) { Instance->SetVectorParameterValue(ComicConfig.TrailWedgePathParameter, FLinearColor(Path.X, Path.Y, 0.f, 0.f)); }
+		if (!ComicConfig.TrailWedgePathParameter.IsNone())
+		{
+			const float Join = HasOlderPathLeg(Ghost.PathStartCm) ? 1.f : 0.f;
+			Instance->SetVectorParameterValue(ComicConfig.TrailWedgePathParameter, FLinearColor(Path.X, Path.Y, Join, 0.f));
+		}
 		if (!ComicConfig.TrailWedgeFadeParameter.IsNone()) { Instance->SetScalarParameterValue(ComicConfig.TrailWedgeFadeParameter, 1.f); }
 		Component->SetVisibility(true);
 	}
@@ -616,9 +629,13 @@ void UHALBallComicFXComponent::UpdateTrailWedge(const FHALBallComicFXConfig& Com
 	const bool bDrawn = ResolveDrawnBall(DrawnCentre, DrawnRadius);
 	const FVector Velocity = Ball->GetVelocity();
 	const bool bQuad = IsValid(TrailWedgeComponent) && IsValid(TrailWedgeInstance);
+	// Only a ball above the trail's speed gate has a direction worth keeping. The trail starts in the frame the state turns
+	// Launched, when the ball can still be all but at rest; the direction of that drift, compared with the shot one frame
+	// later, read as a bounce at the launch point and drew a leg off at an angle.
+	const bool bMoving = bDrawn && HALBallComicFX::TrailLength(ComicConfig, DrawnRadius, Velocity) >= 0.;
 	// A bounce: the trail is one path that bends here. What is drawn so far becomes an old leg that starts at this point;
 	// the leg the ball is on starts again from nothing and the two always meet at the bounce point.
-	if (bTrailHasDirection && HALBallComicFX::IsTrailBounce(ComicConfig, TrailDirection, Velocity))
+	if (bMoving && bTrailHasDirection && HALBallComicFX::IsTrailBounce(ComicConfig, TrailDirection, Velocity))
 	{
 		for (FHALBallTrailGhost& Ghost : TrailGhosts)
 		{
@@ -637,8 +654,11 @@ void UHALBallComicFXComponent::UpdateTrailWedge(const FHALBallComicFXConfig& Com
 	const FVector Ground(Velocity.X, Velocity.Y, 0.);
 	if (!Velocity.ContainsNaN() && !Ground.IsNearlyZero())
 	{
-		TrailDirection = Ground.GetUnsafeNormal();
-		bTrailHasDirection = true;
+		if (bMoving)
+		{
+			TrailDirection = Ground.GetUnsafeNormal();
+			bTrailHasDirection = true;
+		}
 		TrailRunCm += Ground.Size() * FMath::Max(DeltaTime, 0.f);
 	}
 	if (IsValid(TrailShellComponent) && IsValid(TrailShellInstance))
@@ -684,9 +704,11 @@ void UHALBallComicFXComponent::UpdateTrailWedge(const FHALBallComicFXConfig& Com
 		TrailQuadAspect = Aspect;
 		TrailQuadBall = BallOnQuad;
 		TrailQuadPath = FVector2f(0.f, HalfWidth > KINDA_SMALL_NUMBER ? float(TrailLengthCm / HalfWidth) : 0.f);
+		// Until the ball has bounced, nothing lies behind this leg: its back edge is the launch point and must fade.
+		TrailQuadJoin = HasOlderPathLeg(-1.) ? 1.f : 0.f;
 		if (!ComicConfig.TrailWedgePathParameter.IsNone())
 		{
-			TrailWedgeInstance->SetVectorParameterValue(ComicConfig.TrailWedgePathParameter, FLinearColor(TrailQuadPath.X, TrailQuadPath.Y, 0.f, 0.f));
+			TrailWedgeInstance->SetVectorParameterValue(ComicConfig.TrailWedgePathParameter, FLinearColor(TrailQuadPath.X, TrailQuadPath.Y, TrailQuadJoin, 0.f));
 		}
 		TrailWedgeComponent->SetVisibility(true);
 	}

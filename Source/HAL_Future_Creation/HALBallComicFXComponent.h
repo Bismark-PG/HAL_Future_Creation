@@ -142,6 +142,8 @@ private:
 	/** Old legs stop following the path: they dissolve over Seconds where they are, or vanish at once for zero. */
 	void ReleaseTrailPath(float Seconds);
 	void UpdateTrailPath(const FHALBallComicFXConfig& ComicConfig, float DrawnRadius, double PathRunCm);
+	/** True when a leg of the live path starts further back along it than StartCm, so it joins at that leg's back edge. */
+	bool HasOlderPathLeg(double StartCm) const;
 	/** Freezes the flame shell where it is and dissolves it over Seconds. */
 	void BeginShellFade(const FHALBallComicFXConfig& ComicConfig, float Seconds);
 	void UpdateTrailFades(const FHALBallComicFXConfig& ComicConfig, float DeltaTime);
@@ -204,6 +206,8 @@ private:
 	/** One entry per ghost component. */
 	TArray<FHALBallTrailGhost> TrailGhosts;
 	FVector2f TrailQuadPath = FVector2f::ZeroVector;
+	/** 1 while an older leg of the path joins the live quad's back edge (the ball bounced since launch), else 0. */
+	float TrailQuadJoin = 0;
 	/** Whole trail length, blended toward what the speed gives. */
 	double TrailLengthCm = 0;
 	bool bTrailLengthValid = false;

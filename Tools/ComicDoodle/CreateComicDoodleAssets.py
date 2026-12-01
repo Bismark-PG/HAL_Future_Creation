@@ -52,14 +52,14 @@ BLACK = unreal.LinearColor(0.0, 0.0, 0.0, 1.0)
 
 # Parameter name, HLSL pin, default, slider minimum, slider maximum, parameter group.
 ARROW = {
-    'marker': 'HAL Ball Aim Arrow v4 (round chevron, forward energy flow)',
+    'marker': 'HAL Ball Aim Arrow v5 (round chevron, forward energy flow, exposure-free paint)',
     'material': '/Game/Assets/FX/Materials/M_FX_BallAimArrow',
     'instance': '/Game/Assets/FX/Materials/MI_FX_BallAimArrow',
     'hlsl': 'Tools/ComicDoodle/BallAimArrow.hlsl',
     'usage': None,
     # The ground quad must be cut by cars standing on it, so depth testing stays on.
     'disable_depth_test': False,
-    'sources': ('UV', 'Time'),
+    'sources': ('UV', 'Time', 'Exposure'),
     'scalars': (
         ('FX_FlipAxes', 'FlipAxes', 0.0, 0.0, 1.0, '01 Mesh Mapping'),     # 1 when the quad's V runs along its +X
         ('FX_Reverse', 'Reverse', 0.0, 0.0, 1.0, '01 Mesh Mapping'),       # 1 when the mapped axis runs tip to tail
@@ -78,8 +78,9 @@ ARROW = {
         ('FX_MidLift', 'MidLift', 0.35, 0.0, 1.0, '04 Bands'),             # pale band toward white
         ('FX_AuraWidth', 'AuraWidth', 0.08, 0.01, 0.4, '05 Aura'),
         ('FX_AuraStrength', 'AuraStrength', 0.2, 0.0, 1.0, '05 Aura'),
-        ('FX_FillGain', 'FillGain', 1.05, 0.0, 8.0, '06 Color'),
-        ('FX_CoreGain', 'CoreGain', 1.15, 0.0, 8.0, '06 Color'),
+        ('FX_FillGain', 'FillGain', 1.0, 0.0, 8.0, '06 Color'),
+        ('FX_CoreGain', 'CoreGain', 1.0, 0.0, 8.0, '06 Color'),
+        ('FX_Brightness', 'Brightness', 1.0, 0.0, 2.0, '06 Color'),  # shown level of the colour whatever the arena's exposure: 1 is the colour as picked, above 1 glows
         ('FX_Opacity', 'Opacity', 0.88, 0.0, 1.0, '06 Color'),
         ('FX_FlowLayers', 'FlowLayers', 3.0, 0.0, 4.0, '07 Energy Flow'),   # thin chevrons streaming forward at once (whole number)
         ('FX_FlowSpeed', 'FlowSpeed', 0.5, 0.0, 4.0, '07 Energy Flow'),   # passes per second of each one
@@ -161,13 +162,13 @@ WEDGE = {
 # wisps, lightning sparks. Also needs FX_Ball (UHALBallComicFXSettings TrailWedgeBallParameter).
 # The default trail since 2026-11-27; WEDGE stays authored as an alternative style.
 COMET = {
-    'marker': 'HAL Ball Trail Comet v1 (anime fireball streak)',
+    'marker': 'HAL Ball Trail Comet v2 (anime fireball streak, exposure-free paint)',
     'material': '/Game/Assets/FX/Materials/M_FX_BallTrailComet',
     'instance': '/Game/Assets/FX/Materials/MI_FX_BallTrailComet',
     'hlsl': 'Tools/ComicDoodle/BallTrailComet.hlsl',
     'usage': None,
     'disable_depth_test': False,
-    'sources': ('UV', 'Time'),
+    'sources': ('UV', 'Time', 'Exposure'),
     'scalars': (
         ('FX_Aspect', 'Aspect', 4.0, 0.05, 20.0, '00 Driven By Runtime'),  # quad length over width
         ('FX_Fps', 'Fps', 12.0, 1.0, 30.0, '01 Motion'),                  # spark / wisp redraws per second
@@ -196,8 +197,9 @@ COMET = {
         ('FX_SparkJitter', 'SparkJitter', 0.12, 0.0, 0.4, '06 Sparks'),
         ('FX_SparkWidth', 'SparkWidth', 0.016, 0.0, 0.1, '06 Sparks'),
         ('FX_SparkChance', 'SparkChance', 0.4, 0.0, 1.0, '06 Sparks'),    # share of drawings on which a side shows its bolt
-        ('FX_FillGain', 'FillGain', 1.05, 0.0, 8.0, '07 Color'),
-        ('FX_CoreGain', 'CoreGain', 1.15, 0.0, 8.0, '07 Color'),            # >1 lets bloom pick the core up
+        ('FX_FillGain', 'FillGain', 1.0, 0.0, 8.0, '07 Color'),
+        ('FX_CoreGain', 'CoreGain', 1.0, 0.0, 8.0, '07 Color'),
+        ('FX_Brightness', 'Brightness', 1.0, 0.0, 2.0, '07 Color'),  # shown level of the colour whatever the arena's exposure: 1 is the colour as picked, above 1 glows
         ('FX_Opacity', 'Opacity', 0.75, 0.0, 1.0, '07 Color'),
         ('FX_Fade', 'Fade', 1.0, 0.0, 1.0, '00 Driven By Runtime'),       # 1 live .. 0 dissolved (left-behind trails)
         ('FX_FadeErode', 'FadeErode', 0.9, 0.0, 2.0, '08 Dissolve'),      # heat taken away by a full dissolve
@@ -207,6 +209,7 @@ COMET = {
         # R ball centre from the front edge, G drawn ball radius, quad half widths; 0 radius = no ball on the quad.
         ('FX_Ball', 'Ball', unreal.LinearColor(0.0, 0.0, 0.0, 0.0), '00 Driven By Runtime'),
         # R path distance behind the ball at the quad's front edge, G whole trail length, quad half widths; G = 0: no path.
+        # B 1 when an older leg joins at the quad's back edge (otherwise that edge fades).
         ('FX_Path', 'Path', unreal.LinearColor(0.0, 0.0, 0.0, 0.0), '00 Driven By Runtime'),
     ),
     'driven': ('FX_Color', 'FX_Aspect', 'FX_Ball', 'FX_Path', 'FX_Fade'),
@@ -216,7 +219,7 @@ COMET = {
 # C++, HALBallComicFX::TrailShellTransform) so the flame also covers the ball in height. Referenced by
 # UHALBallComicFXSettings.TrailShellMaterial; shares FX_Color with the trail quad.
 SHELL = {
-    'marker': 'HAL Ball Flame Shell v1 (3D flame wrap round the launched ball)',
+    'marker': 'HAL Ball Flame Shell v2 (3D flame wrap round the launched ball, exposure-free paint)',
     'material': '/Game/Assets/FX/Materials/M_FX_BallFlameShell',
     'instance': '/Game/Assets/FX/Materials/MI_FX_BallFlameShell',
     'hlsl': 'Tools/ComicDoodle/BallFlameShell.hlsl',
@@ -224,7 +227,7 @@ SHELL = {
     'disable_depth_test': False,
     # Front faces only: the far half of the shell is behind the ball and would fill the ring solid.
     'two_sided': False,
-    'sources': ('UV', 'Time', 'Local', 'Fresnel'),
+    'sources': ('UV', 'Time', 'Local', 'Fresnel', 'Exposure'),
     'scalars': (
         # Ball centre on the shell's axis, -1 rear tip .. 1 front tip: (Back - Front) / (Back + Front) of the
         # TrailShell*Radii settings (2.4 and 1.2 give 0.333).
@@ -239,8 +242,9 @@ SHELL = {
         ('FX_CoreBand', 'CoreBand', 0.05, 0.0, 1.0, '03 Bands'),           # width of the white band against the ball
         ('FX_MidBand', 'MidBand', 0.14, 0.0, 1.0, '03 Bands'),            # where the pale band gives way to the colour
         ('FX_MidLift', 'MidLift', 0.35, 0.0, 1.0, '03 Bands'),
-        ('FX_FillGain', 'FillGain', 1.05, 0.0, 8.0, '04 Color'),
-        ('FX_CoreGain', 'CoreGain', 1.15, 0.0, 8.0, '04 Color'),
+        ('FX_FillGain', 'FillGain', 1.0, 0.0, 8.0, '04 Color'),
+        ('FX_CoreGain', 'CoreGain', 1.0, 0.0, 8.0, '04 Color'),
+        ('FX_Brightness', 'Brightness', 1.0, 0.0, 2.0, '04 Color'),  # shown level of the colour whatever the arena's exposure: 1 is the colour as picked, above 1 glows
         ('FX_Opacity', 'Opacity', 0.7, 0.0, 1.0, '04 Color'),
         ('FX_Fade', 'Fade', 1.0, 0.0, 1.0, '00 Driven By Runtime'),       # 1 live .. 0 dissolved (shell left behind)
         ('FX_FadeErode', 'FadeErode', 0.7, 0.0, 2.0, '05 Dissolve'),
@@ -290,7 +294,7 @@ STATUS = {
 # Held-ball ownership marks: orbit rings on the ball and the marker floating over the holder. They replace the
 # magnet beam arc while UHALBallComicFXSettings.bHoldReplacesBeam is set.
 HOLD = {
-    'marker': 'HAL Ball Hold Ring v3 (orbiting comets / flame holder marker)',
+    'marker': 'HAL Ball Hold Ring v4 (orbiting comets / flame holder marker, exposure-free paint)',
     'material': '/Game/Assets/FX/Materials/M_FX_BallHoldRing',
     'instance': '/Game/Assets/FX/Materials/MI_FX_BallHoldRing_Ball',
     'variants': (('/Game/Assets/FX/Materials/MI_FX_BallHoldRing_Roof', {'FX_Kind': 1.0}),),
@@ -298,7 +302,7 @@ HOLD = {
     'usage': None,
     # Ownership must read even when another car drives in front of the ball or the roof.
     'disable_depth_test': True,
-    'sources': ('UV', 'Time'),
+    'sources': ('UV', 'Time', 'Exposure'),
     'scalars': (
         ('FX_Kind', 'Kind', 0.0, 0.0, 1.0, '01 Kind'),                    # 0 ball orbit rings, 1 holder marker
         ('FX_FlipV', 'FlipV', 0.0, 0.0, 1.0, '01 Kind'),                  # 1 when the far side of the ball is at V = 1
@@ -328,8 +332,9 @@ HOLD = {
         ('FX_AuraWidth', 'AuraWidth', 0.06, 0.01, 0.4, '05 Aura'),
         ('FX_AuraStrength', 'AuraStrength', 0.22, 0.0, 1.0, '05 Aura'),
         ('FX_MidLift', 'MidLift', 0.35, 0.0, 1.0, '06 Color'),
-        ('FX_FillGain', 'FillGain', 1.05, 0.0, 8.0, '06 Color'),
-        ('FX_CoreGain', 'CoreGain', 1.15, 0.0, 8.0, '06 Color'),
+        ('FX_FillGain', 'FillGain', 1.0, 0.0, 8.0, '06 Color'),
+        ('FX_CoreGain', 'CoreGain', 1.0, 0.0, 8.0, '06 Color'),
+        ('FX_Brightness', 'Brightness', 1.0, 0.0, 2.0, '06 Color'),  # shown level of the colour whatever the arena's exposure: 1 is the colour as picked, above 1 glows
         ('FX_Opacity', 'Opacity', 0.9, 0.0, 1.0, '06 Color'),
         ('FX_FieldGap', 'FieldGap', 0.1, 0.0, 0.5, '07 Ball Energy Field'),        # shape to the rippling energy line
         ('FX_FieldLine', 'FieldLine', 0.018, 0.0, 0.1, '07 Ball Energy Field'),      # half thickness of that line; 0 turns the field off
@@ -351,7 +356,7 @@ HOLD = {
 # amplitude 2, inner line 2 and outer line 3 thick, flow 1.75. The inner line sits on the contour; the outer line was then
 # pulled in from 12 to about 6.6 and the band between the two filled in, after the team saw it in the game.
 OUTLINE = {
-    'marker': 'HAL Ball Hold Outline v2 (double line along the holder silhouette, rippling outer line)',
+    'marker': 'HAL Ball Hold Outline v3 (double line along the holder silhouette, rippling outer line, exposure-free paint)',
     'material': '/Game/Assets/FX/Materials/M_FX_BallHoldOutline',
     'instance': '/Game/Assets/FX/Materials/MI_FX_BallHoldOutline',
     'hlsl': 'Tools/ComicDoodle/BallHoldOutline.hlsl',
@@ -359,7 +364,7 @@ OUTLINE = {
     # Scene texture pins: Custom node pin, scene texture id.
     'scene_textures': (('Scene14', 'PPI_POST_PROCESS_INPUT0'), ('Scene1', 'PPI_SCENE_DEPTH'),
                        ('Scene13', 'PPI_CUSTOM_DEPTH'), ('Scene25', 'PPI_CUSTOM_STENCIL')),
-    'sources': ('Time',),
+    'sources': ('Time', 'Exposure'),
     'scalars': (
         ('FX_InnerGap', 'InnerGap', 0.012, 0.0, 0.5, '01 Shape'),          # silhouette to the middle of the inner line
         ('FX_OuterGap', 'OuterGap', 0.06, 0.0, 0.5, '01 Shape'),           # inner line to the outer line
@@ -370,7 +375,8 @@ OUTLINE = {
         ('FX_WaveSpeed', 'WaveSpeed', 0.334, 0.0, 4.0, '03 Wave'),         # waves passing a point per second
         ('FX_FillOpacity', 'FillOpacity', 0.35, 0.0, 1.0, '04 Fill'),      # solid wash between the car and the outer line
         ('FX_MidLift', 'MidLift', 0.35, 0.0, 1.0, '05 Color'),
-        ('FX_FillGain', 'FillGain', 1.05, 0.0, 8.0, '05 Color'),
+        ('FX_FillGain', 'FillGain', 1.0, 0.0, 8.0, '05 Color'),
+        ('FX_Brightness', 'Brightness', 1.0, 0.0, 2.0, '05 Color'),  # shown level of the colour whatever the arena's exposure: 1 is the colour as picked, above 1 glows
         ('FX_Opacity', 'Opacity', 0.9, 0.0, 1.0, '05 Color'),
         ('FX_DepthTolerance', 'DepthTolerance', 30.0, 0.0, 500.0, '00 Driven By Runtime'),  # cm
     ),
@@ -467,6 +473,10 @@ def build(spec):
                   scene_texture_id=getattr(unreal.SceneTextureId, texture)), custom, pin)
     if 'Time' in spec['sources']:
         wire(node(material, unreal.MaterialExpressionTime, -700, -360), custom, 'Time')
+    if 'Exposure' in spec['sources']:
+        # Scene exposure scale of this view. The held-ball marks divide by it: they are paint with a fixed look on screen,
+        # not a light whose brightness follows how far a dim arena opens the exposure up.
+        wire(node(material, unreal.MaterialExpressionEyeAdaptation, -700, -720), custom, 'Exposure')
     if 'Local' in spec['sources']:
         # Position on the unit sphere in the mesh's own space (the engine Sphere has a 50 cm radius).
         world = node(material, unreal.MaterialExpressionWorldPosition, -1100, -560)

@@ -377,6 +377,14 @@ PIE 截圖 `Saved/ComicDoodle/PIE/R9`（例：`L2_19_slow_v300.png`、`L4_16_t25
 
 三者共用彗星的色帶：由最熱處往外是白熱（`FX_CoreGain` 1.15）、淡色帶（`FX_MidLift` 0.35）、持球者身份色（`FX_FillGain` 1.05）。§4／§4.1 所述的**黑墨線、單側重墨、逐格抖動都已移除**，動態改為連續時間。只換材質；`UHALBallComicFXComponent` 的擺放、彈出與縮小收尾、`DefaultGame.ini` 的尺寸、C++ 寫入的參數（`FX_Color`、`FX_BallRadius`）都沒有改。
 
+> **2026-12-01 持球標示去除發光（現行，取代上段的增益數值）**：團隊回報持球特效在圓形場地（`MVPB_Match`）太亮。原因是三個材質都是 Unlit，顏色以固定亮度寫進 Emissive；`MVPB_Match` 燈光比測試圖暗（平行光 1.35 對 6、天光 0.32 對 1），自動曝光開大後這些固定亮度被一起放大，實拍整條輪廓過曝成白色並帶 Bloom 光暈。改法：
+> - `M_FX_BallAimArrow`、`M_FX_BallHoldRing`：輸出除以場景曝光（Eye Adaptation 節點接到 Custom 節點的 `Exposure`），畫面上的亮度不再隨場地曝光變化。
+> - `M_FX_BallHoldOutline`（後處理）：同樣除以場景曝光，並拿掉原本自己乘的 `PreExposure`。引擎對 Before Tonemap 的後處理材質會自動把輸入場景色除以 PreExposure、把輸出乘回去（`PostProcessMaterialShaders.usf`），材質裡再乘一次等於曝光算兩次；這也是輪廓一直比球圈亮的原因。**坑**：本項第一版只拿掉 `PreExposure`、沒有除以曝光，輪廓仍比球圈亮一個曝光倍數（團隊實機回報「還是很亮、球跟車輪廓完全不一樣」），當時的實拍取樣剛好落在抗鋸齒邊緣而誤判為一致；要放大看整條色帶，不能只取單點。
+> - 三者 `FX_FillGain` 1.05→1.0、`FX_CoreGain` 1.15→1.0（不再有大於 1 的值），新增 `FX_Brightness`（預設 1＝身份色原色，大於 1 才會發光；想整體調暗或調亮只改這一項）。
+> - **同日追加：發射後的彗星拖尾與火焰殼**（`M_FX_BallTrailComet`、`M_FX_BallFlameShell`）照同一做法處理：輸出除以場景曝光、`FX_FillGain` 1.05→1.0、`FX_CoreGain` 1.15→1.0、新增 `FX_Brightness`(1)。§3.00 所列這兩項增益數值以此為準。拖尾疊在同日「橫線」修正後的 `BallTrailComet.hlsl` 上，該修正內容未動。
+> - 資產區段版本：`ARROW` v5、`HOLD` v4、`OUTLINE` v3、`COMET` v2、`SHELL` v2。C++、`DefaultGame.ini` 沒有改。備用樣式 `WEDGE`（三角拖尾）、`PULSE`（脈衝環）目前未被設定引用，沒有改，仍是固定亮度的 Emissive。
+> - **已驗證**：Editor 內重建三個母材質 0 編譯訊息（270／351／264 PS 指令）、dirty packages 0；`MVPB_Match` 單機 PIE 改前改後同機位實拍（`Saved/ComicDoodle/HoldBrightness/Before_Match`、`After_Match`，不入版控）：改前輪廓、球圈、箭頭取樣全部 255 飽和並有光暈，改後（`After3_Match`，放大圖 `After3_Match_zoom.png`）輪廓與球圈同為身份色線條加半透明底色、亮度一致，無光暈；`SingleVehicleTest` 改後實拍三者仍清楚可見。拖尾與火焰殼：重建 0 編譯訊息（391／268 PS 指令），`MVPB_Match` 單機 PIE 發射實拍（`Before_Match_Launch`、`After_Match_Launch`）：改前火焰過曝成白並有光暈，改後為發射者身份色、無光暈。**未驗證**：`SingleVehicleTest` 沒有改前對照（亮場景下改後是否比原本暗，未比較）；只看過單機、Car01、三種身份色的靜態幀；雙端／四人、其他車型、Cook、自動化都沒有跑。輪廓內圈仍因 `FX_MidLift` 0.35 偏淡。
+
 - **球上的軌道環**（`MI_FX_BallHoldRing_Ball`，`FX_Kind=0`）：兩道傾斜橢圓環的構圖與「遠半邊被球遮住」不變。每道環是一顆繞球旋轉的小彗星：亮頭鼓成一顆珠（`FX_HeadSwell` 0.9），尾巴沿軌道變細（末端剩 `FX_TailThin` 0.5 的粗細）、變冷、變淡（`FX_TailAlpha` 0.75），兩顆反向旋轉（`FX_OrbitSpeed` 1.1 圈／秒）。因果的讀法是「發射後那團火焰，持球時被拴在球上繞圈」。
 - **地面瞄準箭頭**（`MI_FX_BallAimArrow`）：箭頭輪廓不變。火舌由箭尾往箭尖流動（`FX_ScrollSpeed` 3），只撕裂箭尾一端的邊緣（`FX_FlameAmount` 0.22），箭頭本身保持銳利、方向不動；白熱核心有一道往箭尖推的脈動（`FX_PulseSpeed` 6）。
 - **車上指示器**（`MI_FX_BallHoldRing_Roof`，`FX_Kind=1`）：三角形箭頭輪廓不變，火焰由尖端往後燒，尖端平靜；兩姿態跳動改為平滑浮動（`FX_MarkerBobSpeed` 7）。

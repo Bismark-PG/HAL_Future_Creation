@@ -8,6 +8,7 @@
 // Inputs are Custom node pins supplied by Tools/ComicDoodle/CreateComicDoodleAssets.py.
 //   UV       unused
 //   Time     seconds
+//   Exposure  scene exposure scale (Eye Adaptation node)
 //   Local    position on the unit sphere in the shell's own space (+X = travel)
 //   Fresnel  0 where the surface faces the camera .. 1 on the silhouette
 //   Color    launcher identity colour, linear (written once per launch by C++)
@@ -41,4 +42,6 @@ float3 rgb = lerp(lerp(hot, mid, midMask), paint, edgeMask);
 
 // The rear tip dissolves into the flat trail instead of closing like an egg.
 float rear = smoothstep(-1.0, -1.0 + max(RearFade, 0.01), f);
-return float4(rgb, saturate(bodyMask * rear * saturate(Opacity) * saturate(fade * 4.0)));
+// Paint, not light: divided by the scene exposure, so the flame shows at the Brightness set here in every arena instead of
+// growing brighter (and blooming) wherever a dim arena opens the exposure up.
+return float4(rgb * max(Brightness, 0.0) / max(Exposure, 1e-4), saturate(bodyMask * rear * saturate(Opacity) * saturate(fade * 4.0)));

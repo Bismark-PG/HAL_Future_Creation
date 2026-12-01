@@ -10,6 +10,7 @@
 //   Time    seconds
 //   Color   holder identity colour, linear (written once per capture by C++)
 //   BallRadius  drawn ball radius in sprite half extents (written by C++); hides the far half of each orbit ring
+//   Exposure  scene exposure scale (Eye Adaptation node)
 
 float2 q = UV * 2.0 - 1.0;
 if (FlipV > 0.5) { q.y = -q.y; }
@@ -96,4 +97,6 @@ else
 		alpha = layer + alpha * (1.0 - layer);
 	}
 }
-return float4(rgb, saturate(alpha * saturate(Opacity)));
+// Paint, not light: divided by the scene exposure, so the marks show at the Brightness set here in every arena instead of
+// growing brighter (and blooming) wherever a dim arena opens the exposure up.
+return float4(rgb * max(Brightness, 0.0) / max(Exposure, 1e-4), saturate(alpha * saturate(Opacity)));
