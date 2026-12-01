@@ -593,12 +593,6 @@ MinimumMouseMovement=2.0
 按上述六个sRGB色值用程序重绘两张原名PNG：纯净水平渐变、纯色右侧斜面，无随机噪点。尺寸仍为1280×256，透明轮廓与原图逐像素一致，六个指定色值已核对。源PNG已更新，UE纹理尚未Reimport；未改.gitignore或保存提示词文件。
 
 <a id="playerstatus-local-strip-20261127"></a>
-## 本机首行与底图切换（2026-11-29只读诊断）
+## 本机首行与底图切换
 
-各端本机玩家放在`PlayerRow01`，四行均为320×64；空位应使用`Hidden`保留原位置。当前保存蓝图已接入排序和子行切图，但仍有三处问题：
-
-- 四个`SetPlayerData.InIsLocalPlayer`均未连接，默认false，始终选择普通底图。应由最后的显示循环传入`LocalNumber > 0 && 当前参与者.Number == LocalNumber`。子行纹理默认值与Select／切图接线正常，直接传true可得到粉色。
-- 第二个筛选循环的NOT引用第一个循环的判断，没有使用第二个循环自己的Number，导致重复或漏人。临时控件中，参与者[1,2]、本机1得到[1,1,2]，本机2只得到[2]；应使用第二个循环自己的Array Element重新判断非本机玩家。
-- 初始化四行的`SetVisibility`和Designer默认值均为`Collapsed`，会释放布局空间；父`PlayerStatus`又启用了Size to Content并居中对齐，所以会收缩后重新居中。两处均应改`Hidden`，已有参与者仍由SetPlayerData设为Visible。
-
-UE5.8.3、main/1c398a0，只读导出及临时控件R2验证完成，记录`Saved/MatchHUD/Diagnosis_20261129/RuntimeProbe_R2.json`。未修改蓝图、纹理或.gitignore，未做修复后的PIE／双端画面验收。下一步按上述三点调整蓝图并验证。
+各端优先显示本机玩家；本机玩家行使用 Local 底图，其他玩家行使用 Normal 底图。各行保持相同尺寸，空位保留布局位置。当前底图选择异常已复现，修复后的联机效果待验证。

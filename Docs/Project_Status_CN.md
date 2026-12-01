@@ -6,9 +6,11 @@
 
 **2026-12-01　發射球彗星拖尾的「橫線」與發射點斜岔已修正，單機 PIE 看過，待團隊實測。** 團隊回報拖尾有一條不自然的線、會跟著球走、一發射就出現。在 `MVPB_Match_Temp` PIE 發射後以 `slomo 0.0001` 凍結、HighResShot 截圖，並讀回拖尾 MID 參數，查出三個問題：(1) **橫線**：火焰本體在尾端寬度收斂為 0 時，著色器以 1e-3 下限做除法，相鄰兩列像素的距離值跳約千倍，`fwidth(heat)` 在那一列爆大，邊緣 smoothstep 約等於 0.5 而橫跨整片平面，形成 1 像素橫線；同一原因在尖端後方沿中軸留下一條細針。`BallTrailComet.hlsl` 改為本體寬度為 0 處不畫火焰，邊緣柔化寬度上限 0.2。(2) **發射點斜岔**：拖尾在球轉為 Launched 的那一幀就開始，球此時幾乎靜止，C++ 把這點微小速度記為方向，下一幀真正的發射方向超過 20° 就被判成反彈，於發射點往舊方向畫出一段斜岔的火焰（與團隊截圖的斜向細流一致）。`UHALBallComicFXComponent::UpdateTrailWedge` 改為只在球速超過拖尾速度門檻時記錄方向與判定反彈。(3) **尾端未淡出**：活段比整條拖尾短時，材質一律把後緣當作與舊段相接而不淡出。`FX_Path` 新增 B 通道（C++ `HasOlderPathLeg`），只有真的接著較舊的一段才不淡出。材質以 `CreateComicDoodleAssets.py COMET` 在編輯器內重建（0 編譯訊息、386 PS 指令）。**編譯**：`BuildAndLaunch.cmd -NoLaunch -NoPopup` 增量通過。**自動化**：編輯器內 `HAL.FutureCreation.Presentation` 30/30。**PIE**：修正後同一情境截圖，橫線、細針、斜岔均消失，`FX_Path` 為 (0, 5.71, 0)、無舊段。**未驗證**：真實撞牆反彈後兩段是否仍在反彈點順接、正常幀率與遊戲鏡頭觀感、雙端／多人、Cook、全量自動化。截圖在 `Saved/Screenshots/BallTrailLine/` 與 `Saved/Screenshots/WindowsEditor/HighresScreenshot0000*.png`，不入版控。另：截圖中偶爾碰到拖尾的紫色鋸齒閃電屬於場地電球機關，與拖尾無關。
 
+**2026-12-01** 玩家状态行底图切换诊断：已复现一端全用本机底图、其他端全用普通底图；子行切图正常。修复后联机待验证。
+
 **2026-12-01　比赛音效首版已接入，正式图开场与 Fever 烟花已配置。** 81 份 48 kHz 原创 WAV 已导入，覆盖 12 台车、11 种技能、主球与 5 种特殊球、场地机关和赛事演出。Car10 正式授予钩锁，Car11 正式授予滑油，两车满充均为 20 秒。四个看台点斜向场内喷发，开场齐发，Fever 分两组接力。资产读回逐项核对了源音频、77 项音效映射和 4 个原有字段。UE 5.8.3 Editor 和 Game 编译通过，Windows 比赛图 Cook 收录全部 81 份声音。66 项相关回归和 1 项实机混音测试通过。双端验证了飞镖与导弹的私人警告，四端连续两局验证了换图后主球弹地和开场烟花的播放。四人真机的相对响度仍待团队试听。[接口、配置与实测记录](Presentation/Match_Sound_Interfaces_CN.md)
 
-**2026-12-01　旧玩家状态行描边材质删除影响已只读复核，可从当前已保存工程移除。** UE 5.8.3 独立 PythonScript 命令行进程强制重扫资产注册表，`M_UI_PlayerStatusRow_Outlined` 的硬引用、软引用、可搜索名称及管理引用均为 0，加载确认的反向引用也为 0；当前 PlayerStatusRow 使用普通底图，新 LocalPlayerStatus／血条实例使用独立资源条材质。源码／配置／工具无该材质路径依赖，1664 个 Content 资产文件的 ASCII／UTF-16 扫描仅命中材质本身，检查前后全部 SHA-256 保持。进程退出 0，未删除／保存资产、未修改源码，未执行编译、自动化、PIE／联机或 Cook。该次复核覆盖当时磁盘已保存的状态。当时的 DLL 早于测试清理，复核建议在运行完整自动化前经统一入口重编，并在删除时核对任何新增引用。[查询、现有 UI 依赖与验证边界](Presentation/PlayerStatus_Row_Outline_DeleteReview_20261201.json)
+**2026-12-01** 旧玩家状态行描边材质删除影响检查：未发现工程依赖，可移除；该次检查未验证删除后的联机画面。
 
 **2026-12-01　旧玩家状态行描边材质的测试依赖和接线说明已清理。** 移除专用 Slate 渲染测试及硬编码加载，保留不依赖该材质的车辆取色测试；撤下旧材质接线和生成命令，历史 JSON 仅留档。源码／配置／工具直接引用复查及 `git diff --check` 通过，未修改或删除材质与 Widget Blueprint。统一 Editor 构建因当前 Editor／Live Coding 占用而退出 1，未进入 C++，自动化未运行。旧材质随后随正式 HUD 更新移除。本次合并后通过统一入口完成 UE 5.8.3 Win64 Development Editor 增量编译，车辆取色等 5 项 HUD 回归通过。独立编辑器只读加载了 15 个变更后的 UI 资产，解析了 5 个 Widget 类和 16 个工程内直接依赖。[保留的车辆取色测试](../Source/HAL_Future_Creation/Tests/HALVehicleHUDStyleTests.cpp)
 
