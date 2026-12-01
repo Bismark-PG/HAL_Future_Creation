@@ -23,7 +23,7 @@ import unreal
 SYSTEM_PATH = "/Game/Assets/FX/NS_VehicleTireSkid"
 
 CONFIGS = [
-    "/Game/Data/Car_Presentation/DA_Car_0%d_Presentation" % index for index in range(1, 8)
+    "/Game/Data/Car_Presentation/DA_Car_%02d_Presentation" % index for index in range(1, 13)
 ]
 
 # Rear wheels only: four smoking wheels reads as a bug, not a drift.
@@ -53,6 +53,11 @@ SETTINGS = {
 #          narrowly and is the only one not already taken by Car_04 or Car_05/06.
 #   Car_06 is a white car; only 5% of it is coloured at all. White marks vanish on a
 #          light floor, so it takes its navy stripe colour instead.
+#
+# Car_08 to Car_12 were added after the first pass and take their colour from their UI
+# icon (SourceArt/VehiclePortraits), whose main fill matches the body colour on the other
+# cars. Car_10 (grey) and Car_12 (black) follow the Car_06 rule and take their trim
+# colour. Car_10 sits close to Car_02 and Car_09: twelve cars cannot all get distant hues.
 MARK_COLORS = {
     1: "#EA1E8C",  # hot pink
     2: "#C4122F",  # crimson
@@ -61,6 +66,11 @@ MARK_COLORS = {
     5: "#1E9BE8",  # sky blue
     6: "#24439A",  # navy
     7: "#F0561A",  # orange
+    8: "#1C70D4",  # royal blue
+    9: "#EC3660",  # coral red
+    10: "#D4263F",  # red (grey car: red trim, like Car_06)
+    11: "#AACD58",  # lime green
+    12: "#C1A221",  # gold (black car: gold trim; dark marks read as the old skid)
 }
 MARK_OPACITY = 1.0
 
@@ -98,7 +108,11 @@ system = EAL.load_asset(SYSTEM_PATH)
 if not system:
     raise RuntimeError("missing Niagara system: " + SYSTEM_PATH)
 
+ONLY = None  # set to a list of car numbers to touch just those assets
+
 for index, path in enumerate(CONFIGS, start=1):
+    if ONLY and index not in ONLY:
+        continue
     asset = EAL.load_asset(path)
     if not asset:
         print("skip (missing) %s" % path)
