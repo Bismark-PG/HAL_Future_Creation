@@ -2,6 +2,19 @@
 
 ## 狀態與驗證界線（2026-12-01）
 
+### 下課交接：重編後原生 22/22；雙端測試未通過，下一步先編譯遠端車輛查找修正
+
+用戶於本輪再次完成統一入口編譯：`BuildAndLaunch_20261201_172152_241_2979bd`，UE5.8.2-56702186、Win64 Development Editor、exit0、10.66 秒／4 actions。DLL 時間晚於通知計數測試修正。重開 Editor 執行 `Automation RunTests HAL.FutureCreation.Pickups+HAL.FutureCreation.UltimateEnergy+HAL.FutureCreation.MovementAreas+HAL.FutureCreation.SpecialBallSupply`，實際 **22/22 通過**，包含重入測試。證據 `Saved/PickupSupply/EditorVerification_AfterRebuild_20261201.log`，已加入 JSON 的 `post_rebuild_native`；下方 21/22 為修正前歷史。
+
+命令列 `UnrealEditor-Cmd.exe` 和 `UnrealEditor.exe` 啟動仍無測試報告，故改由 Editor 的 Standalone Game 啟動兩個獨立進程，在 `MVPB_NetTest`／17777 建立 Listen Server 與 Client，日誌確認成功 Join。兩組結果分開記錄：
+
+- `HAL.NetworkSmoke.VehiclePickups`：主、客各 1 項均 timeout，沒有進入道具交易階段。已定位新測試以 `It->GetController()` 過濾遠端車輛；其他玩家 Controller 不複製到此客戶端，故永遠找不到 OtherASC。對照既有 ArenaGenerator／BlackHole／Camera 等測試，已將本測試改成 `It->GetPlayerState()`，只改測試來源、**尚未重編／複測**。原失敗不能視為已修好，正式玩法 C++ 未因本問題變更。完整留檔 `Saved/PickupSupply/Network_Vehicle_R1/Host.log`、`Client.log`。
+- `HAL.NetworkSmoke.PickupSupply`：獨立雙端實跑成功進入 Playing，伺服器送出一件 Energy 道具，`HALPickupPad_0` 中心 `(310.03,-360.03,147.50)`；未觀察到第二次生成，根因尚未證實。用戶按 Esc 停止電腦操作，之後因下課要求暫停；**截至交接快照尚無該輪完成／通過報告，不得宣稱通過或確定是阻擋造成**。兩端快照保留於 `Saved/PickupSupply/Network_Supply_R1`，下次先讀取完整結束紀錄，再檢查第二點地面／佔位、週期及客戶端階段。
+
+試跑只經 Editor 改暫存偏好，未改工程 Config：原先為 Selected Viewport／Standalone／1 人／RunUnderOneProcess=True／額外參數空白；**暫停時尚未恢復**，目前 Standalone Game／Listen Server／2 人／RunUnderOneProcess=False，AdditionalLaunchParameters 含 `Automation RunTests HAL.NetworkSmoke.PickupSupply` 與 `-TestExit="Automation Test Queue Empty"`。下次一般試車前先恢復或清空，避免按 Play 自動執行測試及退出。幾次 Python 嘗試未成功轉換未公開的設定 Enum，均在寫入前中止；最後用 UI 設定，字串參數以原生名稱讀寫。不得把這些設定腳本當作驗證。
+
+下次入口：先核對 Git／實際引擎、是否還有本輪進程與未保存工作；取得用戶正常環境的統一編譯，把遠端查找修正編入 DLL；再跑 VehiclePickups 雙端與 PickupSupply 完整雙端，按證據處理第二件未生成原因，最後做正式圖駕車／畫面驗收並恢復試跑偏好。原生 22/22 是本次已通過結論；網路、四人、正式圖駕車、Game／Cook／效能仍未驗收。所有工作仍在 detached HEAD `f6dcf8c` 工作區，**未提交／Push，跨設備前需正常提交同步，不能只靠本機 Saved**。用戶要求下次繼續，今天不再啟動編譯／測試或操作 Editor。
+
 ### 最新接續：補給平台已落圖；22 項中 21 通過，通知計數測試修正待重編
 
 本輪接續 detached HEAD `f6dcf8c` 與全部起始改動。本機 UE **5.8.2-56702186**，最新已成功建置為統一入口 `BuildAndLaunch_20261201_170201_535_30d450`（Editor 增量 exit0，6.43 秒／4 actions），包含前輪 fixture 初始化修正及補給平台程式。本輪透過正常 Unreal Editor UI 開啟工程執行自動化，沒有再出現前輪初始化崩潰。

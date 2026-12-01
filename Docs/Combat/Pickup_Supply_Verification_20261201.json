@@ -387,5 +387,24 @@
       }
     ],
     "log": "Saved/PickupSupply/EditorVerification_AfterRebuild_20261201.log"
+  },
+  "class_dismissal_handoff": {
+    "state": "Paused by user for class dismissal",
+    "native_latest": "22/22 after successful 172152 build; see post_rebuild_native",
+    "vehicle_network": "Both roles timed out before transactions. Test source now identifies remote pawn by replicated PlayerState rather than unavailable remote Controller; NOT compiled/retested.",
+    "supply_network": "Playing and one Energy drop observed; no second drop or completion report in handoff snapshot. Cause unproven.",
+    "network_logs": [
+      "Saved/PickupSupply/Network_Vehicle_R1",
+      "Saved/PickupSupply/Network_Supply_R1"
+    ],
+    "play_preferences_not_restored": [
+      "Standalone Game",
+      "Listen Server",
+      "2 players",
+      "RunUnderOneProcess=False",
+      "AdditionalLaunchParameters still auto-runs HAL.NetworkSmoke.PickupSupply with TestExit"
+    ],
+    "next": "Read final logs and live process/dirty state first, compile pending network-test fix through unified entry in usable environment, rerun paired tests, investigate second drop, restore play preferences, driving acceptance.",
+    "commit_and_push": "Not done; detached HEAD f6dcf8c with uncommitted project changes"
   }
 }
