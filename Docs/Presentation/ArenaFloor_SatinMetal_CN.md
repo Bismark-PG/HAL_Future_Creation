@@ -10,7 +10,13 @@
 
 正式比赛图的六边形板比平整的物理行车面高 3.75 cm，部分灯壳高出 6.85 cm。Car06 的 `FX → Ground Lift` 和陨石球的 `Ground Warning Lift` 都设为 12 cm。两项只调整渲染高度，技能半径与陨石伤害圆心仍由服务器计算。
 
-方折纹来自正式图可见内场 `base_circle_inflatable_007_1374` 的网格 `SM_0254_base_circle_inflatable_007`。在同一机位把扫描面放回 3 cm，给内场换纯色材质仍出现相同缺口，单独隐藏内场后红圈恢复完整。隐藏物理地面 `Floor` 对缺口没有影响。正式图保留这块内场及其六边形材质。旧行车网格 `SM_ArenaDeck_DriveSurface` 仍被临时图 `MVPB_Match_Temp` 引用。本机逐层对照在 `Saved/FourPlayerFixes/PatternIsolation/`。
+<a id="center-deck-relief-backlog"></a>
+
+### 美术待办 · 中央地板的直角浮雕（暂缓）
+
+原先从红色扫描圈里显出的直角纹，来自内场模型 `SM_0254_base_circle_inflatable_007` 顶面的浅浮雕。正式图中的实例为 `base_circle_inflatable_007_1374`。警车扫描和陨石预警的遮挡已通过抬高预警面解决。地板本次保留浮雕及六边形材质，是否压平留到后续场地美术迭代决定。
+
+若决定去除浮雕，可为正式图制作一份压平顶面浮雕的可见网格副本，保留六边形板缝和嵌地灯的衔接。原模型供其他地图继续使用，车辆和球仍由独立的 `Floor` 圆盘承托。旧行车网格 `SM_ArenaDeck_DriveSurface` 仍被临时图 `MVPB_Match_Temp` 引用。
 
 <a id="compact-rim-20261126"></a>
 
