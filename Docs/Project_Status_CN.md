@@ -1,6 +1,6 @@
 # HAL Future Creation：项目状态与接续入口
 
-**2026-12-01　场地美术待办。** 正式比赛图中央地板的直角浮雕暂缓处理。警车扫描和陨石预警的遮挡已修复，后续再决定是否压平浮雕。[地板浮雕待办](Presentation/ArenaFloor_SatinMetal_CN.md#center-deck-relief-backlog)
+**2026-12-01　正式比赛图已移除内场地板的直角浮雕。** 内场沿用六边形拉丝钢板，原先在浮雕上的四盏地灯已贴合板面。比赛镜头已复核，行车面、场边碰撞、警车扫描与陨石预警回归通过。Windows 地图 Cook 通过，仍有原有的 `WAITING` 文本警告。[内场钢板与地灯](Presentation/ArenaFloor_SatinMetal_CN.md#center-deck-relief-backlog)
 
 **2026-12-01　場地道具的圖標投影表現層完成（程式、資產、編譯、自動化與離屏實拍通過），尚未接上道具本體，待團隊實測。** 組員的四種可拾取道具（回血、回能、防衝撞、加速）尚未推送，先做成獨立的 `UHALPickupProjectionComponent`：掛在道具上、放在地面高度、選 `Kind` 即可；道具被拾走時呼叫 `SetProjectionShown(false)`，由道具自己的複製狀態驅動。純表現，不複製、不 Tick、Dedicated Server 不建立，不讀寫任何玩法狀態。外觀沿用機關轉盤的全息語彙但只有一種常駐狀態：面向攝影機的圖標看板、收束到地面的光錐、地面圓環。配色為了和四個座位色區分：外框、光錐、圓環一律近白；圖標與圓環中心只用兩個色相，恢復類（回血、回能）萊姆綠＋圓框，強化類（防衝撞、加速）紫＋菱形框。顏色、尺寸與資產在 Project Settings → Game → Pickup Projection（`DefaultGame.ini`）；材質與佔位圖標在 `/Game/Assets/FX/PickupProjection/`，由 `Tools/PickupProjection/` 兩支腳本重建。**已知衝突：** `HALPlayerIdentitySettings.h` 註明紫色保留給車輛「被電擊」表現，黑洞預告鎖定色也是紫；強化類的紫是用戶看過示意後確認的，是否會混淆需實機判斷。診斷：新增 `Presentation.PickupProjection` 與 `RenderSmoke.PickupProjection.FourKinds` 各 1/1 通過；`ArenaGenerator` 6/6 回歸通過。未驗證：正式場地夜間曝光下的亮度與尺寸、與真實道具 Actor 的接線、雙端、Cook。圖標為佔位美術。
 

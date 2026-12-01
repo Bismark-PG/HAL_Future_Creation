@@ -66,6 +66,7 @@ bool FHALMatchDeckTest::RunTest(const FString&)
 	}
 	if(!TestNotNull(TEXT("Launch in the saved MVPB_Match game world"),W)) { return false; }
 	UStaticMeshComponent *Floor=nullptr, *Boundary=nullptr;
+	UStaticMeshComponent* CenterSteel=nullptr;
 	double DeckTop=-DBL_MAX;
 	int32 TopMeshes=0;
 	for(TActorIterator<AActor> It(W);It;++It)
@@ -77,12 +78,15 @@ bool FHALMatchDeckTest::RunTest(const FString&)
 			const FString Name=C->GetStaticMesh()->GetName();
 			if(Name==TEXT("SM_ArenaDeck_FlatDriveSurface")) { Floor=C; }
 			if(Name==TEXT("SM_ArenaDeck_UpperBoundary")) { Boundary=C; }
-			if(Name==TEXT("SM_ArenaDeck_InsetLamp") || Name.StartsWith(TEXT("SM_0254_base_circle_inflatable_007")))
+			if(Name==TEXT("SM_ArenaDeck_CenterSteel")) { CenterSteel=C; }
+			if(C==CenterSteel || Name==TEXT("SM_ArenaDeck_InsetLamp"))
 			{ DeckTop=FMath::Max(DeckTop,C->Bounds.GetBox().Max.Z); ++TopMeshes; }
 		}
 	}
 	if(!TestNotNull(TEXT("Saved flat driving surface"),Floor) || !TestNotNull(TEXT("Saved perimeter actor"),Boundary)) { return false; }
+	if(!TestNotNull(TEXT("Saved visible center steel"),CenterSteel)) { return false; }
 	FVector Center=Floor->Bounds.Origin; Center.Z=Floor->Bounds.GetBox().Max.Z;
+	TestTrue(TEXT("Center steel sits flush with the driving surface"),FMath::IsNearlyEqual(CenterSteel->Bounds.GetBox().Max.Z,Center.Z,0.1));
 	const auto* Police=LoadObject<UHALPolicePursuitConfig>(nullptr,TEXT("/Game/Data/Abilities/DA_Ability_Car06_PolicePursuit.DA_Ability_Car06_PolicePursuit"));
 	const auto* Meteor=LoadObject<UHALMeteorBallDefinition>(nullptr,TEXT("/Game/Data/Balls/DA_Ball_Meteor.DA_Ball_Meteor"));
 	if(!TestNotNull(TEXT("Police config"),Police)||!TestNotNull(TEXT("Meteor config"),Meteor)) { return false; }

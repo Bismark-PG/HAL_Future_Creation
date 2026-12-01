@@ -1,6 +1,6 @@
 # MVPB_Match 波纹缎面金属地面
 
-正式比赛图 `/Game/Maps/MVPB_Match` 已采用六边形拉丝钢板、整边防滑条、外圈灯带和九盏嵌地灯。中场的第十盏灯嵌在与行车面齐平的金属圆盘中央。正式图与临时图 `MVPB_Match_Temp` 共用可见地板和灯壳网格，正式图独立配置行车面、外环钢板和夜场灯光。[观众身体摇摆](#arena-crowd-sway) · [前五排欢呼与后仰角度](#arena-five-row-crowd) · [八段闪光与烟花](#arena-full-cheers) · [八段星际观众](#arena-full-crowd) · [外环与南侧看台](#arena-night-rim) · [行车碰撞](#arena-flat-drive-surface) · [比赛图灯光](#arena-match-lighting) · [六边形钢板与地灯调参](#arena-deck-inset-lights)
+正式比赛图 `/Game/Maps/MVPB_Match` 已采用六边形拉丝钢板、整边防滑条、外圈灯带和九盏嵌地灯。中场的第十盏灯嵌在与行车面齐平的金属圆盘中央。正式图使用独立的内场钢板网格、行车面、外环钢板配置和夜场灯光，与临时图 `MVPB_Match_Temp` 共用钢板材质和灯壳网格。[观众身体摇摆](#arena-crowd-sway) · [前五排欢呼与后仰角度](#arena-five-row-crowd) · [八段闪光与烟花](#arena-full-cheers) · [八段星际观众](#arena-full-crowd) · [外环与南侧看台](#arena-night-rim) · [行车碰撞](#arena-flat-drive-surface) · [比赛图灯光](#arena-match-lighting) · [六边形钢板与地灯调参](#arena-deck-inset-lights)
 
 <a id="upper-boundary-20261201"></a>
 
@@ -8,15 +8,15 @@
 
 正式图保留约 1.97 m 高的可见护网 `Path`。场边新增独立的 `Arena Upper Boundary`，使用 `SM_ArenaDeck_UpperBoundary` 的 128 段简单盒碰撞。内侧距场心 69.4 m，底部低于行车面 25 cm，顶部高出行车面 30 m。车辆和球会撞到侧壁，摄像机查询可穿过。场心上方开放。
 
-正式比赛图的六边形板比平整的物理行车面高 3.75 cm，部分灯壳高出 6.85 cm。Car06 的 `FX → Ground Lift` 和陨石球的 `Ground Warning Lift` 都设为 12 cm。两项只调整渲染高度，技能半径与陨石伤害圆心仍由服务器计算。
+初次调整预警时，内场浮雕比行车面高 3.75 cm，部分灯壳高出 6.85 cm。Car06 的 `FX → Ground Lift` 和陨石球的 `Ground Warning Lift` 均设为 12 cm。两项参数控制渲染高度，技能半径与陨石伤害圆心由服务器计算。
 
 <a id="center-deck-relief-backlog"></a>
 
-### 美术待办 · 中央地板的直角浮雕（暂缓）
+### 正式图的内场钢板已移除直角浮雕
 
-原先从红色扫描圈里显出的直角纹，来自内场模型 `SM_0254_base_circle_inflatable_007` 顶面的浅浮雕。正式图中的实例为 `base_circle_inflatable_007_1374`。警车扫描和陨石预警的遮挡已通过抬高预警面解决。地板本次保留浮雕及六边形材质，是否压平留到后续场地美术迭代决定。
+正式图的 `base_circle_inflatable_007_1374` 使用 `/Game/Assets/Meshes/ArenaDeck/SM_ArenaDeck_CenterSteel`。原先在警车红色扫描圈里显出的直角装饰面已删除，下方完整的钢板和内外收边沿用原有几何。六边形板缝、防滑条和拉丝仍由 `MI_ArenaDeck_Center` 绘制，钢板围绕中场嵌盘的开口沿用原有轮廓。
 
-若决定去除浮雕，可为正式图制作一份压平顶面浮雕的可见网格副本，保留六边形板缝和嵌地灯的衔接。原模型供其他地图继续使用，车辆和球仍由独立的 `Floor` 圆盘承托。旧行车网格 `SM_ArenaDeck_DriveSurface` 仍被临时图 `MVPB_Match_Temp` 引用。
+原先装在浮雕上的 04、06、07、09 号嵌地灯及随附光源各降低约 3.75 cm，与其余钢板灯齐平。车辆和球由独立的 `Floor` 圆盘承托。临时图仍使用原可见网格 `SM_0254_base_circle_inflatable_007` 及其独立的行车网格 `SM_ArenaDeck_DriveSurface`。
 
 <a id="compact-rim-20261126"></a>
 
