@@ -15,7 +15,9 @@ struct FHALSpecialBallIndicator
 	FVector2D Position;
 	float SizeFraction;
 	FVector2D Nib = FVector2D::ZeroVector;
+	float Brightness = 1.f;
 
+	static float SupplyBrightness(double SecondsSinceDrop, float PulseHz);
 	/** The pickup brackets leave with possession; a mounted timed bomb keeps its smaller hazard sign. */
 	static float WorldScale(EHALPadBall Kind, EBasicBallState State);
 	static TOptional<FHALSpecialBallIndicator> AboveBall(EHALPadBall Kind, const FMatrix& ViewProjection,

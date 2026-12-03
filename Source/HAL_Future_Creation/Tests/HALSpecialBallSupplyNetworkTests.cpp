@@ -26,6 +26,11 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALSpecialBadgeTest, "HAL.FutureCreation.Prese
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FHALSpecialBadgeTest::RunTest(const FString&)
 {
+	constexpr float PulseHz = 1.25f;
+	TestEqual(TEXT("The delivery icon starts fully lit"), FHALSpecialBallIndicator::SupplyBrightness(0., PulseHz), 1.f);
+	TestEqual(TEXT("The low point stays visible"), FHALSpecialBallIndicator::SupplyBrightness(.4, PulseHz), .45f);
+	TestEqual(TEXT("The icon returns to full brightness each cycle"), FHALSpecialBallIndicator::SupplyBrightness(.8, PulseHz), 1.f);
+	TestEqual(TEXT("Zero frequency keeps a steady icon"), FHALSpecialBallIndicator::SupplyBrightness(3.1, 0.f), 1.f);
 	for (const EHALPadBall Kind : TEnumRange<EHALPadBall>())
 	{
 		TestEqual(TEXT("A free ball can be contested"), FHALSpecialBallIndicator::WorldScale(Kind, EBasicBallState::Free), 1.f);
@@ -44,7 +49,7 @@ bool FHALSpecialBadgeTest::RunTest(const FString&)
 		};
 		const auto Center=Mark({0,0,1000});
 		TestTrue(TEXT("Upright badge sits above the shell"),Center && FMath::IsNearlyEqual(Center->Position.X,.5)
-			&& Center->Position.Y<.5 && Center->Nib.IsZero());
+			&& Center->Position.Y<.5 && Center->Nib.IsZero() && Center->Brightness==1.f);
 		const auto Top=Mark({0,.99*1000./Projection.M[1][1],1000.});
 		TestTrue(TEXT("Badge near the top clears the score strip"),Top && Top->Position.Y>.105);
 		TestFalse(TEXT("Ordinary world badge disappears off camera"),Mark({4000,0,1000}).IsSet());
@@ -78,8 +83,9 @@ namespace
 		TSet<FName> Deliveries;
 		TWeakObjectPtr<ACameraActor> Camera;
 		const bool bCheckHUD = FParse::Param(FCommandLine::Get(), TEXT("HALSupplyHUDFixture"));
-		bool bExpectEdge = false, bSawFirstView = false, bCheckedTimeout = false;
-		double BadgeDropAt = -1.;
+		bool bExpectEdge = false, bSawFirstView = false, bPlacedForPickup = false;
+		double BadgeDropAt = -1., ChangedViewAt = -1., LastEdgeAge = 0.;
+		float MinBrightness = 1.f, MaxBrightness = 0.f;
 		TWeakObjectPtr<AHALSpecialBall> BadgeBall;
 	};
 
@@ -199,7 +205,7 @@ namespace
 				Site = Pad; Announced = Warning.Ball; LastWarningAt = Warning.StartedAt;
 				if (bCheckHUD)
 				{
-					bExpectEdge = (Deliveries.IsEmpty() != bHost);
+					bExpectEdge = Deliveries.Num() == 2 || (Deliveries.IsEmpty() != bHost);
 					LookAt(bExpectEdge ? Midfield : Pad->GetActorLocation());
 					Test.TestFalse(TEXT("Pad warning does not announce a delivery"),HUD->GetSupplyIndicator().IsSet());
 				}
@@ -222,7 +228,8 @@ namespace
 			Deliveries.Add(It->GetFName());
 			if (bCheckHUD)
 			{
-				BadgeBall=*It; BadgeDropAt=Clock; bSawFirstView=false; bCheckedTimeout=false;
+				BadgeBall=*It; BadgeDropAt=Clock; bSawFirstView=false; ChangedViewAt=-1.;
+				LastEdgeAge=0.; MinBrightness=1.f; MaxBrightness=0.f;
 			}
 			Test.AddInfo(FString::Printf(TEXT("Drop %d saw %s at pad %d, %.2f seconds since Playing."),Deliveries.Num(),*It->GetClass()->GetName(),Site->RotationOrder,Clock-Start));
 			if (bPhotos && Deliveries.Num()==1) { DeliveryPhotoAt = Clock+.28; }
@@ -240,6 +247,13 @@ namespace
 			const auto& Edge=HUD->GetSupplyIndicator();
 			const bool bEdge=Edge && Edge->Kind==Kind && FMath::IsNearlyEqual(Edge->Nib.SizeSquared(),1.,.001);
 			const double Age=Clock-BadgeDropAt;
+			const float NoticeSeconds = GetDefault<UHALMatchBallSettings>()->SupplyNoticeSeconds;
+			if (bEdge)
+			{
+				LastEdgeAge = Age;
+				MinBrightness = FMath::Min(MinBrightness, Edge->Brightness);
+				MaxBrightness = FMath::Max(MaxBrightness, Edge->Brightness);
+			}
 			if (!bSawFirstView && Age>.22)
 			{
 				if (bExpectEdge ? (bEdge && !bWorld) : (bWorld && !Edge))
@@ -258,23 +272,50 @@ namespace
 				}
 				else if (Age>1.4) { Test.AddError(FString::Printf(TEXT("Drop HUD mismatch, expected edge %d, got edge %d field %d."),bExpectEdge,bEdge,bWorld)); return true; }
 			}
-			else if (bSawFirstView && !bCheckedTimeout)
+			else if (bSawFirstView && Deliveries.Num() == 3)
 			{
-				if (!bExpectEdge && Age>.65) { LookAt(Midfield); bCheckedTimeout=true; }
-				if (bExpectEdge && Age>GetDefault<UHALMatchBallSettings>()->SupplyNoticeSeconds+.35)
+				// Both cameras start outside. One player sees the ball first, the other sees it picked up from offscreen.
+				if (bHost && ChangedViewAt < 0. && Age > .75)
+				{
+					LookAt(BadgeBall->GetActorLocation()); ChangedViewAt=Clock;
+				}
+				if (bHost && !bPlacedForPickup && ChangedViewAt >= 0. && Clock-ChangedViewAt > .55)
+				{
+					Test.TestTrue(TEXT("Entering the view cancels the active notice and shows a steady field badge"), !Edge && bWorld);
+					const FVector Offset(BadgeBall->AllowsAutomaticPickup() ? 300. : 110., 0., 55.);
+					Car->SetActorLocationAndRotation(BadgeBall->GetActorLocation()-Offset, FRotator::ZeroRotator, false, nullptr, ETeleportType::TeleportPhysics);
+					CastChecked<UPrimitiveComponent>(Car->GetRootComponent())->SetPhysicsLinearVelocity(FVector::ZeroVector);
+					bPlacedForPickup = true;
+				}
+				if (BadgeBall->GetBallState() == EBasicBallState::Controlled && !Edge)
+				{
+					Test.TestTrue(TEXT("Pickup clears the notice before expiry"), Age < NoticeSeconds);
+					if (!bHost) { Test.TestTrue(TEXT("The remote notice was active until pickup"), Age-LastEdgeAge < .4); }
+					Test.AddInfo(FString::Printf(TEXT("Pickup observed at %.2fs with the edge notice cleared."), Age));
+					BadgeDropAt=-1.;
+				}
+				else if (Age > NoticeSeconds) { Test.AddError(TEXT("Early pickup did not clear the notice within the delivery window.")); return true; }
+			}
+			else if (bSawFirstView && ChangedViewAt < 0.)
+			{
+				if (!bExpectEdge && Age>.65) { LookAt(Midfield); ChangedViewAt=Clock; }
+				if (bExpectEdge && Age>NoticeSeconds+.35)
 				{
 					Test.TestFalse(TEXT("Offscreen spawn notice times out while still outside"),Edge.IsSet());
-					LookAt(BadgeBall->GetActorLocation()); bCheckedTimeout=true;
+					Test.TestTrue(TEXT("The notice remains until the end of its configured duration"), FMath::Abs(LastEdgeAge-NoticeSeconds)<.35);
+					Test.TestTrue(TEXT("The visible edge icon reaches distinct light and dark phases"), MinBrightness<.6f && MaxBrightness>.9f);
+					Test.AddInfo(FString::Printf(TEXT("Last visible at %.2fs, brightness %.2f to %.2f."),LastEdgeAge,MinBrightness,MaxBrightness));
+					LookAt(BadgeBall->GetActorLocation()); ChangedViewAt=Clock;
 				}
 			}
-			else if (bCheckedTimeout && Age>2.9)
+			else if (ChangedViewAt >= 0. && Clock-ChangedViewAt>.45)
 			{
 				Test.TestTrue(TEXT("Changing cameras shows only the world badge upon return; leaving never re-announces"),
 					!Edge && bWorld==bExpectEdge);
 				BadgeDropAt=-1.;
 			}
 		}
-		if (Deliveries.Num() >= 2 && BadgeDropAt < 0.)
+		if (Deliveries.Num() >= (bCheckHUD ? 3 : 2) && BadgeDropAt < 0.)
 		{
 			int32 Primaries = 0;
 			for (TActorIterator<ABasicBallActor> It(W); It; ++It) { Primaries += It->IsPrimaryMatchBall(); }

@@ -116,7 +116,8 @@ void UHALIncomingBallWidget::NativeTick(const FGeometry& MyGeometry, float InDel
 	const UHALMatchBallSettings* BallSettings = GetDefault<UHALMatchBallSettings>();
 	const bool bShowScoreStrip = Flow.bRoomEnabled && Match && Match->GetMatchPhase() == EHALMatchPhase::Playing;
 	const double ServerNow = Match ? Match->GetServerWorldTimeSeconds() : World->GetTimeSeconds();
-	if (!bLocatePrimary || BallSettings->SupplyNoticeSeconds <= 0.f || ServerNow - SupplyTime >= BallSettings->SupplyNoticeSeconds)
+	const double SupplyAge = ServerNow - SupplyTime;
+	if (!bLocatePrimary || BallSettings->SupplyNoticeSeconds <= 0.f || SupplyAge >= BallSettings->SupplyNoticeSeconds)
 	{ SupplyBall.Reset(); }
 	const float BadgeWidth = FMath::Clamp(BallSettings->SpecialBadgeScreenFraction, .025f, .07f);
 	const ABasicBallActor* Primary = nullptr;
@@ -149,7 +150,11 @@ void UHALIncomingBallWidget::NativeTick(const FGeometry& MyGeometry, float InDel
 				{
 					const auto Edge = FHALPrimaryBallIndicator::Project(ViewProjection, ViewSize, Center, Radius, BadgeWidth, bShowScoreStrip);
 					if (!bFree || !Edge || Ball->GetBallStateSequence() != SupplySequence) { SupplyBall.Reset(); }
-					else { SupplyIndicator = FHALSpecialBallIndicator{Kind, Edge->Position, BadgeWidth, Edge->Direction}; }
+					else
+					{
+						SupplyIndicator = FHALSpecialBallIndicator{Kind, Edge->Position, BadgeWidth, Edge->Direction,
+							FHALSpecialBallIndicator::SupplyBrightness(SupplyAge, BallSettings->SupplyNoticePulseHz)};
+					}
 				}
 			}
 		}

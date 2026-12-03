@@ -57,7 +57,10 @@ public:
 	float SpecialBadgeScreenFraction = .038f;
 	/** Maximum time a successful offscreen supply drop can be highlighted. Zero disables the edge notice. */
 	UPROPERTY(Config, EditAnywhere, Category="Presentation", meta=(ClampMin="0", ClampMax="5", Units="s"))
-	float SupplyNoticeSeconds = 2.f;
+	float SupplyNoticeSeconds = 5.f;
+	/** Bright-to-bright cycles per second on the offscreen delivery icon and direction tip. Zero keeps them steady. */
+	UPROPERTY(Config, EditAnywhere, Category="Presentation", meta=(ClampMin="0", ClampMax="2", Units="Hz"))
+	float SupplyNoticePulseHz = 1.25f;
 	/** Default type for the placeable explosive ball and its development spawn command. */
 	UPROPERTY(Config, EditAnywhere, Category="Special Balls") TSoftObjectPtr<UHALExplosiveBallDefinition> ExplosiveBallType;
 	UPROPERTY(Config, EditAnywhere, Category="Special Balls") TSoftObjectPtr<UHALBlackHoleBallDefinition> BlackHoleBallType;

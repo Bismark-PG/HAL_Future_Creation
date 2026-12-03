@@ -15,11 +15,18 @@ namespace
 		const FGeometry& Geometry;
 		FVector2f Origin;
 		float Scale;
+		float Brightness = 1.f;
 		TArray<FSlateVertex> Vertices;
 		TArray<SlateIndex> Indices;
 
 		SlateIndex Vertex(FVector2f P, FColor Color)
 		{
+			if (Brightness < 1.f)
+			{
+				Color.R = FMath::RoundToInt(Color.R * Brightness);
+				Color.G = FMath::RoundToInt(Color.G * Brightness);
+				Color.B = FMath::RoundToInt(Color.B * Brightness);
+			}
 			return SlateIndex(Vertices.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(
 				Geometry.GetAccumulatedRenderTransform(), Origin + Scale * P, FVector2f(.5f), Color)));
 		}
@@ -153,6 +160,13 @@ namespace
 	}
 }
 
+float FHALSpecialBallIndicator::SupplyBrightness(double SecondsSinceDrop, float PulseHz)
+{
+	const double Phase = FMath::Max(0., SecondsSinceDrop) * FMath::Clamp(PulseHz, 0.f, 2.f) * UE_TWO_PI;
+	const float Wave = .5f + .5f * float(FMath::Cos(Phase));
+	return FMath::Lerp(.45f, 1.f, Wave);
+}
+
 float FHALSpecialBallIndicator::WorldScale(EHALPadBall Kind, EBasicBallState State)
 {
 	if (Kind == EHALPadBall::None) { return 0.f; }
@@ -192,6 +206,7 @@ void FHALSpecialBallIndicator::Draw(const FGeometry& Geometry, FSlateWindowEleme
 	Mesh.Indices.Reserve(1400);
 	for (const bool bOutline : {true, false})
 	{
+		Mesh.Brightness = bOutline ? 1.f : Brightness;
 		Mesh.Scale = Width * (bOutline ? 1.075f : 1.f);
 		Mesh.Origin = Center + (bOutline ? FVector2f(0.f, Width*.025f) : FVector2f::ZeroVector);
 		Symbol(Mesh, Kind, bOutline);
