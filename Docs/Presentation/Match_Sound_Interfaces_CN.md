@@ -31,7 +31,7 @@
 
 ## 2. 车辆技能
 
-正式目录有 12 台车。正式车型共用 **11 种**主技能。Car01 实际装滑油，Car02 使用通用加速，两车在选车页的技能图标使用车号占位。**Car10 已装钩锁，Car11 已装滑油。** 两车均由当前车型的 `Input.Ability.Primary` 授予专属技能，满充时间均为 20 秒。Car01 与 Car11 共用滑油泵声。核对路径为选车目录 → 车型 Pawn → 车型 Definition 的技能授予 → 必要时读取比赛 PlayerState 的默认技能。 [选车目录](../../Content/Data/Gameflow/DA_VehicleCatalog_Default.uasset) · [车型配置](../../Content/Data/MVP_B) · [当前默认技能](../../Content/Blueprints/PlayerState/BP_HALPlayerState.uasset) · [车型与技能图标设计归属](Vehicle_Skill_Icons_CN.md)
+正式目录有 12 台车。正式车型共用 **11 种**主技能。Car01 实际装滑油，Car02 使用通用加速，两车在选车页的技能图标使用车号占位。**Car10 已装钩锁，Car11 已装滑油。** 两车均由当前车型的 `Input.Ability.Primary` 授予专属技能。Car01 与 Car11 共用滑油泵声。核对路径为选车目录 → 车型 Pawn → 车型 Definition 的技能授予 → 必要时读取比赛 PlayerState 的默认技能。 [选车目录](../../Content/Data/Gameflow/DA_VehicleCatalog_Default.uasset) · [车型回能配置](../Combat/Vehicle_Ultimate_Energy_CN.md) · [当前默认技能](../../Content/Blueprints/PlayerState/BP_HALPlayerState.uasset) · [车型与技能图标设计归属](Vehicle_Skill_Icons_CN.md)
 
 | 对应车辆与技能 | 首轮接口 | 选配接口 | 发动、实际生效与结束 |
 |---|---|---|---|

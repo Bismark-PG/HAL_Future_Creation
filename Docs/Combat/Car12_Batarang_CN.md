@@ -33,7 +33,7 @@ Car12 的主技能有两次操作。第一次按键从车头掷出飞镖，第�
 
 ## 配置与试车
 
-车辆入口是 `/Game/Data/MVP_B/DA_Vehicle_Car_12 → Abilities`。主技能引用原生 `HALBatarangAbility` 和 `/Game/Data/Abilities/DA_Ability_Car12_Batarang`。UE 读回 Car12 的攻击力为 25，动作倍率为 0.4，基础伤害为 10。车辆 DA 的 `Full Recharge Seconds` 为 20 秒。
+车辆入口是 `/Game/Data/MVP_B/DA_Vehicle_Car_12 → Abilities`。主技能引用原生 `HALBatarangAbility` 和 `/Game/Data/Abilities/DA_Ability_Car12_Batarang`。UE 读回 Car12 的攻击力为 25，动作倍率为 0.4，基础伤害为 10。自然回满时间由车辆 DA 的 `Full Recharge Seconds` 决定。[逐车回能表](Vehicle_Ultimate_Energy_CN.md)
 
 | 技能 DA 参数 | 当前值或用途 |
 |---|---|

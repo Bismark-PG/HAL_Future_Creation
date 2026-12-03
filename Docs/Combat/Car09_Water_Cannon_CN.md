@@ -4,7 +4,7 @@ Car09 按一次主技能键便向车头持续喷水。按住油门可顶着后�
 
 ## 车辆配置
 
-在 Content Browser 打开 `/Game/Data/Abilities/DA_Ability_Car09_WaterCannon`。这一个 DA 集中控制喷射、伤害、冲击、球速、后坐、水流和声音。`DA_Vehicle_Car_09 → Abilities → Grants[0]` 已绑定原生 `HALWaterCannonAbility`、`Input.Ability.Primary` 和这份 DA。每次成功施放花费 100 点能量，车型当前自然回满时间为 20 秒。
+在 Content Browser 打开 `/Game/Data/Abilities/DA_Ability_Car09_WaterCannon`。这一个 DA 集中控制喷射、伤害、冲击、球速、后坐、水流和声音。`DA_Vehicle_Car_09 → Abilities → Grants[0]` 已绑定原生 `HALWaterCannonAbility`、`Input.Ability.Primary` 和这份 DA。每次成功施放花费 100 点能量，自然回满时间在车型 DA 中调节。[逐车回能表](Vehicle_Ultimate_Energy_CN.md)
 
 ### 在 Fred_TestScene 试车
 
