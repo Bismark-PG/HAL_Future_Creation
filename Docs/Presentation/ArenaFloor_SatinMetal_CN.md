@@ -343,13 +343,34 @@ Production texture source for an arcade sci-fi sport videogame. A transparent RG
 
 | 想调哪里 | 编辑器入口 | 本版设置 |
 |---|---|---|
-| 中场整体明暗 | Outliner → `DirectionalLight`、`SkyLight`、`Match_Exposure` | 主光 1.35 lux、6900 K，`Specular Scale` 0.60。天光 0.32，sRGB (184, 202, 239)。自动曝光补偿 −0.40 EV。 |
+| 中场整体明暗 | Outliner → `DirectionalLight`、`SkyLight`、`Match_Exposure` | 主光 1.35 lux、6900 K，`Specular Scale` 0.60。天光 0.32，sRGB (184, 202, 239)。正式图的自动曝光补偿于 2026-12-03 从 −0.40 调到 −1.40 EV。 |
 | 地灯照到车身和地面的范围 | `DeckLamp_01_Light`～`DeckLamp_09_Light`、`CenterInlay_Light` | 普通灯 420 lm、半径 3.95 m、sRGB (255, 151, 70)。中场灯 570 lm、半径 4.40 m、sRGB (255, 157, 77)。 |
 | 十盏地灯的灯芯与外围短灯带 | `MI_ArenaNight_InsetLamp` → `Lens Emission` / `Lens Tint`。外圈在 `MI_ArenaNight_Perimeter` → `Lamp Intensity` / `Lamp Color` | 灯芯发光强度 1.65，线性 RGB (1, 0.26, 0.042)。外圈短灯强度 1.20，线性 RGB (1, 0.225, 0.035)。 |
 | 看台光束 | Outliner 搜索 `StandWash_` | 四盏照座席，各 21,500 lm。四盏斜照外沿，各 32,000 lm。原灯名的 `Ice` 对应香槟金 (255, 191, 125)，`Gold` 对应琥珀 (255, 154, 73)，`Orchid` 对应珊瑚 (255, 132, 115)，均为 sRGB。 |
 | 看台灯面、条幅底纹与座席配色 | Content Browser → `/Game/Assets/Materials/ArenaNight/` | `M_ArenaNight_Grandstand` 的 `Palette Mix` 控制原座席图案与暖色的混合，当前 0.86。`MI_ArenaNight_StandLenses` 和 `MI_ArenaNight_StandRibbon` 分别控制灯面和条带。灯面发光 1.60，条带 0.12。 |
 
 夜场地灯的两个材质实例继承原有地板实例。可以在正式图里独立调灯，同时沿用地板的拉丝、拼缝和灯壳细节。
+
+<a id="match-tone-20261203"></a>
+
+### 2026-12-03 比赛曝光、机关和钢板高光
+
+正式比赛地图 `MVPB_Match` 使用自动测光，`Match_Exposure → Exposure Compensation` 为 **−1.40 EV**。降低的一档作用于整个比赛视野。中场继续采用原有拉丝深色钢材，`MI_ArenaDeck_Center` 的 `Face Metallic` 为 0.975，`Panel Roughness` 为 0.375。
+
+| 部位 | 调节入口 | 当前值 |
+|---|---|---|
+| 弹簧拳橙色底座和拳面 | `BP_SpringPunch` 的 `BaseMesh` 第 0 槽、`FistMesh` 第 2 槽由 `M_003_Color_2_smooth` 换为 `/Game/Assets/Materials/Arena/MI_SpringPunch_Paint` | `PaintGain` 为 0.55，以原漆面基础色为 1.00。红色提示灯另用一个材质槽。 |
+| 随机区域生成器的青色罩体 | 正式图中选中 `BP_HALArenaEffectGenerator → StaticMesh1 → Materials → Element 0`，原母材质 `M_ArenaGenerator_LightBlueGlow` 换为 `/Game/Assets/Materials/Arena/MI_ArenaGenerator_Glow` | `GlowStrength` 从 2.00 调至 0.22。该罩体是关卡实例添加的网格，预告面板独立控制。 |
+
+钢板先以当前曝光验收。整图降低一档也会压暗背光板面。如果银白亮斑仍抢眼，优先预览 `DirectionalLight → Specular Scale` 从 0.60 到 0.40。同一驾驶机位、相同曝光下，亮斑从 186 降至 173，暗面从 21 到 23（截图亮度，0～255）。这个参数也会改变车辆和球的主光反射，需同镜检查。当前正式图保存值为 0.60。
+
+单独提高中场板面粗糙度也做了对照。`Panel Roughness` 从 0.375 提高到 0.47 后，同一亮斑从 186 降至 178，相邻板面从 101 升至 118，高光铺宽、拉丝对比减弱。为保留原有的深色加工金属感，建议沿用 0.375。
+
+### 2026-12-03 车辆模型自发光
+
+在比赛选车目录的十二款车型中，Car01～Car11 的车漆使用 `/Game/Assets/Materials/Color`，`EmissiveColorMapWeight` 为 0.06。关掉外光并单独显示车身发光，十一款车仍能看到有色漆面。Car06 和 Car10 的浅色漆面尤其明显。Car12 的两处金属槽使用 `Metal`，车身发光权重为 0。十二款车都有独立的头灯、刹车灯及涡轮灯材质。判断车漆时须把这些灯具和贴花分开看。
+
+在相同场馆照明下，仅将车漆的 `EmissiveColorMapWeight` 从 0.06 试降至 0.02，Car06 和 Car10 的背光侧更暗，受光面和独立灯具仍清晰。如采纳该效果，可在选定车型的 `Color` 槽使用专用实例，沿用原底色。直接编辑共享 `Color` 会同时影响十一款车。本轮为车辆制作了对照预览，正式车漆仍为 0.06。
 
 <a id="arena-hazard-palette-20261130"></a>
 
