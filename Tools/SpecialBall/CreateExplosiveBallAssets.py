@@ -477,7 +477,7 @@ return float4(color * Glow, mask * step(.008,Data.x) * step(delay,Progress));
 
 
 def apply_body_size_and_corona(ball, atmosphere):
-    diameter_cm = 200.
+    diameter_cm = 250.
     visual = ball.get_editor_property('visual')
     transform = visual.get_editor_property('relative_transform')
     # The production sphere mesh is 100 cm across, with its origin at the centre.

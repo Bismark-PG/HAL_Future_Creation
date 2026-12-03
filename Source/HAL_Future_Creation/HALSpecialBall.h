@@ -97,6 +97,7 @@ public:
 		AActor* ViewTarget, UActorChannel* Channel, float Time, bool bLowBandwidth) override;
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 	float RemainingFreeSeconds() const;
+	bool IsActiveForPresentation() const { return Clock.bStarted && !bConsumed; }
 	const UHALSpecialBallDefinition* GetTypeDefinition() const { return Cast<UHALSpecialBallDefinition>(Definition); }
 	/** Also resolves the configured type on a class default object before its first spawn. */
 	const UHALSpecialBallDefinition* GetSpawnDefinition() const { return Definition ? GetTypeDefinition() : DefaultType(); }
@@ -114,6 +115,10 @@ protected:
 	bool bConsumed = false;
 private:
 	friend class FHALSpecialBallArenaTest;
+	friend class UHALSpecialBallSupply;
+	/** Called by the authority only after the pad successfully delivers this actor. */
+	void NotifySupplyDelivered();
+	UFUNCTION(NetMulticast, Reliable) void MulticastSupplyDelivered(FVector_NetQuantize10 Center, double ServerTime, uint32 DeliverySequence);
 	void SelectDefinition();
 	void CheckArena();
 	UFUNCTION() void OnMatchPhaseChanged(EHALMatchPhase Phase);

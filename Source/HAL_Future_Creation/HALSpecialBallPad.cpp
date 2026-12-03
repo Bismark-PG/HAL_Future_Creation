@@ -38,6 +38,15 @@ namespace
 	constexpr float RetrySeconds = .25f;
 }
 
+EHALPadBall HALSpecialBall::KindOf(const AHALSpecialBall& Ball)
+{
+	for (const EHALPadBall Kind : TEnumRange<EHALPadBall>())
+	{
+		if (Ball.IsA(SupplyBallClass(Kind))) { return Kind; }
+	}
+	return EHALPadBall::None;
+}
+
 AHALSpecialBallPad::AHALSpecialBallPad()
 {
 	bReplicates = true;
@@ -270,6 +279,7 @@ void UHALSpecialBallSupply::Deliver()
 		if (IsValid(Ball) && Ball->IsConfigurationValid())
 		{
 			LastDelivered = Bag.Pop();
+			Ball->NotifySupplyDelivered();
 			UE_LOG(LogHALSpecialBallSupply, Log, TEXT("Drop %s at pad %d, center %s."), *Ball->GetName(), Pad->RotationOrder, *Center.ToCompactString());
 			FinishCycle();
 			return;

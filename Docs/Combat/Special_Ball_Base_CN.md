@@ -22,6 +22,12 @@
 - **自然消散。** 寿命耗尽时有清晰的退场特效，能看出剩余能量已耗尽。自然消散不造成伤害或冲击。
 - **触发消耗。** 由球型的命中特效承接球体退场。生成、自然消散和命中应当一眼可区分。主机和客户端依据同一次服务器事件呈现结果。
 
+五种正式特殊球的碰撞直径都是 **2.5 米**。球壳、导弹外壳和定时炸弹的机械外框随球型放大。爆炸、力场和落点预警的作用范围各自读取原有球型参数。
+
+自由的爆炸球、黑洞球、陨石球和跟踪导弹球上方有一对米白色括号，中间分别是橙色爆芒、浅紫旋涡、珊瑚色彗星和青色导弹。徽标跟随球移动，持球和发射时收起，重新成为自由球时出现。定时炸弹使用独立的琥珀色三角时钟，挂车后缩小显示，球面表盘继续显示引信进度。
+
+每位玩家按自己的镜头看到投放提示。生成盘成功投放时，如果整颗球在画外，屏边出现对应图标和一个方向尖角，默认最多 2 秒。每次只提示最新一颗。球进入画面、被持有、发射或消耗时结束提示。主球定位与来球危险提示优先。可在项目设置的 **HAL Match Ball → Presentation** 中调整 `Special Badge Screen Fraction` 和 `Supply Notice Seconds`。
+
 ## 正式赛场的特殊球生成盘
 
 `MVPB_Match` 的中圈两侧各有一个六孔盘。在 World Outliner 展开 **Gimmick → Special Ball Pads** 找到 `SpecialBallPad_NE` 和 `SpecialBallPad_SW`。爆炸球投放前亮起橙金色脉冲，黑洞球是紫色旋纹，陨石球是红橙色流光，定时炸弹球是红色双弧和琥珀刻度，跟踪导弹球是青绿与橙色的箭纹。球从盘心出现，播放各自的生成特效。
@@ -36,7 +42,7 @@
 | Blocked Grace | 2 秒 | 盘心被占时最多等待多久，每 0.25 秒复查一次 |
 | Ball Pool | Explosive、Black Hole、Meteor、Timed Bomb、Homing | 每组五种各出一次，顺序随机。只保留一种即可定向测试 |
 | Spawn Clearance | 8 cm | 球底相对实际行车面的初始间隙。球心高度另加该球型的实际碰撞半径 |
-| Pad Diameter / Pad Thickness | 500 / 3 cm（当前正式 DA） | 六孔盘的可见大小和厚度 |
+| Pad Diameter / Pad Thickness | 700 / 3 cm（当前正式 DA） | 六孔盘的可见大小和厚度 |
 
 预告前，优先盘被车辆、球或实体障碍占用时，服务器可以选另一个空盘。亮灯后位置锁定，若车辆驶入，会在原盘等它离开；持续占用则跳过本轮，待投球型留给下一轮。等待开赛和结算期间停发，下一局重新计时、洗牌。
 
@@ -156,7 +162,7 @@ UE 5.8.3 CL58210709 的 Win64 Development Editor 与 Game 已编译。球和冲�
 
 本次 UE 5.8.3 CL58210709 的 Editor 构建使用 `BuildAndLaunch.cmd -NoLaunch -NoPopup`。为验证独立游戏代码，另运行 `Build.bat HAL_Future_Creation Win64 Development -Project=D:/HAL_Future_Creation/HAL_Future_Creation.uproject -WaitMutex -NoHotReload -NoLiveCoding -Log=D:/HAL_Future_Creation/Saved/TimedBomb/AppearanceGame.log`。两个目标均通过，球与冲击相关自动化通过 30/30。报告位于 `Saved/TimedBomb/AppearanceRules/index.json`。
 
-在 Development 场景中，把车头朝向一块空地，在控制台输入 `HALSpawnTimedBombBall` 即可试球。正式比赛由现有生成盘从四种特殊球中轮换投放。
+在 Development 场景中，把车头朝向一块空地，在控制台输入 `HALSpawnTimedBombBall` 即可试球。正式比赛由生成盘从五种特殊球中轮换投放。
 
 | 在 `/Game/Data/Balls/DA_Ball_TimedBomb` 中调什么 | 初始值 | 手感或画面 |
 | --- | --- | --- |
@@ -215,7 +221,7 @@ UE 5.8.3 CL58210709 的 Win64 Development Editor 与 Game 已编译。球和冲�
 
 | 时机 | 场上看到的表现与判定 |
 | --- | --- |
-| 生成、争夺 | 发亮的碎岩向中心聚成一颗带熔岩裂纹的球。显示直径、物理直径均为 2 m。持球暂停自由寿命，易手沿用剩余时间。 |
+| 生成、争夺 | 发亮的碎岩向中心聚成一颗带熔岩裂纹的球。显示直径、物理直径均为 2.5 m。持球暂停自由寿命，易手沿用剩余时间。 |
 | 有合格对手时发射 | 球从原处竖直升空。服务器从有有效地面位置的存活对手中等概率选一辆，随后移除可争抢、可碰撞的球体。 |
 | 无合格对手时发射 | 服务器沿发射瞬间的车头方向选择固定地面落点，默认车前 12 米。球升空时即显示地面预警圈，随后按同样节奏下坠。转向、驶离或新对手入场都不会移动落点。 |
 | 朝场外或缺少地面 | 沿同一方向尝试更近的场内地面，落点与发射时的车身至少相隔一个爆炸半径。前方空间不足时，球当场播放消散并释放持球位，无伤害或冲击。 |
@@ -299,7 +305,7 @@ UE 5.8.3 CL58210709 的 Win64 Development Editor 与 Game 已编译。球和冲�
 | **Black Hole → Duration Scale** | 0.40 | 扩张 0.8 秒，维持 4 秒，从命中算起约 2.8 秒触发一次强拉。 |
 | **Effects → Surface Flow Speed、Glow、Core / Current / Corona Color** | 1.15、1.12 和紫色系 | 调球面旋速、发光强度、暗核和旋臂配色。球面旋向读取同一场地黑洞的旋向。 |
 
-球体显示直径和碰撞直径均为 200 cm，与爆炸球一致。直击伤害调 `Gameplay → Damage → Vehicle Hit Damage`。`Free Life Seconds` 为 20 秒，最后 3 秒提示，自由、持球和有效飞行的计时见上表。球型引用原机关蓝图与退场 Niagara，场地黑洞调整后，球生成的力场会自动套用上面的倍率。联网复测可向 `Tools/TestGameFlowLoop.ps1` 传入 `-Profile Exhibition -VerifyBlackHoleBall`。
+球体显示直径和碰撞直径均为 250 cm，与爆炸球一致。直击伤害调 `Gameplay → Damage → Vehicle Hit Damage`。`Free Life Seconds` 为 20 秒，最后 3 秒提示，自由、持球和有效飞行的计时见上表。球型引用原机关蓝图与退场 Niagara，场地黑洞调整后，球生成的力场会自动套用上面的倍率。联网复测可向 `Tools/TestGameFlowLoop.ps1` 传入 `-Profile Exhibition -VerifyBlackHoleBall`。
 
 实射中，`MVPB_Match` 木桩从 1000 降至 975 HP，力场落点 Z 为 −198.27 cm，距行车面 2 cm。第二颗在自由状态经过 20 秒后自然收束，生成的力场数为零。`Fred_TestScene` 实墙测试生成一个黑洞，中心距墙面朝来球侧 15 cm。查看服务器的 `LogHALBlackHoleBall` 可以核对发射者、实际接触对象、命中位置、落地位置和扣血量。[比赛图实拍](Art/BlackHoleBall/BlackHoleBall_InMatch.webp)
 
@@ -318,7 +324,7 @@ UE 5.8.3 CL58210709 的 Win64 Development Editor 与 Game 已编译。球和冲�
 
 ### 游戏中的视觉演出
 
-实心球直径为 2 米，车、墙和机关按同尺寸的球形碰撞体判定。暗红球面上有流动的橙红日纹，外侧是常驻的橙金日冕。日冕随球移动，在自由、持有、飞行时都可见，只参与显示。爆炸另按爆心周围 5 米半径结算。
+实心球直径为 2.5 米，车、墙和机关按同尺寸的球形碰撞体判定。暗红球面上有流动的橙红日纹，外侧是常驻的橙金日冕。日冕随球移动，在自由、持有、飞行时都可见，只参与显示。爆炸另按爆心周围 5 米半径结算。
 
 | 时刻 | 玩家看到的动作 |
 | --- | --- |
@@ -339,7 +345,7 @@ UE 5.8.3 CL58210709 的 Win64 Development Editor 与 Game 已编译。球和冲�
 
 | 想调什么 | 同一份球型 DA 中的位置 | 正式球型的设置 |
 | --- | --- | --- |
-| 球本体的命中尺寸和可见尺寸 | Physics → Radius、Visual → Relative Transform → Scale | 碰撞半径 100 cm，100 cm 直径的 Sphere 使用等比缩放 (2, 2, 2) |
+| 球本体的命中尺寸和可见尺寸 | Physics → Radius、Visual → Relative Transform → Scale | 碰撞半径 125 cm，100 cm 直径的 Sphere 使用等比缩放 (2.5, 2.5, 2.5) |
 | 自由球能留多久、提前多久提示 | Lifetime → Free Life Seconds / Warning Seconds | 20 秒 / 3 秒 |
 | 爆炸可打到多远 | Explosion → Explosion Radius | 500 cm，三维半径，同时控制画面外缘 |
 | 每车扣血和冲击 | Gameplay → Damage → Vehicle Hit Damage，以及 Gameplay → Impact → Tier / Push Preset | 25 HP、Heavy、Standard |

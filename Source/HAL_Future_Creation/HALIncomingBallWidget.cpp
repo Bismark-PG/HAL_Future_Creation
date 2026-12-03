@@ -4,6 +4,7 @@
 #include "HALGameFlowPermissions.h"
 #include "HALHomingBall.h"
 #include "HALMatchBallLifecycle.h"
+#include "HALSpecialBallPad.h"
 #include "HALMatchGameState.h"
 #include "TestVehiclePawn.h"
 #include "HALBallComicFXSettings.h"
@@ -12,6 +13,7 @@
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/GameViewportClient.h"
+#include "Engine/GameInstance.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -66,6 +68,25 @@ void UHALIncomingBallWidget::NativeConstruct()
 	SetVisibility(ESlateVisibility::HitTestInvisible);
 }
 
+void UHALIncomingBallWidget::BeginSupplyNotice(const AHALSpecialBall& Ball, FVector DropCenter, double ServerTime, uint32 DeliverySequence)
+{
+	if (ServerTime < SupplyTime) { return; }
+	SupplyTime = ServerTime;
+	SupplyBall.Reset();
+	const ULocalPlayer* Player = GetOwningLocalPlayer();
+	FSceneViewProjectionData View;
+	if (!HALGameFlow::Permissions(GetWorld()).bWorldInteractions || !Player || !Player->ViewportClient || !Player->ViewportClient->Viewport
+		|| !Player->GetProjectionData(Player->ViewportClient->Viewport, View)) { return; }
+	// Decide once in this camera. Panning away from a drop that was visible must never open a new edge notice.
+	const float Width = GetDefault<UHALMatchBallSettings>()->SpecialBadgeScreenFraction;
+	if (FHALPrimaryBallIndicator::Project(View.ComputeViewProjectionMatrix(), View.GetConstrainedViewRect().Size(),
+		DropCenter, Ball.GetConfiguredSphereRadius(), Width, false))
+	{
+		SupplyBall = &Ball;
+		SupplySequence = DeliverySequence;
+	}
+}
+
 void UHALIncomingBallWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
@@ -80,16 +101,24 @@ void UHALIncomingBallWidget::NativeTick(const FGeometry& MyGeometry, float InDel
 	const FHALFlowPermissions Flow = HALGameFlow::Permissions(World);
 	const bool bLocatePrimary = Flow.bWorldInteractions && (!Match || Match->GetMatchPhase() != EHALMatchPhase::Finished);
 	PrimaryIndicator.Reset();
+	SpecialIndicators.Reset();
+	SupplyIndicator.Reset();
 	const auto* Player = PC ? PC->GetLocalPlayer() : nullptr;
 	FSceneViewProjectionData View;
 	if (!World || (!bLocatePrimary && !bWarn) || !Player || !Player->ViewportClient || !Player->ViewportClient->Viewport
 		|| !Player->GetProjectionData(Player->ViewportClient->Viewport, View) || View.GetConstrainedViewRect().IsEmpty())
-	{ Arrows.Reset(); return; }
+	{ Arrows.Reset(); SupplyBall.Reset(); return; }
 	if (!bWarn) { Arrows.Reset(); }
 	const FIntPoint ViewSize = View.GetConstrainedViewRect().Size();
 	const int32 ViewX = ViewSize.X, ViewY = ViewSize.Y;
 	const FIntRect LocalRect(FIntPoint::ZeroValue,ViewSize);
 	const FMatrix ViewProjection = View.ComputeViewProjectionMatrix();
+	const UHALMatchBallSettings* BallSettings = GetDefault<UHALMatchBallSettings>();
+	const bool bShowScoreStrip = Flow.bRoomEnabled && Match && Match->GetMatchPhase() == EHALMatchPhase::Playing;
+	const double ServerNow = Match ? Match->GetServerWorldTimeSeconds() : World->GetTimeSeconds();
+	if (!bLocatePrimary || BallSettings->SupplyNoticeSeconds <= 0.f || ServerNow - SupplyTime >= BallSettings->SupplyNoticeSeconds)
+	{ SupplyBall.Reset(); }
+	const float BadgeWidth = FMath::Clamp(BallSettings->SpecialBadgeScreenFraction, .025f, .07f);
 	const ABasicBallActor* Primary = nullptr;
 	int32 MarkedCount = 0;
 	const int32 OwnPlayerId = PC->PlayerState ? PC->PlayerState->GetPlayerId() : INDEX_NONE;
@@ -100,6 +129,30 @@ void UHALIncomingBallWidget::NativeTick(const FGeometry& MyGeometry, float InDel
 		const ABasicBallActor* Ball = *It;
 		if (Ball->IsActorBeingDestroyed()) { continue; }
 		if (bLocatePrimary && Ball->IsPrimaryMatchBall()) { Primary = Ball; ++MarkedCount; }
+		if (bLocatePrimary && !Ball->IsHidden())
+		{
+			const auto* Special = Cast<AHALSpecialBall>(Ball);
+			if (Special && Special->IsActiveForPresentation())
+			{
+				const auto Kind = HALSpecialBall::KindOf(*Special);
+				const bool bFree = Ball->GetBallState() == EBasicBallState::Free;
+				const float MarkScale = FHALSpecialBallIndicator::WorldScale(Kind, Ball->GetBallState());
+				const FVector Center = Ball->GetVisualMesh()->GetComponentLocation();
+				const float Radius = Ball->GetConfiguredSphereRadius();
+				if (MarkScale > 0.f)
+				{
+					auto Mark = FHALSpecialBallIndicator::AboveBall(Kind, ViewProjection, ViewSize, View.ViewRotationMatrix.GetColumn(1),
+						Center, Radius, BadgeWidth*MarkScale, bShowScoreStrip);
+					if (Mark) { SpecialIndicators.Add(*Mark); }
+				}
+				if (Special == SupplyBall.Get())
+				{
+					const auto Edge = FHALPrimaryBallIndicator::Project(ViewProjection, ViewSize, Center, Radius, BadgeWidth, bShowScoreStrip);
+					if (!bFree || !Edge || Ball->GetBallStateSequence() != SupplySequence) { SupplyBall.Reset(); }
+					else { SupplyIndicator = FHALSpecialBallIndicator{Kind, Edge->Position, BadgeWidth, Edge->Direction}; }
+				}
+			}
+		}
 		if (!bWarn) { continue; }
 		const FBallRepState State = Ball->GetBallRepState();
 		const USphereComponent* Root = Ball->GetPhysicsRoot();
@@ -188,7 +241,6 @@ void UHALIncomingBallWidget::NativeTick(const FGeometry& MyGeometry, float InDel
 	{
 		const auto* Mesh = Primary->GetVisualMesh();
 		const FVector Center = Mesh ? Mesh->Bounds.Origin : Primary->GetActorLocation();
-		const bool bShowScoreStrip = Flow.bRoomEnabled && Match && Match->GetMatchPhase() == EHALMatchPhase::Playing;
 		PrimaryIndicator = FHALPrimaryBallIndicator::Project(ViewProjection,ViewSize,Center,Primary->GetPhysicsRoot()->GetScaledSphereRadius(),
 			GetDefault<UHALMatchBallSettings>()->PrimaryArrowScreenFraction, bShowScoreStrip);
 	}
@@ -212,6 +264,24 @@ void UHALIncomingBallWidget::NativeTick(const FGeometry& MyGeometry, float InDel
 			}
 		}
 	}
+	if (SupplyIndicator)
+	{
+		const FVector2D Pixels(ViewSize);
+		const double Short = FMath::Min(ViewX, ViewY);
+		auto Overlaps = [&](FVector2D Position, double Radius)
+		{
+			return ((SupplyIndicator->Position - Position)*Pixels).Size() < Short*BadgeWidth*.84 + Radius + 3.;
+		};
+		bool bCrowded = PrimaryIndicator && Overlaps(PrimaryIndicator->Position, Short*PrimaryIndicator->SizeFraction*.73);
+		int32 NormalWarnings = 0;
+		for (const FHALIncomingBallArrow& Warning : Arrows)
+		{
+			if (!Warning.bShown) { continue; }
+			if (!Warning.bMissileLock && ++NormalWarnings > Settings.IncomingMaximumArrows) { break; }
+			bCrowded |= Overlaps(Warning.Position, ViewY*(Warning.bMissileLock ? Warning.MissileSize : Settings.IncomingArrowScreenFraction)*.85);
+		}
+		if (bCrowded) { SupplyIndicator.Reset(); }
+	}
 }
 
 int32 UHALIncomingBallWidget::NativePaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect,
@@ -221,8 +291,10 @@ int32 UHALIncomingBallWidget::NativePaint(const FPaintArgs& Args, const FGeometr
 	const FHALBallComicFXConfig& Settings = GetDefault<UHALBallComicFXSettings>()->Comic;
 	const FVector2D LocalSize = AllottedGeometry.GetLocalSize();
 	const FVector2f Size(float(LocalSize.X), float(LocalSize.Y));
-	if ((!PrimaryIndicator && Arrows.IsEmpty()) || Size.X <= 0 || Size.Y <= 0) { return Base; }
+	if ((!PrimaryIndicator && Arrows.IsEmpty() && SpecialIndicators.IsEmpty() && !SupplyIndicator) || Size.X <= 0 || Size.Y <= 0) { return Base; }
 	const FSlateResourceHandle Resource = FSlateApplication::Get().GetRenderer()->GetResourceHandle(*FCoreStyle::Get().GetBrush("WhiteBrush"));
+	for (const FHALSpecialBallIndicator& Mark : SpecialIndicators) { Mark.Draw(AllottedGeometry, OutDrawElements, Base+1, Resource); }
+	if (SupplyIndicator) { SupplyIndicator->Draw(AllottedGeometry, OutDrawElements, Base+1, Resource); }
 	if (PrimaryIndicator) { PrimaryIndicator->Draw(AllottedGeometry,OutDrawElements,Base+1,Resource); }
 	const float Length = Size.Y * Settings.IncomingArrowScreenFraction;
 	// A fat doodle arrow pointing along +X, in units of its length: tail slab then head.
@@ -316,6 +388,20 @@ void UHALIncomingBallHUDSubsystem::EnsureForWorld(UWorld* World)
 			Subsystem->Widget = CreateWidget<UHALIncomingBallWidget>(PC, UHALIncomingBallWidget::StaticClass());
 			if (Subsystem->Widget) { Subsystem->Widget->AddToPlayerScreen(GetDefault<UHALBallComicFXSettings>()->Comic.IncomingZOrder); }
 			if (!Subsystem->Cleanup.IsValid()) { Subsystem->Cleanup = FWorldDelegates::OnWorldCleanup.AddUObject(Subsystem, &ThisClass::CleanupWorld); }
+		}
+	}
+}
+
+void UHALIncomingBallHUDSubsystem::OnSupplyDelivered(const AHALSpecialBall& Ball, FVector DropCenter, double ServerTime, uint32 DeliverySequence)
+{
+	UWorld* World = Ball.GetWorld();
+	if (!World || World->GetNetMode() == NM_DedicatedServer || !World->GetGameInstance()) { return; }
+	for (const ULocalPlayer* Local : World->GetGameInstance()->GetLocalPlayers())
+	{
+		const auto* Subsystem = Local ? Local->GetSubsystem<UHALIncomingBallHUDSubsystem>() : nullptr;
+		if (Subsystem && Subsystem->Widget && Subsystem->Widget->GetWorld() == World)
+		{
+			Subsystem->Widget->BeginSupplyNotice(Ball, DropCenter, ServerTime, DeliverySequence);
 		}
 	}
 }

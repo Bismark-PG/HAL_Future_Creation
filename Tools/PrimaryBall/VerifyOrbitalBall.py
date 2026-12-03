@@ -59,7 +59,7 @@ def verify_match():
         points = [transform.transform_location(p)*physical for section in range(mesh.get_num_sections(0))
                   for p in u.ProceduralMeshLibrary.get_section_from_static_mesh(mesh,0,section)[0]]
         assert points and max(abs(p.length()-radius) for p in points)<.05
-        assert abs(report['kickoff']['physical_radius_cm']/radius-1.15)<.001
+        assert abs(radius-125.)<.001, 'Production special-ball collision diameter must be 250 cm'
         report[kind+'_diameter_cm'] = 2.*radius
     return report
 

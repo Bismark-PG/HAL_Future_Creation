@@ -1,5 +1,11 @@
 # HAL Future Creation：项目状态与接续入口
 
+**2026-12-03　特殊球争抢徽标与生成盘尺寸。** 正式生成盘直径 7 米，五种特殊球直径 2.5 米。四种可发射球用米白双括号和彩色球型图案标明可争抢状态，定时炸弹使用琥珀色三角时钟。新球投放到玩家屏外时，屏边短暂提示方向，主球定位和来球警告优先。[球型、徽标与可调参数](Combat/Special_Ball_Base_CN.md)
+
+- 正式图主机与客户端已验证场内、屏外、提示超时和镜头切换。十二款车的静态持球点均有车头间隙。
+- UE 5.8.3 Editor 编译通过，20 项相关自动化通过。正式图双端导弹拾取、发射、私人来袭提示、命中及自然消散通过。
+- 下一轮四人试玩关注常用镜头距离下，玩家能否及时认出可争抢的球和定时炸弹。
+
 **2026-12-01　正式比赛图已移除内场地板的直角浮雕。** 内场沿用六边形拉丝钢板，原先在浮雕上的四盏地灯已贴合板面。比赛镜头已复核，行车面、场边碰撞、警车扫描与陨石预警回归通过。Windows 地图 Cook 通过，仍有原有的 `WAITING` 文本警告。[内场钢板与地灯](Presentation/ArenaFloor_SatinMetal_CN.md#center-deck-relief-backlog)
 
 **2026-12-01　場地道具的圖標投影表現層完成（程式、資產、編譯、自動化與離屏實拍通過），尚未接上道具本體，待團隊實測。** 組員的四種可拾取道具（回血、回能、防衝撞、加速）尚未推送，先做成獨立的 `UHALPickupProjectionComponent`：掛在道具上、放在地面高度、選 `Kind` 即可；道具被拾走時呼叫 `SetProjectionShown(false)`，由道具自己的複製狀態驅動。純表現，不複製、不 Tick、Dedicated Server 不建立，不讀寫任何玩法狀態。外觀沿用機關轉盤的全息語彙但只有一種常駐狀態：面向攝影機的圖標看板、收束到地面的光錐、地面圓環。配色為了和四個座位色區分：外框、光錐、圓環一律近白；圖標與圓環中心只用兩個色相，恢復類（回血、回能）萊姆綠＋圓框，強化類（防衝撞、加速）紫＋菱形框。顏色、尺寸與資產在 Project Settings → Game → Pickup Projection（`DefaultGame.ini`）；材質與佔位圖標在 `/Game/Assets/FX/PickupProjection/`，由 `Tools/PickupProjection/` 兩支腳本重建。**已知衝突：** `HALPlayerIdentitySettings.h` 註明紫色保留給車輛「被電擊」表現，黑洞預告鎖定色也是紫；強化類的紫是用戶看過示意後確認的，是否會混淆需實機判斷。診斷：新增 `Presentation.PickupProjection` 與 `RenderSmoke.PickupProjection.FourKinds` 各 1/1 通過；`ArenaGenerator` 6/6 回歸通過。未驗證：正式場地夜間曝光下的亮度與尺寸、與真實道具 Actor 的接線、雙端、Cook。圖標為佔位美術。

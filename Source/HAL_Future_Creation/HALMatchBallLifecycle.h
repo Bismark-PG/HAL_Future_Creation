@@ -52,6 +52,12 @@ public:
 	/** Nominal size of the offscreen primary-ball arrow, as a fraction of the local view's shorter edge. */
 	UPROPERTY(Config, EditAnywhere, Category="Presentation", meta=(ClampMin="0.025", ClampMax="0.10"))
 	float PrimaryArrowScreenFraction = .052f;
+	/** Width of the free special-ball badge relative to the shorter side of the local view. */
+	UPROPERTY(Config, EditAnywhere, Category="Presentation", meta=(ClampMin=".025", ClampMax=".07"))
+	float SpecialBadgeScreenFraction = .038f;
+	/** Maximum time a successful offscreen supply drop can be highlighted. Zero disables the edge notice. */
+	UPROPERTY(Config, EditAnywhere, Category="Presentation", meta=(ClampMin="0", ClampMax="5", Units="s"))
+	float SupplyNoticeSeconds = 2.f;
 	/** Default type for the placeable explosive ball and its development spawn command. */
 	UPROPERTY(Config, EditAnywhere, Category="Special Balls") TSoftObjectPtr<UHALExplosiveBallDefinition> ExplosiveBallType;
 	UPROPERTY(Config, EditAnywhere, Category="Special Balls") TSoftObjectPtr<UHALBlackHoleBallDefinition> BlackHoleBallType;

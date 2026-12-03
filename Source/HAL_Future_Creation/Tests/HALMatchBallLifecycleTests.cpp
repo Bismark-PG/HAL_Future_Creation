@@ -146,6 +146,8 @@ bool FHALSpecialBallSupplyTest::RunTest(const FString&)
 			Stock->DropInterval-Stock->WarningSeconds, .01f);
 		auto* const* NewBall = Current.FindByPredicate([Pad](auto* Ball) { return FVector::Dist2D(Ball->GetActorLocation(), Pad->GetActorLocation()) < 1.; });
 		if (!TestNotNull(TEXT("Ball is at announced center"), NewBall)) { return false; }
+		TestEqual(TEXT("HUD pictogram matches the type chosen by the supply bag"), HALSpecialBall::KindOf(**NewBall), Kind);
+		TestTrue(TEXT("A delivered ball is active for the local HUD"), (*NewBall)->IsActiveForPresentation());
 		TestEqual(TEXT("Fresh sphere bottom clears traced floor by configured amount"), (*NewBall)->GetActorLocation().Z,
 			static_cast<double>((*NewBall)->GetPhysicsRoot()->GetScaledSphereRadius() + Stock->SpawnClearance), .1);
 		TestTrue(TEXT("Available Free without changing primary identity"), (*NewBall)->GetBallState() == EBasicBallState::Free && !(*NewBall)->IsPrimaryMatchBall());

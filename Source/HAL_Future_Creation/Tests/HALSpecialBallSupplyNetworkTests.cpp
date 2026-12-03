@@ -2,7 +2,10 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
+#include "Misc/Paths.h"
+#include "HAL/FileManager.h"
 #include "../HALSpecialBallPad.h"
+#include "../HALIncomingBallWidget.h"
 #include "../HALBlackHoleBall.h"
 #include "../HALMeteorBall.h"
 #include "../HALTimedBombBall.h"
@@ -14,9 +17,40 @@
 #include "Components/PrimitiveComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/Engine.h"
+#include "Engine/StaticMesh.h"
 #include "EngineUtils.h"
 #include "GameFramework/PlayerState.h"
 #include "UnrealClient.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALSpecialBadgeTest, "HAL.FutureCreation.Presentation.SpecialBallBadges",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FHALSpecialBadgeTest::RunTest(const FString&)
+{
+	for (const EHALPadBall Kind : TEnumRange<EHALPadBall>())
+	{
+		TestEqual(TEXT("A free ball can be contested"), FHALSpecialBallIndicator::WorldScale(Kind, EBasicBallState::Free), 1.f);
+		TestEqual(TEXT("Launched balls have no pickup or hazard badge"), FHALSpecialBallIndicator::WorldScale(Kind, EBasicBallState::Launched), 0.f);
+		TestEqual(TEXT("Only the mounted bomb retains a compact hazard sign"),
+			FHALSpecialBallIndicator::WorldScale(Kind, EBasicBallState::Controlled), Kind==EHALPadBall::TimedBomb ? .85f : 0.f);
+	}
+	for (const FIntPoint Size : {FIntPoint(1280,720), FIntPoint(1024,768)})
+	{
+		FMinimalViewInfo View;
+		View.FOV=90.f; View.AspectRatio=float(Size.X)/Size.Y;
+		const FMatrix Projection=View.CalculateProjectionMatrix();
+		auto Mark = [&](FVector Point)
+		{
+			return FHALSpecialBallIndicator::AboveBall(EHALPadBall::BlackHole, Projection, Size, FVector(0,1,0), Point,125.f,.038f,true);
+		};
+		const auto Center=Mark({0,0,1000});
+		TestTrue(TEXT("Upright badge sits above the shell"),Center && FMath::IsNearlyEqual(Center->Position.X,.5)
+			&& Center->Position.Y<.5 && Center->Nib.IsZero());
+		const auto Top=Mark({0,.99*1000./Projection.M[1][1],1000.});
+		TestTrue(TEXT("Badge near the top clears the score strip"),Top && Top->Position.Y>.105);
+		TestFalse(TEXT("Ordinary world badge disappears off camera"),Mark({4000,0,1000}).IsSet());
+	}
+	return true;
+}
 
 namespace
 {
@@ -43,6 +77,10 @@ namespace
 		TWeakObjectPtr<AHALSpecialBallPad> PreviousSite;
 		TSet<FName> Deliveries;
 		TWeakObjectPtr<ACameraActor> Camera;
+		const bool bCheckHUD = FParse::Param(FCommandLine::Get(), TEXT("HALSupplyHUDFixture"));
+		bool bExpectEdge = false, bSawFirstView = false, bCheckedTimeout = false;
+		double BadgeDropAt = -1.;
+		TWeakObjectPtr<AHALSpecialBall> BadgeBall;
 	};
 
 	bool FSupplyNetworkRun::Update()
@@ -78,6 +116,25 @@ namespace
 		const FVector Anchor = Pads[0]->GetActorLocation();
 		const bool bPhotos = !bHost && FParse::Param(FCommandLine::Get(), TEXT("HALSupplyScreens"));
 		const auto Clock = W->GetTimeSeconds();
+		const UHALIncomingBallWidget* HUD = nullptr;
+		if (bCheckHUD)
+		{
+			for (TObjectIterator<UHALIncomingBallWidget> It; It; ++It)
+			{
+				if (It->GetWorld()==W && It->GetOwningPlayer()==PC && It->IsInViewport()) { HUD=*It; break; }
+			}
+			if (!HUD) { return false; }
+		}
+		auto LookAt = [&](FVector Focus)
+		{
+			if (!Camera.IsValid()) { Camera=W->SpawnActor<ACameraActor>(); }
+			const FRotator Look(-73.,35.,0.);
+			Camera->SetActorLocationAndRotation(Focus-Look.Vector()*2200.,Look);
+			Camera->GetCameraComponent()->SetFieldOfView(68.f);
+			Camera->GetCameraComponent()->SetConstraintAspectRatio(false);
+			PC->SetViewTarget(Camera.Get());
+		};
+		const FVector Midfield=(Pads[0]->GetActorLocation()+Pads[1]->GetActorLocation())*.5;
 		if (Start < 0.)
 		{
 			Start = Clock;
@@ -86,7 +143,12 @@ namespace
 				auto* Mesh = Pad->FindComponentByClass<UStaticMeshComponent>();
 				if (!Test.TestTrue(TEXT("Formal pad has production mesh and no collision or overlaps"),
 					Mesh && Mesh->GetStaticMesh() && Mesh->GetCollisionEnabled() == ECollisionEnabled::NoCollision && !Mesh->GetGenerateOverlapEvents())) { return true; }
-				for (double Offset : {-145., 0., 145.})
+				const FVector Extents = Mesh->GetStaticMesh()->GetBoundingBox().GetExtent() * Mesh->GetComponentScale().GetAbs();
+				const auto* SupplyDA = GetDefault<UHALMatchBallSettings>()->SpecialBallSupply.LoadSynchronous();
+				Test.TestTrue(TEXT("Visible casting spans its authored diameter on this peer"),
+					SupplyDA && FMath::IsNearlyEqual(2.*FMath::Max(Extents.Y,Extents.Z), double(SupplyDA->PadDiameter), 1.));
+				const double Rim = FMath::Max(Extents.Y,Extents.Z)*.9;
+				for (double Offset : {-Rim, 0., Rim})
 				{
 					const FVector At = Pad->GetActorLocation() + FVector(Offset,0,0);
 					FHitResult Hit;
@@ -94,7 +156,7 @@ namespace
 					if (!Test.TestTrue(TEXT("Ground probe at hub and rims reaches unchanged driving plane"), bFloor && Hit.GetActor()!=Pad && FMath::Abs(Hit.ImpactPoint.Z-At.Z)<1.)) { return true; }
 				}
 			}
-			if (bPhotos)
+			if (bPhotos && !bCheckHUD)
 			{
 				const FVector Eye = Anchor + FVector(-450,-520,760);
 				Camera = W->SpawnActor<ACameraActor>(Eye,(Anchor+FVector(0,0,40)-Eye).Rotation());
@@ -135,6 +197,12 @@ namespace
 			{
 				if (!Test.TestTrue(TEXT("Real warning alternates sites"), Pad != PreviousSite.Get())) { return true; }
 				Site = Pad; Announced = Warning.Ball; LastWarningAt = Warning.StartedAt;
+				if (bCheckHUD)
+				{
+					bExpectEdge = (Deliveries.IsEmpty() != bHost);
+					LookAt(bExpectEdge ? Midfield : Pad->GetActorLocation());
+					Test.TestFalse(TEXT("Pad warning does not announce a delivery"),HUD->GetSupplyIndicator().IsSet());
+				}
 			}
 			if (!Test.TestTrue(TEXT("Exactly the announced site charges"), Pad == Site.Get() && Warning.Ball == Announced)) { return true; }
 			if (bPhotos && Deliveries.IsEmpty() && !bWarnShot && Match->GetServerWorldTimeSeconds()-Warning.StartedAt > Warning.Duration*.6f)
@@ -152,6 +220,10 @@ namespace
 				&& FVector::Dist2D(It->GetActorLocation(),Site->GetActorLocation()) <
 					(Actual == EHALPadBall::TimedBomb ? 15.f + CastChecked<UHALTimedBombBallDefinition>(It->GetTypeDefinition())->PatrolSpeed * .35f : 15.f))) { return true; }
 			Deliveries.Add(It->GetFName());
+			if (bCheckHUD)
+			{
+				BadgeBall=*It; BadgeDropAt=Clock; bSawFirstView=false; bCheckedTimeout=false;
+			}
 			Test.AddInfo(FString::Printf(TEXT("Drop %d saw %s at pad %d, %.2f seconds since Playing."),Deliveries.Num(),*It->GetClass()->GetName(),Site->RotationOrder,Clock-Start));
 			if (bPhotos && Deliveries.Num()==1) { DeliveryPhotoAt = Clock+.28; }
 			PreviousSite=Site; Site.Reset(); Announced=EHALPadBall::None;
@@ -160,7 +232,49 @@ namespace
 		{
 			FScreenshotRequest::RequestScreenshot(TEXT("SpecialBallPad_Delivery.png"),false,false); DeliveryPhotoAt = -1.;
 		}
-		if (Deliveries.Num() >= 2)
+		if (bCheckHUD && BadgeDropAt>=0.)
+		{
+			if (!Test.TestNotNull(TEXT("Newly delivered ball still present"),BadgeBall.Get())) { return true; }
+			const EHALPadBall Kind=HALSpecialBall::KindOf(*BadgeBall.Get());
+			const bool bWorld=HUD->GetSpecialIndicators().ContainsByPredicate([Kind](const auto& Mark){ return Mark.Kind==Kind && Mark.Nib.IsZero(); });
+			const auto& Edge=HUD->GetSupplyIndicator();
+			const bool bEdge=Edge && Edge->Kind==Kind && FMath::IsNearlyEqual(Edge->Nib.SizeSquared(),1.,.001);
+			const double Age=Clock-BadgeDropAt;
+			if (!bSawFirstView && Age>.22)
+			{
+				if (bExpectEdge ? (bEdge && !bWorld) : (bWorld && !Edge))
+				{
+					bSawFirstView=true;
+					Test.AddInfo(FString::Printf(TEXT("Drop %d, %s saw %s badge at age %.2fs."),Deliveries.Num(),
+						bHost ? TEXT("host") : TEXT("client"),bEdge ? TEXT("offscreen") : TEXT("on-ball"),Age));
+					if (FParse::Param(FCommandLine::Get(),TEXT("HALSupplyScreens")))
+					{
+						const FString Dir=FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir()/TEXT("Diagnostics/SpecialBallReadability"));
+						IFileManager::Get().MakeDirectory(*Dir,true);
+						const FString Name=FString::Printf(TEXT("%s_%s_%s.png"), bHost ? TEXT("Host") : TEXT("Client"),
+							bEdge ? TEXT("Edge") : TEXT("Field"),*StaticEnum<EHALPadBall>()->GetNameStringByValue(uint8(Kind)));
+						FScreenshotRequest::RequestScreenshot(Dir/Name,true,false);
+					}
+				}
+				else if (Age>1.4) { Test.AddError(FString::Printf(TEXT("Drop HUD mismatch, expected edge %d, got edge %d field %d."),bExpectEdge,bEdge,bWorld)); return true; }
+			}
+			else if (bSawFirstView && !bCheckedTimeout)
+			{
+				if (!bExpectEdge && Age>.65) { LookAt(Midfield); bCheckedTimeout=true; }
+				if (bExpectEdge && Age>GetDefault<UHALMatchBallSettings>()->SupplyNoticeSeconds+.35)
+				{
+					Test.TestFalse(TEXT("Offscreen spawn notice times out while still outside"),Edge.IsSet());
+					LookAt(BadgeBall->GetActorLocation()); bCheckedTimeout=true;
+				}
+			}
+			else if (bCheckedTimeout && Age>2.9)
+			{
+				Test.TestTrue(TEXT("Changing cameras shows only the world badge upon return; leaving never re-announces"),
+					!Edge && bWorld==bExpectEdge);
+				BadgeDropAt=-1.;
+			}
+		}
+		if (Deliveries.Num() >= 2 && BadgeDropAt < 0.)
 		{
 			int32 Primaries = 0;
 			for (TActorIterator<ABasicBallActor> It(W); It; ++It) { Primaries += It->IsPrimaryMatchBall(); }

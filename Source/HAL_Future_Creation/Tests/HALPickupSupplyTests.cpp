@@ -40,7 +40,8 @@ namespace
 		{
 			auto* Global=GetMutableDefault<UHALPickupSupplySettings>(); Previous=Global->Supply; Global->Supply=Config.Get();
 			if (const auto* Stock=GetDefault<UHALMatchBallSettings>()->SpecialBallSupply.LoadSynchronous())
-			{ Config->PadMesh=Stock->PadMesh; Config->PadDiameter=Stock->PadDiameter; Config->PadThickness=Stock->PadThickness; }
+			{ Config->PadMesh=Stock->PadMesh; Config->PadThickness=Stock->PadThickness; }
+			if (const auto* Items=Previous.LoadSynchronous()) { Config->PadDiameter=Items->PadDiameter; }
 			for (const TCHAR* Name:{TEXT("Healing"),TEXT("Energy"),TEXT("ImpactImmunity"),TEXT("Boost")})
 			{
 				const FString Path=FString::Printf(TEXT("/Game/Blueprints/Pickups/BP_Pickup_%s.BP_Pickup_%s_C"),Name,Name);
@@ -86,7 +87,8 @@ bool FHALPickupSupplyConfigTest::RunTest(const FString&)
 	if (!TestNotNull(TEXT("Existing special-ball supply DA"),Stock)) { return false; }
 	const auto* Mesh=F.First->FindComponentByClass<UStaticMeshComponent>();
 	TestTrue(TEXT("Same casting mesh"),Mesh->GetStaticMesh()==Stock->PadMesh.Get());
-	TestEqual(TEXT("Same visible diameter"),F.Config->PadDiameter,Stock->PadDiameter);
+	const FVector Extents=Mesh->GetStaticMesh()->GetBoundingBox().GetExtent()*Mesh->GetComponentScale().GetAbs();
+	TestTrue(TEXT("Item pad uses its own visible diameter"),FMath::IsNearlyEqual(2.*FMath::Max(Extents.Y,Extents.Z),double(F.Config->PadDiameter),1.));
 	TestEqual(TEXT("Same thickness"),F.Config->PadThickness,Stock->PadThickness);
 	TestFalse(TEXT("Platform is nonblocking"),F.First->GetActorEnableCollision());
 	TestFalse(TEXT("Supply has no Tick"),F.Supply->PrimaryComponentTick.bCanEverTick);

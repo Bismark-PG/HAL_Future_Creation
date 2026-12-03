@@ -9,9 +9,16 @@
 
 class UStaticMesh;
 class UStaticMeshComponent;
+class AHALSpecialBall;
 
 UENUM(BlueprintType)
 enum class EHALPadBall : uint8 { None UMETA(Hidden), Explosive, BlackHole, Meteor, TimedBomb, Homing };
+ENUM_RANGE_BY_FIRST_AND_LAST(EHALPadBall, EHALPadBall::Explosive, EHALPadBall::Homing);
+
+namespace HALSpecialBall
+{
+	EHALPadBall KindOf(const AHALSpecialBall& Ball);
+}
 
 /** One supply clock and one shuffled pool for all pads in a match. */
 UCLASS(BlueprintType)
@@ -32,7 +39,7 @@ public:
 	UPROPERTY(EditAnywhere, Category="Placement", meta=(ClampMin="3", ClampMax="50", Units="cm")) float SpawnClearance = 8.f;
 	UPROPERTY(EditAnywhere, Category="Appearance") TObjectPtr<UStaticMesh> PadMesh;
 	/** Visible diameter of the fixture. Gameplay clearance uses the selected ball's radius. */
-	UPROPERTY(EditAnywhere, Category="Appearance", meta=(ClampMin="50", ClampMax="800", Units="cm")) float PadDiameter = 350.f;
+	UPROPERTY(EditAnywhere, Category="Appearance", meta=(ClampMin="50", ClampMax="800", Units="cm")) float PadDiameter = 700.f;
 	/** Total relief above the local deck finish. */
 	UPROPERTY(EditAnywhere, Category="Appearance", meta=(ClampMin="1", ClampMax="10", Units="cm")) float PadThickness = 3.f;
 };

@@ -1,4 +1,5 @@
 #include "HALSpecialBall.h"
+#include "HALIncomingBallWidget.h"
 #include "HALSpecialBallCue.h"
 #include "HALBombActor.h"
 #include "HALPlayerState.h"
@@ -189,6 +190,16 @@ double AHALSpecialBall::ServerNow() const
 {
 	const auto* State = GetWorld()->GetGameState();
 	return State ? State->GetServerWorldTimeSeconds() : GetWorld()->GetTimeSeconds();
+}
+
+void AHALSpecialBall::NotifySupplyDelivered()
+{
+	MulticastSupplyDelivered(GetActorLocation(), ServerNow(), GetBallStateSequence());
+}
+
+void AHALSpecialBall::MulticastSupplyDelivered_Implementation(FVector_NetQuantize10 Center, double ServerTime, uint32 DeliverySequence)
+{
+	UHALIncomingBallHUDSubsystem::OnSupplyDelivered(*this, Center, ServerTime, DeliverySequence);
 }
 
 float AHALSpecialBall::GetNetPriority(const FVector& ViewPos, const FVector& ViewDir, AActor* Viewer,

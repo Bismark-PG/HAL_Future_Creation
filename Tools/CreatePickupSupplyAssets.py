@@ -1,7 +1,7 @@
 """Run in Unreal Editor after compiling HALPickupPad.
 
 Creates an independent supply DA and lightweight platform BP. Copies the special-ball
-platform mesh/size/timing; never edits that original DA, mesh, materials or pickup BPs.
+platform mesh/thickness/timing and gives item pads their own 5 m diameter.
 With INSTALL_SITES enabled, adds two sites on the unused diagonal of the saved match map.
 Refuses to switch/save maps while any map has unsaved changes.
 """
@@ -16,7 +16,7 @@ MATCH_MAP = "/Game/Maps/MVPB_Match"
 INSTALL_SITES = True
 MARKER = "HALPickupSupplyPreset"
 FIELDS = ("first_drop_seconds", "drop_interval", "warning_seconds", "blocked_grace",
-          "spawn_clearance", "pad_mesh", "pad_diameter", "pad_thickness")
+          "spawn_clearance", "pad_mesh", "pad_thickness")
 KINDS = ("Healing", "Energy", "ImpactImmunity", "Boost")
 
 
@@ -56,6 +56,7 @@ def main():
         da = tools.create_asset("DA_Arena_PickupSupply", "/Game/Data/Pickups", cls, factory)
         for field in FIELDS:
             da.set_editor_property(field, source.get_editor_property(field))
+        da.set_editor_property("pad_diameter", 500.)
         da.set_editor_property("audio", source.get_editor_property("audio"))
         da.set_editor_property("pickup_pool", pool)
         library.set_metadata_tag(da, MARKER, "1")

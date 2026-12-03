@@ -4,9 +4,11 @@
 #include "Blueprint/UserWidget.h"
 #include "Subsystems/LocalPlayerSubsystem.h"
 #include "HALPrimaryBallIndicator.h"
+#include "HALSpecialBallIndicator.h"
 #include "HALIncomingBallWidget.generated.h"
 
 class ABasicBallActor;
+class AHALSpecialBall;
 struct FHALBallComicFXConfig;
 
 /** One screen edge arrow, in viewport fractions so the widget never depends on DPI scale. */
@@ -52,9 +54,18 @@ public:
 		FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
 	const TArray<FHALIncomingBallArrow>& GetArrows() const { return Arrows; }
 	const TOptional<FHALPrimaryBallIndicator>& GetPrimaryIndicator() const { return PrimaryIndicator; }
+	const TArray<FHALSpecialBallIndicator>& GetSpecialIndicators() const { return SpecialIndicators; }
+	const TOptional<FHALSpecialBallIndicator>& GetSupplyIndicator() const { return SupplyIndicator; }
 private:
+	friend class UHALIncomingBallHUDSubsystem;
+	void BeginSupplyNotice(const AHALSpecialBall& Ball, FVector DropCenter, double ServerTime, uint32 DeliverySequence);
 	TArray<FHALIncomingBallArrow> Arrows;
 	TOptional<FHALPrimaryBallIndicator> PrimaryIndicator;
+	TArray<FHALSpecialBallIndicator> SpecialIndicators;
+	TOptional<FHALSpecialBallIndicator> SupplyIndicator;
+	TWeakObjectPtr<const AHALSpecialBall> SupplyBall;
+	double SupplyTime = -1.;
+	uint32 SupplySequence = 0;
 };
 
 /** One non-interactive overlay per local player; cleared on world teardown. */
@@ -64,6 +75,7 @@ class UHALIncomingBallHUDSubsystem : public ULocalPlayerSubsystem
 	GENERATED_BODY()
 public:
 	static void EnsureForWorld(UWorld* World);
+	static void OnSupplyDelivered(const AHALSpecialBall& Ball, FVector DropCenter, double ServerTime, uint32 DeliverySequence);
 	virtual void Deinitialize() override;
 private:
 	void CleanupWorld(UWorld* World, bool, bool);
