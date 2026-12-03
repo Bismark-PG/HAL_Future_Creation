@@ -93,9 +93,42 @@ struct HAL_FUTURE_CREATION_API FArcadeSteeringConfig
 };
 
 USTRUCT(BlueprintType)
+struct HAL_FUTURE_CREATION_API FVehicleContactDrivingConfig
+{
+	GENERATED_BODY()
+
+	/** Maximum chassis friction against a steep fixed surface during a glancing pass. */
+	UPROPERTY(EditAnywhere, Category = "Contact Driving", meta = (ClampMin = "0", ClampMax = "1"))
+	float RailFrictionCap = 0.06f;
+
+	/** Maximum heading angle from the wall tangent. A square impact keeps its authored friction. */
+	UPROPERTY(EditAnywhere, Category = "Contact Driving", meta = (ClampMin = "5", ClampMax = "70", Units = "deg"))
+	float RailGlancingAngle = 45.f;
+
+	/** Maximum ground speed for extra steering while pressed against another chassis. */
+	UPROPERTY(EditAnywhere, Category = "Contact Driving", meta = (ClampMin = "0", ClampMax = "500", Units = "cm/s"))
+	float JamMaxSpeed = 220.f;
+
+	/** Time spent pushing against a vehicle at low speed before steering into a gap gets extra yaw. */
+	UPROPERTY(EditAnywhere, Category = "Contact Driving", meta = (ClampMin = "0", ClampMax = "1", Units = "s"))
+	float JamDelay = 0.20f;
+
+	/** Target yaw rate at full steering lock when both ends of the chassis can turn. Zero disables assistance. */
+	UPROPERTY(EditAnywhere, Category = "Contact Driving", meta = (ClampMin = "0", ClampMax = "4", Units = "rad/s"))
+	float JamYawRate = 1.8f;
+
+	/** Limit on the driver's additional turn acceleration while in an open pocket (rad/s²). */
+	UPROPERTY(EditAnywhere, Category = "Contact Driving", meta = (ClampMin = "0", ClampMax = "60"))
+	float JamYawAcceleration = 30.f;
+};
+
+USTRUCT(BlueprintType)
 struct HAL_FUTURE_CREATION_API FArcadeWallEscapeConfig
 {
 	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Contact Driving")
+	FVehicleContactDrivingConfig ContactDriving;
 
 	UPROPERTY(EditAnywhere, Category = "WallEscape")
 	bool bEnableWallEscape = true;

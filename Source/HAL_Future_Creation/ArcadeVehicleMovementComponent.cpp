@@ -22,11 +22,11 @@
 #include "Framework/Threading.h"
 #include "VehicleStabilityRules.h"
 
-// UE 5.8 deliberately omits frozen-game-thread callbacks (including the generic
-// ActorComponent AsyncPhysicsTick) during rewind. Keep its normal-step path and
-// supply only the missing replay steps, after Network Physics restored inputs/actions.
+// Modify contacts on each driven solver step. During rewind UE omits the normal frozen-GT
+// component tick, so replay driving here after Network Physics has restored inputs and actions.
 class FVehicleRewindCallback : public Chaos::TSimCallbackObject<Chaos::FSimCallbackNoInput,
-	Chaos::FSimCallbackNoOutput, Chaos::ESimCallbackOptions::Presimulate | Chaos::ESimCallbackOptions::Rewind>
+	Chaos::FSimCallbackNoOutput, Chaos::ESimCallbackOptions::Presimulate | Chaos::ESimCallbackOptions::Rewind
+		| Chaos::ESimCallbackOptions::ContactModification>
 {
 public:
 	TAtomic<UArcadeVehicleMovementComponent*> Movement{nullptr};
@@ -34,9 +34,16 @@ public:
 	virtual void OnPreSimulate_Internal() override
 	{
 		if (!GetSolver()->IsResimming()) { return; }
-		if (auto* Component = Movement.Load())
+		if (auto* Component = Movement.Load(); Component && Component->bUseNetworkPhysicsHistory.Load())
 		{
 			Component->AsyncPhysicsTickComponent(GetDeltaTime_Internal(), GetSimTime_Internal());
+		}
+	}
+	virtual void OnContactModification_Internal(Chaos::FCollisionContactModifier& Modifier) override
+	{
+		if (auto* Component = Movement.Load(); Component && Component->bShouldRunPhysics.Load())
+		{
+			Component->ModifyDrivingContacts(Modifier, GetDeltaTime_Internal());
 		}
 	}
 };
@@ -80,6 +87,7 @@ void UArcadeVehicleMovementComponent::BeginPlay()
 		return;
 	}
 
+	RegisterContactChassis(UpdatedPrimitive);
 	if (!UpdatedPrimitive->IsSimulatingPhysics())
 	{
 		UE_LOG(
@@ -106,6 +114,7 @@ void UArcadeVehicleMovementComponent::EndPlay(const EEndPlayReason::Type EndPlay
 	bShouldRunPhysics.Store(false);
 	SetAsyncPhysicsTickEnabled(false);
 	UnregisterRewindTick();
+	RegisterContactChassis(nullptr);
 	{ FScopeLock Lock(&PendingPhysicsDataLock); PendingImpacts.Reset(); bHasPendingImpacts.Store(false); }
 #if !UE_BUILD_SHIPPING
 	{ FScopeLock Lock(&PendingPhysicsDataLock); ImpactDiagnosticTraces.Reset(); bHasImpactDiagnosticTraces.Store(false); }
@@ -117,12 +126,13 @@ void UArcadeVehicleMovementComponent::OnUnregister()
 {
 	{ FScopeLock Lock(&PendingPhysicsDataLock); PendingImpacts.Reset(); bHasPendingImpacts.Store(false); }
 	UnregisterRewindTick();
+	RegisterContactChassis(nullptr);
 	Super::OnUnregister();
 }
 
 void UArcadeVehicleMovementComponent::RegisterRewindTick()
 {
-	if (RewindTick || !HasBegunPlay() || !bUseNetworkPhysicsHistory.Load()) { return; }
+	if (RewindTick || !HasBegunPlay()) { return; }
 	if (auto* World = GetWorld(); World && World->GetPhysicsScene())
 	{
 		RewindTickSolver = World->GetPhysicsScene()->GetSolver();
@@ -228,6 +238,9 @@ void UArcadeVehicleMovementComponent::AsyncPhysicsTickComponent(float DeltaTime,
 
 void UArcadeVehicleMovementComponent::SimulateVehicleStep(const FVehicleNetInputData& StepInput, float DeltaTime)
 {
+	ContactDriveParticle = nullptr;
+	ContactPropulsion = FVector::ZeroVector;
+	RequestedContactYaw = 0.f;
 	InputCommand = StepInput.Cmd;
 	// Use this physics frame's authority state, including during resimulation. Never read GAS here.
 	if (CurrentMovement.bControlsBlocked) { InputCommand.Reset(); }
@@ -235,6 +248,7 @@ void UArcadeVehicleMovementComponent::SimulateVehicleStep(const FVehicleNetInput
 
 	if (!UpdatedPrimitive || !UpdatedPrimitive->IsSimulatingPhysics() || DeltaTime <= 0.0f)
 	{
+		JamSeconds = 0.f;
 		bGrounded = false;
 		ForwardSpeed = 0.0f;
 		{ FScopeLock Lock(&PendingPhysicsDataLock); PublishedPresentationInput = FHALVehiclePresentationInput(); PublishedAcceptedDrivingInput.Reset(); }
@@ -246,6 +260,7 @@ void UArcadeVehicleMovementComponent::SimulateVehicleStep(const FVehicleNetInput
 		? Body->GetBodyInstanceAsyncPhysicsTickHandle() : FBodyInstanceAsyncPhysicsTickHandle();
 	if (!PhysicsHandle.IsValid())
 	{
+		JamSeconds = 0.f;
 		{ FScopeLock Lock(&PendingPhysicsDataLock); PublishedPresentationInput = FHALVehiclePresentationInput(); PublishedAcceptedDrivingInput.Reset(); }
 		return;
 	}
@@ -443,6 +458,7 @@ void UArcadeVehicleMovementComponent::SimulateVehicleStep(const FVehicleNetInput
 
 	if (bBouncing || !bGrounded || !bPoseDriveAllowed || CurrentMovement.bControlsBlocked || ForwardDirection.IsNearlyZero() || RightDirection.IsNearlyZero())
 	{
+		JamSeconds = 0.f;
 		SideShiftTurn.Cancel(CurrentMovement.SideShift.Activation);
 		ResetWallEscape();
 		return;
@@ -467,6 +483,25 @@ void UArcadeVehicleMovementComponent::SimulateVehicleStep(const FVehicleNetInput
 		MovementPlayerId.Load(),CurrentMovementServerFrame,Shift.StartFrame,SideShiftTurn.ArcFrames,SideShiftTurn.ArcSpan,*SideShiftTurn.ArcBaseVelocity.ToString(),*Shift.InitialVelocity.ToString(),*PhysicsHandle->LinearImpulseVelocity().ToString()); }
 #endif
 	const bool bShifting=Shift.IsSliding(CurrentMovementServerFrame)&&!SideShiftTurn.bConsumed;
+	if (bMovementDriveAllowed && !RecoveryPhysics.bActive && !bCharging && !Overdrive.IsRecovering(CurrentMovementServerFrame)
+		&& !InputCommand.bHandbrake && !CurrentMovement.bHandbrakeBlocked && !bShifting && !bArc
+		&& !HookMotion.IsHolding(CurrentMovementServerFrame) && !HookMotion.IsSwinging(CurrentMovementServerFrame)
+		&& !CurrentMovement.WaterJet.IsActive(CurrentMovementServerFrame) && !CurrentMovement.GravityDrive.Source.IsValid()
+		&& FVector::DotProduct(BodyTransform.GetRotation().GetUpVector(), GroundNormal) > .7f)
+	{
+		ContactDriveParticle = Body->GetPhysicsActor()->GetHandle_LowLevel();
+		ContactDriveCenter = BodyTransform.GetLocation() + COMOffset;
+		ContactDriveForward = ForwardDirection;
+		ContactDriveUp = GroundNormal;
+		const bool bReverse = InputCommand.Brake > KINDA_SMALL_NUMBER;
+		if ((bReverse || InputCommand.Throttle > KINDA_SMALL_NUMBER) && (!bReverse || ForwardSpeed <= ReverseEngageSpeed)
+			&& FMath::Abs(InputCommand.Steering) >= WallEscapeMinimumSteering
+			&& FVector::VectorPlaneProject(Velocity, GroundNormal).SizeSquared() <= FMath::Square(ContactDriving.JamMaxSpeed))
+		{
+			RequestedContactYaw = InputCommand.Steering * (bReverse ? -1.f : 1.f) * ContactDriving.JamYawRate;
+		}
+	}
+	else { JamSeconds = 0.f; }
 	FVector ScriptVelocity=FVector::ZeroVector;
 	if(bArc)
 	{
@@ -507,6 +542,7 @@ void UArcadeVehicleMovementComponent::SetUpdatedPrimitive(UPrimitiveComponent* I
 	if (UpdatedPrimitive != InPrimitive)
 	{ FScopeLock Lock(&PendingPhysicsDataLock); PendingImpacts.Reset(); bHasPendingImpacts.Store(false); }
 	UpdatedPrimitive = InPrimitive;
+	if (HasBegunPlay()) { RegisterContactChassis(InPrimitive); }
 	ResetWallEscape();
 }
 
@@ -613,6 +649,7 @@ void UArcadeVehicleMovementComponent::BuildHistoryState(FVehicleNetStateData& Ou
 	OutState.LinearVelocity = Handle->V();
 	OutState.AngularVelocityRadians = Handle->W();
 	OutState.bWallEscapeActive = bWallEscapeActive;
+	OutState.JamSeconds = JamSeconds;
 	OutState.WallEscapeBlend = WallEscapeBlend;
 	OutState.WallEscapeNormals = WallEscapeNormals;
 	OutState.MovementSnapshot = CurrentMovement;
@@ -635,6 +672,7 @@ void UArcadeVehicleMovementComponent::ApplyHistoryState(const FVehicleNetStateDa
 	{ CurrentMovement = InState.MovementSnapshot; CurrentMovementScales = InState.MovementConsumedScales; }
 	// Chaos owns the rigid-body rewind. The custom history restores only movement memory.
 	bWallEscapeActive = InState.bWallEscapeActive;
+	JamSeconds = FMath::Clamp(InState.JamSeconds, 0.f, ContactDriving.JamDelay);
 	WallEscapeBlend = FMath::Clamp(InState.WallEscapeBlend, 0.0f, 1.0f);
 	WallEscapeNormals = InState.WallEscapeNormals;
 	if (InState.Recovery.IsValid()) { RecoveryPhysics = InState.Recovery; }
@@ -1023,6 +1061,7 @@ bool UArcadeVehicleMovementComponent::CaptureNetState(FVehicleNetStateData& OutS
 	OutState.LinearVelocity = Body->GetUnrealWorldVelocity();
 	OutState.AngularVelocityRadians = Body->GetUnrealWorldAngularVelocityInRadians();
 	OutState.bWallEscapeActive = bWallEscapeActive;
+	OutState.JamSeconds = JamSeconds;
 	OutState.WallEscapeBlend = WallEscapeBlend;
 	OutState.WallEscapeNormals = WallEscapeNormals;
 	{
@@ -1043,6 +1082,7 @@ bool UArcadeVehicleMovementComponent::RestoreNetState(const FVehicleNetStateData
 		|| State.LinearVelocity.ContainsNaN() || State.AngularVelocityRadians.ContainsNaN()
 		|| State.PendingRecoilDeltaVelocity.ContainsNaN() || !State.Recovery.IsValid() || !State.BounceBack.IsValid()
 		|| !FMath::IsFinite(State.PoseStableSeconds) || State.PoseStableSeconds < 0 || State.PoseStableSeconds > 1
+		|| !FMath::IsWithinInclusive(State.JamSeconds, 0.f, 1.f)
 		|| !FMath::IsFinite(State.WallEscapeBlend) || State.WallEscapeBlend < 0.0f
 		|| State.WallEscapeBlend > 1.0f || State.WallEscapeNormals.Num() > 2)
 	{
@@ -1056,6 +1096,7 @@ bool UArcadeVehicleMovementComponent::RestoreNetState(const FVehicleNetStateData
 	UpdatedPrimitive->SetPhysicsLinearVelocity(State.LinearVelocity);
 	UpdatedPrimitive->SetPhysicsAngularVelocityInRadians(State.AngularVelocityRadians);
 	bWallEscapeActive = State.bWallEscapeActive;
+	JamSeconds = FMath::Min(State.JamSeconds, ContactDriving.JamDelay);
 	WallEscapeBlend = State.WallEscapeBlend;
 	WallEscapeNormals = State.WallEscapeNormals;
 	RecoveryPhysics = State.Recovery;
@@ -1299,6 +1340,12 @@ void UArcadeVehicleMovementComponent::ApplyLongitudinalForces(
 	}
 
 	FVector DriveAcceleration = ForwardDirection * RequestedAcceleration;
+	// The contact solver may remove only this step's inward propulsion, never a braking force.
+	if (ContactDriveParticle && ((!bBrakeHeld && bThrottleHeld && CurrentForwardSpeed >= -ReverseEngageSpeed)
+		|| (bBrakeHeld && CurrentForwardSpeed <= ReverseEngageSpeed)))
+	{
+		ContactPropulsion = DriveAcceleration;
+	}
 	if (bThrottleHeld && CurrentForwardSpeed >= -ReverseEngageSpeed && RequestedAcceleration > 0.0f)
 	{
 		DriveAcceleration = VehicleWallEscape::ConstrainThrottle(DriveAcceleration,
@@ -1450,6 +1497,7 @@ bool UArcadeVehicleMovementComponent::ApplyConfiguration(const FArcadeVehicleCon
 	YawDampingRate = Config.Steering.YawDampingRate;
 	HandbrakeYawDampingRate = Config.Steering.HandbrakeYawDampingRate;
 	bEnableWallEscape = Config.WallEscape.bEnableWallEscape;
+	ContactDriving = Config.WallEscape.ContactDriving;
 	WallEscapeEnterSpeed = Config.WallEscape.WallEscapeEnterSpeed;
 	WallEscapeExitSpeed = Config.WallEscape.WallEscapeExitSpeed;
 	WallEscapeProbeDistance = Config.WallEscape.WallEscapeProbeDistance;

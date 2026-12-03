@@ -37,6 +37,16 @@ bool FArcadeSteeringConfig::Validate(FString& Error) const
 
 bool FArcadeWallEscapeConfig::Validate(FString& Error) const
 {
+	if (!FMath::IsWithinInclusive(ContactDriving.RailFrictionCap, 0.f, 1.f)
+		|| !FMath::IsWithinInclusive(ContactDriving.RailGlancingAngle, 5.f, 70.f)
+		|| !FMath::IsWithinInclusive(ContactDriving.JamMaxSpeed, 0.f, 500.f)
+		|| !FMath::IsWithinInclusive(ContactDriving.JamDelay, 0.f, 1.f)
+		|| !FMath::IsWithinInclusive(ContactDriving.JamYawRate, 0.f, 4.f)
+		|| !FMath::IsWithinInclusive(ContactDriving.JamYawAcceleration, 0.f, 60.f))
+	{
+		Error = TEXT("ContactDriving contains an invalid friction, glancing angle, jam speed, delay or yaw rate.");
+		return false;
+	}
 	if (!FMath::IsFinite(WallEscapeEnterSpeed) || WallEscapeEnterSpeed < 0.0f) { Error = TEXT("FArcadeWallEscapeConfig.WallEscapeEnterSpeed is outside its valid finite range."); return false; }
 	if (!FMath::IsFinite(WallEscapeExitSpeed) || WallEscapeExitSpeed < 0.0f) { Error = TEXT("FArcadeWallEscapeConfig.WallEscapeExitSpeed is outside its valid finite range."); return false; }
 	if (!FMath::IsFinite(WallEscapeProbeDistance) || WallEscapeProbeDistance < 1.0f || WallEscapeProbeDistance > 100.0f) { Error = TEXT("FArcadeWallEscapeConfig.WallEscapeProbeDistance is outside its valid finite range."); return false; }

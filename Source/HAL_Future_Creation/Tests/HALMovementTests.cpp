@@ -74,6 +74,7 @@ bool FHALMovementSerializationTest::RunTest(const FString& Parameters)
 	Low.State.MovementTimeline.Append(MakeMovement(Epoch, 1, 10, 1), 64);
 	Low.State.MovementSnapshot = Low.State.MovementTimeline.Anchor;
 	High = Low; High.LocalFrame = High.ServerFrame = 31;
+	High.State.JamSeconds = .2f;
 	auto Restricted = MakeMovement(Epoch, 2, 15, 1.5f);
 	Restricted.bHandbrakeBlocked = true;
 	High.State.MovementTimeline.Append(Restricted, 64);
@@ -89,6 +90,11 @@ bool FHALMovementSerializationTest::RunTest(const FString& Parameters)
 	FVehiclePhysicsHistoryState Read;
 	{ FMemoryReader Reader(Bytes); Read.NetSerialize(Reader, nullptr, bSuccess); }
 	TestTrue(TEXT("State with timeline deserializes"), bSuccess);
+	TestEqual(TEXT("A recovered history frame keeps its contact steering time"), Read.State.JamSeconds, .2f);
+	TestEqual(TEXT("An intermediate frame cannot enable future contact steering"), Mid.State.JamSeconds, 0.f);
+	Read.State.JamSeconds = 0.f;
+	TestFalse(TEXT("Stale contact steering requests correction"), High.CompareData(Read));
+	Read.State.JamSeconds = High.State.JamSeconds;
 	FHALMovementSnapshot Value; Read.State.MovementTimeline.Query(16, Value);
 	TestEqual(TEXT("Old boosted frame survives wire round trip"), Value.AccelerationScale, 1.5f);
 	TestTrue(TEXT("Past handbrake restriction survives wire round trip"), Value.bHandbrakeBlocked);

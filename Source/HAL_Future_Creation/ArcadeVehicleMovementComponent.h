@@ -9,6 +9,8 @@
 #include "HAL/CriticalSection.h"
 #include "Templates/Atomic.h"
 #include "VehicleInputCmd.h"
+#include "VehicleConfigurationTypes.h"
+#include "Chaos/ParticleHandleFwd.h"
 #include "VehicleNetPhysicsData.h"
 #include "ArcadeVehicleMovementComponent.generated.h"
 
@@ -17,7 +19,7 @@ struct FBodyInstance;
 
 class UPrimitiveComponent;
 class FVehicleRewindCallback;
-namespace Chaos { class FPBDRigidsSolver; }
+namespace Chaos { class FPBDRigidsSolver; class FCollisionContactModifier; }
 
 /**
 	* Applies arcade driving forces to a Chaos-simulated primitive.
@@ -95,6 +97,19 @@ public:
 	float GetForwardSpeed() const { return ForwardSpeed; }
 
 private:
+	friend class FVehicleRewindCallback;
+	void RegisterContactChassis(UPrimitiveComponent* Chassis);
+	void ModifyDrivingContacts(Chaos::FCollisionContactModifier& Modifier, float DeltaTime);
+	FVehicleContactDrivingConfig ContactDriving;
+	uint32 RegisteredChassisId = 0;
+	// Borrowed only between presimulation and contact modification of the same solver step.
+	Chaos::FGeometryParticleHandle* ContactDriveParticle = nullptr;
+	FVector ContactDriveUp = FVector::UpVector;
+	FVector ContactDriveForward = FVector::ForwardVector;
+	FVector ContactDriveCenter = FVector::ZeroVector;
+	FVector ContactPropulsion = FVector::ZeroVector;
+	float JamSeconds = 0;
+	float RequestedContactYaw = 0;
 	void RegisterRewindTick();
 	void UnregisterRewindTick();
 	FVehicleRewindCallback* RewindTick = nullptr;

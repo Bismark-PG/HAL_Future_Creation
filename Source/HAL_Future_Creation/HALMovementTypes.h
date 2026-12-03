@@ -129,8 +129,8 @@ struct HAL_FUTURE_CREATION_API FHALMovementTimeline
 {
 	GENERATED_BODY()
 	static constexpr int32 MaximumEntries = 256;
-	/** Version 16 carries the announced side-shift start and its frame-anchored drift latch. */
-	static constexpr uint8 CurrentFormat = 16;
+	/** Version 17 adds the contact-steering timer to the containing vehicle history state. */
+	static constexpr uint8 CurrentFormat = 17;
 	UPROPERTY() uint8 FormatVersion = CurrentFormat;
 	UPROPERTY() FGuid Epoch;
 	UPROPERTY() int32 StartFrame = INDEX_NONE;

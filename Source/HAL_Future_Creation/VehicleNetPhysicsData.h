@@ -210,6 +210,10 @@ struct HAL_FUTURE_CREATION_API FVehicleNetStateData
 	UPROPERTY()
 	float WallEscapeBlend = 0.0f;
 
+	/** Time spent pushing against another chassis at the start of this physics frame. */
+	UPROPERTY()
+	float JamSeconds = 0.f;
+
 	/** Up to two static wall normals are retained during blend-out. */
 	UPROPERTY()
 	TArray<FVector> WallEscapeNormals;

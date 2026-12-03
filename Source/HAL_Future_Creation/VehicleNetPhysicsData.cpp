@@ -126,6 +126,7 @@ void FVehiclePhysicsHistoryState::InterpolateData(const FNetworkPhysicsData& Min
 	State.Recovery = LocalFrame < Max.LocalFrame ? Min.State.Recovery : Max.State.Recovery;
 	State.BounceBack = LocalFrame < Max.LocalFrame ? Min.State.BounceBack : Max.State.BounceBack;
 	State.SideShiftTurn = LocalFrame < Max.LocalFrame ? Min.State.SideShiftTurn : Max.State.SideShiftTurn;
+	State.JamSeconds = LocalFrame < Max.LocalFrame ? Min.State.JamSeconds : Max.State.JamSeconds;
 	// Movement parameters are discrete. Retain the timeline covering this frame;
 	// never Lerp a multiplier or select a revision by nearest endpoint.
 	const int32 ServerTarget = ServerFrame;
@@ -166,6 +167,7 @@ bool FVehiclePhysicsHistoryState::CompareData(const FNetworkPhysicsData& Predict
 		}
 	}
 	if (State.bWallEscapeActive != Predicted.State.bWallEscapeActive
+		|| !FMath::IsNearlyEqual(State.JamSeconds, Predicted.State.JamSeconds, .012f)
 		|| !FMath::IsNearlyEqual(State.WallEscapeBlend, Predicted.State.WallEscapeBlend, 0.02f)
 		|| State.WallEscapeNormals.Num() != Predicted.State.WallEscapeNormals.Num()) { return false; }
 	for (int32 Index = 0; Index < State.WallEscapeNormals.Num(); ++Index)
@@ -195,7 +197,8 @@ bool FVehiclePhysicsHistoryState::NetSerialize(FArchive& Ar, UPackageMap* Map, b
 		Ar.SetError(); bOutSuccess = false; return false;
 	}
 	uint8 WallActive = State.bWallEscapeActive ? 1 : 0;
-	Ar << WallActive << State.WallEscapeBlend;
+	Ar << WallActive << State.WallEscapeBlend << State.JamSeconds;
+	if (!FMath::IsWithinInclusive(State.JamSeconds, 0.f, 1.f)) { Ar.SetError(); }
 	uint8 Count = Ar.IsSaving() ? uint8(FMath::Min(State.WallEscapeNormals.Num(), 2)) : 0;
 	Ar << Count;
 	if (Ar.IsLoading()) { State.WallEscapeNormals.SetNum(Count <= 2 ? Count : 0); }
