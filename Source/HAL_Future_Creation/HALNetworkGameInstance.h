@@ -63,6 +63,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Front End|Screens") TSubclassOf<UHALPracticeRoomWidget> PauseScreenClass;
 	/** Optional static placeholder for practice-to-match travel only; None keeps the legacy Slate overlay. */
 	UPROPERTY(EditDefaultsOnly, Category="Front End|Screens") TSubclassOf<UUserWidget> MatchTravelLoadingClass;
+	/** Longest wait for preloaded match textures to reach full mip residency once everything else is ready.
+	 *  When reached, Map Loading ends with a warning listing late textures; they keep streaming in. 0 waits indefinitely. */
+	UPROPERTY(EditDefaultsOnly, Category="Front End|Match Preload", meta=(Units="s",ClampMin="0",ClampMax="60"))
+	float MatchTextureWaitLimitSeconds=8.f;
 	/** Serialized compatibility only. New screen-class settings always take precedence. */
 	UPROPERTY(meta=(DeprecatedProperty,DeprecationMessage="Use Entry Screen Class; None selects the native fallback.")) bool bUseNativeArcadeEntry = true;
 	UPROPERTY(EditDefaultsOnly, Category="Front End") TObjectPtr<UHALFrontEndConfig> FrontEndConfig;
@@ -99,6 +103,9 @@ private:
 	void AddMatchResourcePath(const FSoftObjectPath& Path);
 	void CollectMatchResources(const TArray<UObject*>& Roots);
 	void FailMatchResources(const FString& Reason);
+	/** Diagnostics only: true when a still-waiting preload should report its blocking stage (hal.MatchPreloadDiag). */
+	bool ShouldLogMatchPreloadWait();
+	double MatchResourceStartTime=0, MatchResourceNextDiagTime=0, MatchTextureWaitStart=0;
 	bool bMatchResourcesActive=false, bMatchResourcesReady=false, bMatchWorldCollected=false, bMatchRosterCollected=false;
 	FString MatchResourceMap, MatchResourceError;
 	FSoftObjectPath MatchCatalogPath;
