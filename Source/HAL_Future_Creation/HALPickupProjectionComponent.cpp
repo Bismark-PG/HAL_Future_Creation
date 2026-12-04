@@ -27,6 +27,12 @@ void UHALPickupProjectionComponent::SetKind(EHALPickupProjectionKind NewKind)
 	if (IsRegistered()) { Rebuild(); }
 }
 
+void UHALPickupProjectionComponent::SetPreview(bool bNewPreview)
+{
+	bPreview = bNewPreview;
+	for (UMaterialInstanceDynamic* MID : {PanelMID.Get(), GroundMID.Get()}) { if (MID) { MID->SetScalarParameterValue(TEXT("Blink"), bPreview ? 1.f : 0.f); } }
+}
+
 void UHALPickupProjectionComponent::SetProjectionShown(bool bNewShown)
 {
 	bShown = bNewShown;
@@ -68,7 +74,7 @@ void UHALPickupProjectionComponent::Rebuild()
 	if (!World || IsTemplate() || World->GetNetMode() == NM_DedicatedServer || !FApp::CanEverRender()) { return; }
 	const auto* Settings = GetDefault<UHALPickupProjectionSettings>();
 	const bool bRecovery = IsRecovery(Kind);
-	const FLinearColor Accent = bRecovery ? Settings->RecoveryColor : Settings->BoostColor;
+	const FLinearColor Accent = Settings->ColorOf(Kind);
 	// Sizes are world cm whatever the pickup's own scale is, so every pickup reads the same from the match camera.
 	const FVector Scale = GetComponentScale().GetAbs().ComponentMax(FVector(KINDA_SMALL_NUMBER));
 	// Unsynchronised bob and pulse between neighbouring pickups; any stable per-instance number will do.
@@ -86,6 +92,7 @@ void UHALPickupProjectionComponent::Rebuild()
 		MID->SetVectorParameterValue(TEXT("FrameColor"), Settings->FrameColor);
 		MID->SetVectorParameterValue(TEXT("AccentColor"), Accent);
 		MID->SetScalarParameterValue(TEXT("Phase"), Phase);
+		MID->SetScalarParameterValue(TEXT("Blink"), bPreview ? 1.f : 0.f);
 	};
 
 	if (UMaterialInterface* Material = Settings->PanelMaterial.LoadSynchronous())

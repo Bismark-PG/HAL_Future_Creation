@@ -8,6 +8,8 @@
 #include "HALVehiclePickup.h"
 #include "HALPickupPad.generated.h"
 
+class UMaterialInterface;
+class UHALPickupProjectionComponent;
 class UStaticMesh;
 class UStaticMeshComponent;
 
@@ -30,6 +32,13 @@ public:
 	UPROPERTY(EditAnywhere, Category="Appearance") TObjectPtr<UStaticMesh> PadMesh;
 	UPROPERTY(EditAnywhere, Category="Appearance", meta=(ClampMin="50", ClampMax="800", Units="cm")) float PadDiameter = 350.f;
 	UPROPERTY(EditAnywhere, Category="Appearance", meta=(ClampMin="1", ClampMax="10", Units="cm")) float PadThickness = 3.f;
+	/** Optional ring that floats level over the pad. Laid flat on its thinnest axis, keeping its own proportions. */
+	UPROPERTY(EditAnywhere, Category="Appearance|Orbit") TObjectPtr<UStaticMesh> OrbitMesh;
+	/** Empty keeps the mesh's own material. The project's orbit material spins the ring in the shader, so nothing ticks. */
+	UPROPERTY(EditAnywhere, Category="Appearance|Orbit") TObjectPtr<UMaterialInterface> OrbitMaterial;
+	UPROPERTY(EditAnywhere, Category="Appearance|Orbit", meta=(ClampMin="50", ClampMax="800", Units="cm")) float OrbitDiameter = 420.f;
+	/** Top of the ring above the pad's root. Vehicles pass through it: it never collides. */
+	UPROPERTY(EditAnywhere, Category="Appearance|Orbit", meta=(ClampMin="0", ClampMax="500", Units="cm")) float OrbitHeight = 40.f;
 	bool IsValid() const;
 };
 
@@ -63,6 +72,12 @@ public:
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 	bool FindSpawnCenter(float PickupRadius, float Clearance, FVector& OutCenter) const;
 	const FHALPickupPadWarning& GetWarning() const { return Warning; }
+	/** Blinking icon of the announced pickup; cosmetic. */
+	UHALPickupProjectionComponent* GetPreview() const { return Preview; }
+	UStaticMeshComponent* GetOrbit() const { return Orbit; }
+	/** Lays a mesh flat on its thinnest local axis, the +axis face up at TopZ, its widest side scaled to Diameter.
+	 * Thickness <= 0 keeps the mesh's own proportions. False when the box has no volume. */
+	static bool FitFlat(const FBox& Box, double Diameter, double Thickness, double TopZ, FTransform& OutRelative);
 	UPROPERTY(EditInstanceOnly, Category="Pickup Pad", meta=(ClampMin="0", ClampMax="999")) int32 RotationOrder = 0;
 	/** Artwork only, leaving the root on the collision floor. */
 	UPROPERTY(EditInstanceOnly, Category="Pickup Pad", meta=(ClampMin="0", ClampMax="20", Units="cm")) float DeckFinishOffset = 0.f;
@@ -72,6 +87,8 @@ private:
 	void ApplyMesh();
 	UFUNCTION() void OnRep_Warning();
 	UPROPERTY(VisibleAnywhere, Category="Pickup Pad") TObjectPtr<UStaticMeshComponent> Surface;
+	UPROPERTY(VisibleAnywhere, Category="Pickup Pad") TObjectPtr<UStaticMeshComponent> Orbit;
+	UPROPERTY(VisibleAnywhere, Category="Pickup Pad") TObjectPtr<UHALPickupProjectionComponent> Preview;
 	UPROPERTY(ReplicatedUsing=OnRep_Warning) FHALPickupPadWarning Warning;
 };
 

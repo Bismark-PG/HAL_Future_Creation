@@ -1,6 +1,7 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 #include "Misc/AutomationTest.h"
 #include "../HALPickupProjectionComponent.h"
+#include "../HALPickupPad.h"
 #include "AssetCompilingManager.h"
 #include "MaterialShaderPrecompileMode.h"
 #include "Components/DirectionalLightComponent.h"
@@ -72,20 +73,36 @@ bool FHALPickupProjectionRenderTest::RunTest(const FString&)
 	const auto Match = Pixels(TEXT("PickupProjection_MatchCamera.bmp"));
 	Aim(FVector(-900,0,520),FVector(0,0,60),60);
 	const auto Close = Pixels(TEXT("PickupProjection_Close.bmp"));
-	int32 Lime = 0, Violet = 0, White = 0;
+	int32 Green = 0, Yellow = 0, White = 0, Violet = 0;
 	for (const FColor C : Close)
 	{
-		Lime += C.G > 130 && C.G >= C.R && C.R > C.B+60;
+		Green += C.G > 130 && C.G > C.R+50 && C.G > C.B+50;
+		Yellow += C.R > 140 && C.G > 140 && FMath::Min(C.R,C.G) > C.B+60 && FMath::Abs(int32(C.R)-C.G) < 50;
+		White += C.R > 170 && C.G > 170 && C.B > 170;
 		Violet += C.B > 130 && C.B > C.R+25 && C.R > C.G+15;
-		White += C.R > 170 && C.G > 170 && C.B > 150 && FMath::Abs(int32(C.R)-C.G) < 20;
 	}
-	AddInfo(FString::Printf(TEXT("Pickup projection pixels: lime=%d violet=%d white=%d"),Lime,Violet,White));
-	TestTrue(TEXT("Recovery icons draw in lime"),Lime > 400);
-	TestTrue(TEXT("Boost icons draw in violet"),Violet > 400);
-	TestTrue(TEXT("Frames and rings draw in white"),White > 400);
+	AddInfo(FString::Printf(TEXT("Pickup projection pixels: green=%d yellow=%d white=%d violet=%d"),Green,Yellow,White,Violet));
+	TestTrue(TEXT("Heal draws in green"),Green > 400);
+	TestTrue(TEXT("Energy draws in yellow"),Yellow > 400);
+	TestTrue(TEXT("Guard draws in white"),White > 400);
+	TestTrue(TEXT("Boost draws in violet"),Violet > 400);
 	for (auto* P : Projections) { P->SetProjectionShown(false); }
 	const auto Hidden = Pixels(TEXT("PickupProjection_Hidden.bmp"));
 	TestTrue(TEXT("Hiding removes the projection from the picture"),Difference(Close,Hidden) > 2000);
+	// The pad itself: plate, floating ring and the blinking announcement of the next pickup.
+	auto* Pad = W->SpawnActor<AHALPickupPad>(AHALPickupPad::StaticClass(),FTransform(FVector(0,0,0)));
+	if (TestNotNull(TEXT("Pad spawns"),Pad) && TestNotNull(TEXT("Pad plate has a mesh"),Pad->FindComponentByClass<UStaticMeshComponent>()->GetStaticMesh().Get()))
+	{
+		// Without this the ring is captured in the grey default material while its own shader still compiles.
+		if (auto* M = Cast<UMaterial>(Pad->GetOrbit()->GetMaterial(0))) { M->ForceRecompileForRendering(EMaterialShaderPrecompileMode::Synchronous); }
+		FAssetCompilingManager::Get().FinishAllCompilation();
+		Pad->GetPreview()->SetKind(EHALPickupProjectionKind::Energy); Pad->GetPreview()->SetProjectionShown(true);
+		const auto PadClose = Pixels(TEXT("PickupPad_Close.bmp"));
+		TestTrue(TEXT("Pad draws"),Difference(PadClose,Hidden) > 5000);
+		Aim(FVector(-295,0,1670),FVector::ZeroVector,90);
+		Pixels(TEXT("PickupPad_MatchCamera.bmp"));
+		Pad->Destroy();
+	}
 	Aim(FVector(-295,0,1670),FVector::ZeroVector,90);
 	TestTrue(TEXT("Readable from the match camera"),Difference(Match,Pixels(TEXT("PickupProjection_MatchCamera_Hidden.bmp"))) > 800);
 	return true;

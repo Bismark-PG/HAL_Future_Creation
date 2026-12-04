@@ -11,6 +11,8 @@ class UTextRenderComponent;
 class UPrimitiveComponent;
 class USoundBase;
 class UNiagaraSystem;
+class UHALPickupProjectionComponent;
+enum class EHALPickupProjectionKind : uint8;
 
 UENUM(BlueprintType)
 enum class EHALVehiclePickupKind : uint8 { Healing, Energy, ImpactImmunity, Boost };
@@ -59,6 +61,10 @@ public:
 	UFUNCTION(BlueprintPure, Category="Pickup") bool IsCollected() const { return Collection.bCollected; }
 	const FHALVehiclePickupConfig& GetPickupConfig() const { return Settings; }
 	USphereComponent* GetPickupBounds() const { return Bounds; }
+	/** Cosmetic icon hologram that marks the item in the arena; shown until the item is collected. */
+	UHALPickupProjectionComponent* GetProjection() const { return Projection; }
+	/** Which icon stands for a pickup kind; shared with the pad's announcement. */
+	static EHALPickupProjectionKind ProjectionKind(EHALVehiclePickupKind Kind);
 	/** Cosmetic only. Values are authoritative; late joiners may receive the consumed state. */
 	UFUNCTION(BlueprintImplementableEvent, BlueprintCosmetic, Category="Pickup")
 	void ReceiveCollected(ATestVehiclePawn* Vehicle, float ActualAmount);
@@ -76,6 +82,9 @@ private:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Pickup", meta=(AllowPrivateAccess="true")) TObjectPtr<USphereComponent> Bounds;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Pickup", meta=(AllowPrivateAccess="true")) TObjectPtr<UStaticMeshComponent> Visual;
 	UPROPERTY(VisibleAnywhere, Category="Pickup") TObjectPtr<UTextRenderComponent> Label;
+	UPROPERTY(VisibleAnywhere, Category="Pickup|Presentation") TObjectPtr<UHALPickupProjectionComponent> Projection;
+	/** While the icon projection draws, hide the placeholder mesh and the name text. Turn off once PickupVisual holds real art that should show with it. */
+	UPROPERTY(EditDefaultsOnly, Category="Pickup|Presentation") bool bProjectionReplacesPlaceholder = true;
 	UPROPERTY(EditAnywhere, ReplicatedUsing=OnRep_Settings, Category="Pickup") FHALVehiclePickupConfig Settings;
 	UPROPERTY(EditDefaultsOnly, Category="Pickup|Presentation") TObjectPtr<USoundBase> PickupSound;
 	UPROPERTY(EditDefaultsOnly, Category="Pickup|Presentation") TObjectPtr<UNiagaraSystem> PickupFX;

@@ -1,5 +1,19 @@
 # HAL Future Creation：项目状态与接续入口
 
+**2026-12-04　道具投影改為全息投影風格（材質已重建、離屏實拍通過），待用戶於實機複看。** 用戶要求道具外觀改成像場地生成器那樣的投影感。`M_PickupProjection_Panel`／`M_PickupProjection_Ground` 改用與 `M_ArenaForecast_Hologram` 相同的手法：半透明色板、細亮邊加外暈、收束到地面發射點的光錐、整體掃描線與閃爍；地面改為細環、亮核心與向外擴散的波紋。不再用白框；圖示往白色提亮以維持辨識度。**同日依用戶要求改為四種道具各一色**（原為回復類／強化類兩色）：回血綠 `#74ED64`、回能黃 `#EDF33C`、防衝撞冷白 `#E9F1FF`、加速紫 `#B580FF`，設定在 Project Settings → Pickup Projection 的 `HealColor／EnergyColor／GuardColor／BoostColor`（取代 `RecoveryColor`）。四個玩家色之間只剩黃綠與藍紫兩段色相可用，所以第四色用無彩度的白；自動化檢查有彩度的三色與每個玩家色色相差≥35°、彼此≥40°，且最多一個中性色。圓形／菱形外框區分與尺寸未改。**診斷**：投影元件與四種道具離屏實拍 2 項通過。**未驗證**：正式比賽圖夜間燈光下的亮度、動態掃描線與波紋的觀感、雙端、Cook。
+
+**2026-12-04　道具投影依用戶實玩回饋放大一倍（設定已改、離屏實拍通過），待用戶複看。** 用戶於 `MVPB_Match` 單人實玩確認投影能正常顯示，但道具太小不明顯。`DefaultGame.ini` 的 Pickup Projection：`IconSize` 110→220、`GroundRadius` 95→140（地面圓環現在等於道具的實際拾取半徑 140cm）；原生 C++ 預設未改。用戶同場回報「碰到道具沒有生效也沒有消失」：該場日誌只投放過一件回血道具，原規則在 HP 已滿時拒絕拾取並保留道具，推測為此造成（未以實機重現證實）。**同日依用戶決定改規則：HP／能量已滿也會拾取並消耗道具**，收據實際增量為 0、資源不變；能量系統未初始化時仍拒絕，死亡／結算後／遠距等其他拒絕條件不變（`AHALVehiclePickup::TryCollect`，規格見 `Docs/Combat/Vehicle_Pickups_CN.md`）。編譯通過；道具、投放與投影自動化 13 項通過。**未驗證**：實機對戰中滿血拾取的手感、雙端、Cook。
+
+**2026-12-04　修正比賽偶爾卡在 Map Loading（程式完成、編譯與自動化通過，待實機複測）。** 原因：比賽資源預載要求本局每張貼圖都達到全解析度常駐才放行，而且沒有時間上限。只要有一張貼圖的 mip 串流不上去，整局就卡在 Map Loading，45 秒後 `LoadTimeoutSeconds` 逾時返房。本機實際卡住的是燒瓶裝飾 `SM_0201_PF_flask_003`（擺在 `MVPB_Match`）材質用的 `Platformer14SciFi/Textures/T_390588043266a274fa2749dd8e1706a9`（2048²，停在 7/12 mip）。
+- **貼圖等待上限**：`HALNetworkGameInstance` 新增 `Front End → Match Preload → Match Texture Wait Limit Seconds`（預設 8 秒，0 為無限等待，即原行為）。其他條件都就緒後開始計時；時間到就放行，並以 Warning 列出尚未到位的貼圖。貼圖仍保持常駐要求，會在倒數期間繼續串流補齊。資產載入、關卡串流與全員就緒的門檻不變。
+- **診斷 Log**：預載等待超過 `hal.MatchPreloadDiag` 秒（預設 5，0 關閉）後，每隔同樣秒數印一次 `Match preload waiting`，說明卡在哪一項（列出前 10 張未到位的貼圖）。`ready` 行加上 `Waited` 秒數。
+- 診斷：預載卡住時，診斷 Log 已在 Standalone 指出單張貼圖未到位；Editor 增量編譯通過；`GameFlow.UIIntegration` 13/13 通過。
+- 未驗證：上限放行後的實機開局、雙端與四人、Cook 版本。該貼圖串流失敗的引擎內部原因未查明。
+
+**2026-12-04　道具發射器（平台）有了自己的外觀與預告表現（程式、資產完成，編譯、自動化與離屏實拍通過），正式場地未實看，待團隊實測。** 本體由沿用特殊球平台改為 `Platformer14SciFi/SM_0129_platform_001` 切角金屬板，上方加一圈 `SM_0008_Artifact_orbit_01` 浮空光環；光環的旋轉做在材質 `M_PickupPad_Orbit` 內，沒有新增 Tick。光環改為與投影外框相同的近白色：原模型的青色介於 P3 青綠與 P4 天藍之間。投放預告改由圖標投影負責：預告期間平台上閃爍顯示即將出現的道具圖標，道具落地後由道具自己的常亮投影接手；原本寫入平台材質的預告數值保留。`AHALPickupPad` 的擺放改為自動以模型最薄的軸朝上（`FitFlat`），原特殊球平台模型的朝向結果不變。`DA_Arena_PickupSupply` 修改（Editor Python，`Tools/PickupProjection/ApplyPickupPadLook.py`）：`PadMesh` `SM_SpecialBallPad`→`SM_0129_platform_001`、`PadThickness` 3→8、`OrbitMesh` 空→`SM_0008_Artifact_orbit_01`、`OrbitMaterial` 空→`M_PickupPad_Orbit`、`OrbitDiameter` 460、`OrbitHeight` 40；`PadDiameter` 維持 500。平台與光環都沒有碰撞，車輛會穿過。診斷：`Presentation.PickupProjection`、`RenderSmoke.PickupProjection.FourKinds` 各 1/1；`Pickups` 7/7、`PickupSupply` 4/4 回歸通過。未驗證：`MVPB_Match` 比賽中的實際畫面與亮度、預告閃爍與落地銜接的實際觀感、光環旋轉（靜態截圖看不出）、雙端畫面、Cook；雙端 Network 測試本次未重跑。
+
+**2026-12-04　道具圖標投影已接到道具本體（程式完成、編譯與自動化通過），正式場地未實看，待團隊實測。** `AHALVehiclePickup` 新增 `PickupProjection` 元件，依 `Settings.Kind` 自動顯示對應圖標（Healing→回血、Energy→回能、ImpactImmunity→防衝撞、Boost→加速），立在互動球體底部；被拾取時由 `OnRep_Collection` 一併隱藏，主機與客戶端同一路徑。四個道具 BP 未修改，直接繼承。投影有畫出時會隱藏佔位模型與名稱文字；`Pickup → Presentation → Projection Replaces Placeholder`（預設開）關閉後兩者並存，供 `PickupVisual` 換成正式美術時使用。無渲染環境或未設定材質時維持原本的佔位外觀。平台的預告表現未改。診斷：`Presentation.PickupProjection`、`RenderSmoke.PickupProjection.FourKinds` 各 1/1；`Pickups` 7/7、`PickupSupply` 4/4 回歸通過。未驗證：`MVPB_Match` 比賽中的實際畫面（亮度、尺寸、與平台圖案的疊合）、雙端畫面、Cook；道具雙端 Network 測試本次未重跑。
+
 **2026-12-04　正式比赛屏外对手指示器。** 存活对手整车出画时显示深色席位牌和席位色尖角，入画时淡出。同侧标签错开，优先让位给球类提示。烟幕遮蔽、淘汰和观战沿用比赛的可见性规则。[样式与调参入口](Presentation/Match_Countdown_HUD_CN.md#屏外对手席位指示器)
 
 - UE 5.8.3 Editor 和 Win64 Game 编译通过。对手可见性、排布、主球、特殊球和来球警告共五项回归通过。

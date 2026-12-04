@@ -44,12 +44,22 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category="Pickup Projection|Assets") TSoftObjectPtr<UTexture2D> GuardIcon;
 	UPROPERTY(Config, EditAnywhere, Category="Pickup Projection|Assets") TSoftObjectPtr<UTexture2D> BoostIcon;
 
-	/** Frame, beam and ground ring. Linear. */
+	/** Near white the icon is lifted towards so it reads on its own tinted plate. Linear. */
 	UPROPERTY(Config, EditAnywhere, Category="Pickup Projection|Colour") FLinearColor FrameColor = FLinearColor(.87f, .86f, .80f, 1.f);
-	/** Icon and pad core of heal and energy. Linear; sRGB #B8E62E. */
-	UPROPERTY(Config, EditAnywhere, Category="Pickup Projection|Colour") FLinearColor RecoveryColor = FLinearColor(.479f, .791f, .027f, 1.f);
-	/** Icon and pad core of ram guard and speed boost. Linear; sRGB #B580FF, midway between the blue and pink seats. */
+	// One hologram colour per pickup, each kept clear of the four seat colours and of one another. Linear.
+	/** Heal: green, sRGB #74ED64. */
+	UPROPERTY(Config, EditAnywhere, Category="Pickup Projection|Colour") FLinearColor HealColor = FLinearColor(.176f, .85f, .128f, 1.f);
+	/** Energy: yellow, sRGB #EDF33C. */
+	UPROPERTY(Config, EditAnywhere, Category="Pickup Projection|Colour") FLinearColor EnergyColor = FLinearColor(.843f, .9f, .045f, 1.f);
+	/** Ram guard: cool white, the one neutral of the set. sRGB #E9F1FF. */
+	UPROPERTY(Config, EditAnywhere, Category="Pickup Projection|Colour") FLinearColor GuardColor = FLinearColor(.82f, .88f, 1.f, 1.f);
+	/** Speed boost: violet, sRGB #B580FF, midway between the blue and pink seats. */
 	UPROPERTY(Config, EditAnywhere, Category="Pickup Projection|Colour") FLinearColor BoostColor = FLinearColor(.462f, .216f, 1.f, 1.f);
+	const FLinearColor& ColorOf(EHALPickupProjectionKind InKind) const
+	{
+		return InKind == EHALPickupProjectionKind::Heal ? HealColor : InKind == EHALPickupProjectionKind::Energy ? EnergyColor
+			: InKind == EHALPickupProjectionKind::Guard ? GuardColor : BoostColor;
+	}
 
 	/** Width of the icon frame, world cm. Not multiplied by the owner's scale. */
 	UPROPERTY(Config, EditAnywhere, Category="Pickup Projection|Layout", meta=(ClampMin="10", ClampMax="1000", Units="cm")) float IconSize = 110.f;
@@ -80,6 +90,9 @@ public:
 	/** Show while the pickup can be taken, hide once it is gone. Local to this machine: drive it from replicated pickup state. */
 	UFUNCTION(BlueprintCallable, Category="Pickup Projection") void SetProjectionShown(bool bNewShown);
 	UFUNCTION(BlueprintPure, Category="Pickup Projection") bool IsProjectionShown() const { return bShown; }
+	/** Preview blinks: the pickup is announced here but cannot be taken yet. */
+	UFUNCTION(BlueprintCallable, Category="Pickup Projection") void SetPreview(bool bNewPreview);
+	UFUNCTION(BlueprintPure, Category="Pickup Projection") bool IsPreview() const { return bPreview; }
 
 	/** Heal and energy are recovery (round frame); ram guard and speed boost are boosts (diamond frame). */
 	static bool IsRecovery(EHALPickupProjectionKind InKind) { return InKind == EHALPickupProjectionKind::Heal || InKind == EHALPickupProjectionKind::Energy; }
@@ -103,6 +116,7 @@ private:
 	UPROPERTY(EditAnywhere, Category="Pickup Projection") EHALPickupProjectionKind Kind = EHALPickupProjectionKind::Heal;
 	/** Starting visibility; change it at runtime with SetProjectionShown. */
 	UPROPERTY(EditAnywhere, Category="Pickup Projection") bool bShown = true;
+	UPROPERTY(EditAnywhere, Category="Pickup Projection") bool bPreview = false;
 
 	UPROPERTY(Transient) TObjectPtr<UMaterialBillboardComponent> Panel;
 	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> Ground;

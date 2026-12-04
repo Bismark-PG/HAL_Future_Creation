@@ -6,6 +6,7 @@
 #include "HALMovementAttributeSet.h"
 #include "HALImpactReceiverComponent.h"
 #include "HALPickupEffects.h"
+#include "HALPickupProjectionComponent.h"
 #include "TestVehiclePawn.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -44,6 +45,17 @@ namespace
 		case EHALVehiclePickupKind::ImpactImmunity: return TEXT("IMPACT GUARD");
 		default: return TEXT("BOOST");
 		}
+	}
+}
+
+EHALPickupProjectionKind AHALVehiclePickup::ProjectionKind(EHALVehiclePickupKind Kind)
+{
+	switch (Kind)
+	{
+	case EHALVehiclePickupKind::Healing: return EHALPickupProjectionKind::Heal;
+	case EHALVehiclePickupKind::Energy: return EHALPickupProjectionKind::Energy;
+	case EHALVehiclePickupKind::ImpactImmunity: return EHALPickupProjectionKind::Guard;
+	default: return EHALPickupProjectionKind::Boost;
 	}
 }
 
@@ -87,6 +99,7 @@ AHALVehiclePickup::AHALVehiclePickup()
 	Label->SetRelativeLocation(FVector(0, 0, 100)); Label->SetRelativeRotation(FRotator(90, 0, 0));
 	Label->SetHorizontalAlignment(EHTA_Center); Label->SetWorldSize(32);
 	Label->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Projection = CreateDefaultSubobject<UHALPickupProjectionComponent>(TEXT("PickupProjection")); Projection->SetupAttachment(Bounds);
 }
 
 void AHALVehiclePickup::UpdateAppearance()
@@ -95,6 +108,12 @@ void AHALVehiclePickup::UpdateAppearance()
 	Bounds->SetSphereRadius(FMath::IsFinite(Settings.Radius) ? FMath::Clamp(Settings.Radius, 1.f, 1000.f) : 140.f);
 	Bounds->ShapeColor = PickupColor(Settings.Kind);
 	Label->SetText(FText::FromString(PickupName(Settings.Kind))); Label->SetTextRenderColor(PickupColor(Settings.Kind));
+	// The hologram stands on the bottom of the interaction sphere, which the supply places just above the floor.
+	Projection->SetRelativeLocation(FVector(0, 0, -Bounds->GetUnscaledSphereRadius()));
+	Projection->SetKind(ProjectionKind(Settings.Kind)); Projection->SetProjectionShown(!IsCollected());
+	// Nothing is built where nothing renders or no material is configured; the placeholders stay in that case.
+	const bool bPlaceholder = !IsCollected() && !(bProjectionReplacesPlaceholder && Projection->GetPanel());
+	Visual->SetVisibility(bPlaceholder, true); Label->SetVisibility(bPlaceholder, true);
 }
 void AHALVehiclePickup::OnConstruction(const FTransform& Transform) { Super::OnConstruction(Transform); UpdateAppearance(); }
 void AHALVehiclePickup::OnRep_Settings() { UpdateAppearance(); }
@@ -137,15 +156,21 @@ bool AHALVehiclePickup::TryCollect(ATestVehiclePawn* Vehicle)
 	const auto* Health = ASC ? ASC->GetSet<UHALHealthAttributeSet>() : nullptr;
 	if (!ASC || ASC->GetAvatarActor() != Vehicle || !ASC->IsHealthInitialized() || !Health || Health->GetCurrentHP() <= 0) { return false; }
 	TGuardValue<bool> Claim(bClaimInProgress, true);
-	float Accepted = 0;
-	if (Settings.Kind == EHALVehiclePickupKind::Energy) { Accepted = ASC->GrantUltimateEnergy(Settings.Amount); }
+	// A full resource still takes the item (receipt 0): an item that ignores a touching car reads as broken.
+	float Accepted = 0; bool bTaken = false;
+	if (Settings.Kind == EHALVehiclePickupKind::Energy)
+	{
+		Accepted = ASC->GrantUltimateEnergy(Settings.Amount);
+		const auto View = ASC->GetUltimateEnergyView();
+		// Zero points with a full gauge is "nothing to add"; zero with no gauge or a stopped clock is still a refusal.
+		bTaken = Accepted > 0 || (View.FullRechargeSeconds > 0 && View.Energy >= HALUltimate::Capacity);
+	}
 	else
 	{
 		TSubclassOf<UGameplayEffect> Effect;
 		switch (Settings.Kind)
 		{
 		case EHALVehiclePickupKind::Healing:
-			if (Health->GetCurrentHP() >= Health->GetMaxHP()) { return false; }
 			Effect = UHALPickupHealingEffect::StaticClass(); break;
 		case EHALVehiclePickupKind::ImpactImmunity:
 			if (!ASC->IsImpactInitialized()) { return false; }
@@ -167,6 +192,7 @@ bool AHALVehiclePickup::TryCollect(ATestVehiclePawn* Vehicle)
 			ASC->ApplyGameplayEffectSpecToSelf(*Spec.Data);
 			// Instant GE handles are invalid even after success: observe the clamped transaction.
 			Accepted = FMath::Max(0.f, Health->GetCurrentHP() - Before);
+			bTaken = Accepted > 0 || Health->GetCurrentHP() >= Health->GetMaxHP();
 		}
 		else
 		{
@@ -176,10 +202,10 @@ bool AHALVehiclePickup::TryCollect(ATestVehiclePawn* Vehicle)
 				Spec.Data->SetSetByCallerMagnitude(HALGameplayTags::Data_Pickup_Acceleration, Settings.AccelerationMultiplier - 1.f);
 				Spec.Data->SetSetByCallerMagnitude(HALGameplayTags::Data_Pickup_Speed, Settings.SpeedLimitMultiplier - 1.f);
 			}
-			if (ASC->ApplyGameplayEffectSpecToSelf(*Spec.Data).IsValid()) { Accepted = Settings.DurationSeconds; }
+			if (ASC->ApplyGameplayEffectSpecToSelf(*Spec.Data).IsValid()) { Accepted = Settings.DurationSeconds; bTaken = Accepted > 0; }
 		}
 	}
-	if (Accepted <= 0) { return false; }
+	if (!bTaken) { return false; }
 	Collection.bCollected = true; Collection.Vehicle = Vehicle; Collection.ActualAmount = Accepted;
 	GetWorldTimerManager().ClearTimer(RetryTimer); GetWorldTimerManager().ClearTimer(DebugTimer);
 	OnRep_Collection(); ForceNetUpdate();
@@ -210,7 +236,7 @@ void AHALVehiclePickup::RefreshCandidates()
 		return IA == IB ? A.GetUniqueID() < B.GetUniqueID() : IA < IB;
 	});
 	for (auto* Vehicle : Candidates) { if (TryCollect(Vehicle)) { return; } }
-	// Retry only while a chassis remains inside (full resource, phase transition or late initialization).
+	// Retry only while a chassis remains inside (phase transition or late initialization).
 	if (Candidates.IsEmpty()) { GetWorldTimerManager().ClearTimer(RetryTimer); }
 	else if (!GetWorldTimerManager().IsTimerActive(RetryTimer))
 	{ GetWorldTimerManager().SetTimer(RetryTimer, this, &ThisClass::RefreshCandidates, .1f, true); }
@@ -228,7 +254,7 @@ void AHALVehiclePickup::OnRep_Collection()
 {
 	if (!IsCollected()) { return; }
 	Bounds->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	Visual->SetVisibility(false, true); Label->SetVisibility(false, true);
+	Visual->SetVisibility(false, true); Label->SetVisibility(false, true); Projection->SetProjectionShown(false);
 	GetWorldTimerManager().ClearTimer(RetryTimer); GetWorldTimerManager().ClearTimer(DebugTimer);
 	if (bFeedbackPlayed || GetNetMode() == NM_DedicatedServer) { return; }
 	bFeedbackPlayed = true;

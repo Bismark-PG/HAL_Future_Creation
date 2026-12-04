@@ -127,11 +127,12 @@ bool FHALPickupHealTest::RunTest(const FString&)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALPickupEligibilityTest,"HAL.FutureCreation.Pickups.FullResourcePhaseDeathRangeAndStationaryRetry",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
 bool FHALPickupEligibilityTest::RunTest(const FString&)
 {
-	auto F=MakeShared<FPickupWorld>(); if (!F->Ready(this)) { return false; } F->HP(100); auto* Full=F->Item(); TestFalse(TEXT("Full HP preserves item"),Full->IsCollected());
+	auto F=MakeShared<FPickupWorld>(); if (!F->Ready(this)) { return false; } F->HP(100); auto* Full=F->Item(); TestTrue(TEXT("Full HP still takes the item"),Full->IsCollected());
+	TestEqual(TEXT("Full HP receipt is zero"),FHALPickupTestAccess::Accepted(Full),0.f); TestEqual(TEXT("Full HP is unchanged"),F->HP(),100.f);
 	F->HP(80);
 	After(this,F,.2f,[this,F,Full]
 	{
-		TestTrue(TEXT("Stationary chassis is reconsidered after injury"),Full->IsCollected()); TestEqual(TEXT("Actual capped heal"),F->HP(),100.f);
+		TestEqual(TEXT("Item taken at full HP never heals later"),F->HP(),80.f);
 		F->HP(50); auto* Far=F->Item({},FVector(2000,0,0)); TestFalse(TEXT("Cannot request remote pickup"),Far->TryCollect(F->Vehicle));
 		F->Match->SetMatchPhase(EHALMatchPhase::Finished); auto* Ended=F->Item(); TestFalse(TEXT("No post-match pickup"),Ended->IsCollected()); Ended->Destroy();
 		F->Match->SetMatchPhase(EHALMatchPhase::Playing); F->HP(0); auto* Dead=F->Item(); TestFalse(TEXT("No resurrection by pickup"),Dead->IsCollected());
@@ -144,9 +145,10 @@ bool FHALPickupEnergyTest::RunTest(const FString&)
 	FPickupWorld F; if (!F.Ready(this)) { return false; } FHALVehiclePickupConfig C; C.Kind=EHALVehiclePickupKind::Energy;
 	F.Energy(98); auto* Item=F.Item(C); TestTrue(TEXT("Energy item collected"),Item->IsCollected());
 	TestEqual(TEXT("Capacity preserved"),F.Energy(),100.f); TestEqual(TEXT("Actual accepted points"),FHALPickupTestAccess::Accepted(Item),2.f);
-	auto* Full=F.Item(C); TestFalse(TEXT("Full energy leaves item available"),Full->IsCollected());
-	F.Energy(20); FHALPickupTestAccess::Refresh(Full); TestEqual(TEXT("No repeated or double grant"),F.Energy(),45.f);
-	TestTrue(TEXT("Second item now consumed"),Full->IsCollected());
+	auto* Full=F.Item(C); TestTrue(TEXT("Full energy still takes the item"),Full->IsCollected());
+	TestEqual(TEXT("Full energy receipt is zero"),FHALPickupTestAccess::Accepted(Full),0.f); TestEqual(TEXT("Full energy is unchanged"),F.Energy(),100.f);
+	F.Energy(20); FHALPickupTestAccess::Refresh(Full); TestEqual(TEXT("Item taken at full energy never grants later"),F.Energy(),20.f);
+	auto* Next=F.Item(C); TestTrue(TEXT("Next item consumed"),Next->IsCollected()); TestEqual(TEXT("No repeated or double grant"),F.Energy(),45.f);
 	return true;
 }
 
