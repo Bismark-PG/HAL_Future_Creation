@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "TestVehiclePawn.h"
+#include "HALBallPresentationComponent.h"
 #include "HALMatchAudio.h"
 #include "SpringPunchGimmick.h"
 #include "HALBatarang.h"
@@ -710,6 +711,7 @@ void ATestVehiclePawn::ProcessLaunchRequest(const FVehicleLaunchRequest& Request
 	LastProcessedLaunchSequence = Request.LaunchSequence;
 	ABasicBallActor* HeldBall = BallControl ? BallControl->GetHeldBall() : nullptr;
 	const bool bMatchingBall = IsValid(HeldBall)
+		&& HeldBall == Request.ExpectedBall
 		&& Request.ExpectedBallStateSequence != 0
 		&& HeldBall->GetBallState() == EBasicBallState::Controlled
 		&& HeldBall->GetControlledBy() == this
@@ -739,8 +741,10 @@ void ATestVehiclePawn::ProcessLaunchRequest(const FVehicleLaunchRequest& Request
 	if (bAccepted && VehiclePresentation) { VehiclePresentation->PublishAcceptedLaunch(Request.LaunchSequence, LaunchServerTime); }
 	if (!IsLocallyControlled())
 	{
+		const bool bSurvivingBall = bAccepted && IsValid(HeldBall);
 		ClientLaunchResult(Request.LaunchSequence, bAccepted,
-			bAccepted && IsValid(HeldBall) ? HeldBall->GetBallStateSequence() : 0, LaunchServerTime);
+			bSurvivingBall ? HeldBall->GetBallStateSequence() : 0, LaunchServerTime,
+			bSurvivingBall && HeldBall->SupportsBallisticPresentation() ? HeldBall->GetBallPresentation()->GetFlightSample() : FHALBallFlightSample{});
 	}
 #if !UE_BUILD_SHIPPING
 	if (CVarHALVehicleNetLog.GetValueOnGameThread() > 0)
@@ -757,10 +761,11 @@ void ATestVehiclePawn::ProcessLaunchRequest(const FVehicleLaunchRequest& Request
 }
 
 void ATestVehiclePawn::ClientLaunchResult_Implementation(
-	uint32 LaunchSequence, bool bAccepted, uint32 BallStateSequence, float ServerTimeSeconds)
+	uint32 LaunchSequence, bool bAccepted, uint32 BallStateSequence, float ServerTimeSeconds, const FHALBallFlightSample& Flight)
 {
 	if (!FVehicleNetInputData::IsNewerSequence(LaunchSequence, LastReceivedLaunchResultSequence)) { return; }
 	LastReceivedLaunchResultSequence = LaunchSequence;
+	if (PredictedShotBall.IsValid()) { PredictedShotBall->GetBallPresentation()->ResolveLocalShot(LaunchSequence,bAccepted,Flight); }
 	if (VehiclePresentation) { VehiclePresentation->ReceiveLaunchResult(LaunchSequence, bAccepted, ServerTimeSeconds); }
 #if !UE_BUILD_SHIPPING
 	if (CVarHALVehicleNetLog.GetValueOnGameThread() > 0)
@@ -855,10 +860,16 @@ void ATestVehiclePawn::OnLaunchStarted(const FInputActionValue& Value)
 		}
 	}
 	if (IsValid(ObservedBall) && !ObservedBall->AllowsNormalLaunch()) { return; }
+	Request.ExpectedBall = ObservedBall;
 	Request.ExpectedBallStateSequence = IsValid(ObservedBall)
 		? ObservedBall->GetBallStateSequence() : 0;
-	if (!HasAuthority() && IsLocallyControlled() && IsValid(ObservedBall) && BallControl && VehiclePresentation)
-	{ VehiclePresentation->PredictLaunchRebound(Request.LaunchSequence); }
+	if (!HasAuthority() && IsLocallyControlled() && IsValid(ObservedBall) && BallControl)
+	{
+		FVector Velocity;
+		if (BallControl->GetNormalShotVelocity(Velocity) && ObservedBall->GetBallPresentation()->PredictLocalShot(*this,Request.LaunchSequence,Velocity))
+		{ PredictedShotBall = ObservedBall; }
+		if (VehiclePresentation) { VehiclePresentation->PredictLaunchRebound(Request.LaunchSequence); }
+	}
 	if (bNetworkPhysicsHistoryActive && NetworkPhysicsHistory && Request.ClientPhysicsFrame >= 0
 		&& NetworkPhysicsHistory->IsNetworkPhysicsTickOffsetAssigned())
 	{

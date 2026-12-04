@@ -122,6 +122,10 @@ public:
 	virtual bool AllowsNormalLaunch() const { return true; }
 	/** Ballistic shots use gravity, the low-speed return to Free, and the common ink trail. */
 	virtual bool UsesStandardFlight() const { return true; }
+	virtual bool SupportsBallisticPresentation() const { return UsesStandardFlight() && AllowsNormalLaunch(); }
+	UHALBallPresentationComponent* GetBallPresentation() const { return BallPresentation; }
+	const FCollisionResponseContainer& GetFlightCollisionResponses() const { return AuthoredCollisionResponses; }
+	bool UsesFlightGravity() const { return bAuthoredGravityEnabled; }
 	virtual bool AllowsAutomaticPickup() const { return true; }
 	bool BeginControl(AActor* NewHolder);
 	bool LaunchFromControl(AActor* ExpectedHolder, AActor* NewLauncher, const FVector& InitialVelocity);

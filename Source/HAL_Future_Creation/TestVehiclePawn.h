@@ -10,10 +10,12 @@
 #include "VehicleConfigurationTypes.h"
 #include "HALCombatTypes.h"
 #include "HALAbilityTypes.h"
+#include "HALBallPresentationTypes.h"
 #include "TestVehiclePawn.generated.h"
 
 class UArcadeVehicleMovementComponent;
 class AHALBatarang;
+class ABasicBallActor;
 class UHALShockedPresentationComponent;
 class UHALVehicleDoodleStatusComponent;
 class UHALBattleTopComponent;
@@ -284,7 +286,8 @@ private:
 	void ServerRequestLaunch(const FVehicleLaunchRequest& Request);
 
 	UFUNCTION(Client, Reliable)
-	void ClientLaunchResult(uint32 LaunchSequence, bool bAccepted, uint32 BallStateSequence, float ServerTimeSeconds);
+	void ClientLaunchResult(uint32 LaunchSequence, bool bAccepted, uint32 BallStateSequence, float ServerTimeSeconds,
+		const FHALBallFlightSample& Flight);
 
 	void OnSteeringInput(const FInputActionValue& Value);
 	void OnSteeringCompleted(const FInputActionValue& Value);
@@ -323,4 +326,5 @@ private:
 	uint32 NextLaunchSequence = 0;
 	uint32 LastProcessedLaunchSequence = 0;
 	uint32 LastReceivedLaunchResultSequence = 0;
+	TWeakObjectPtr<ABasicBallActor> PredictedShotBall;
 };

@@ -1,11 +1,12 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Engine/NetSerialization.h"
 #include "HALBallPresentationTypes.generated.h"
 
 class AActor;
 
-/** Visual only. Does not change acquisition, joints, physics replication or launch permission. */
+/** Presentation tuning for held and ballistic balls. Authority still owns the joint, physical launch and hit rules. */
 USTRUCT(BlueprintType)
 struct HAL_FUTURE_CREATION_API FHALBallPresentationConfig
 {
@@ -18,6 +19,12 @@ struct HAL_FUTURE_CREATION_API FHALBallPresentationConfig
 	UPROPERTY(EditAnywhere, Category="Controlled", meta=(ClampMin="0.1",ClampMax="2",Units="s")) float StaleSeconds = .5f;
 	UPROPERTY(EditAnywhere, Category="Controlled", meta=(ClampMin="0",ClampMax="0.2",Units="s")) float MaximumExtrapolationSeconds = .1f;
 	UPROPERTY(EditAnywhere, Category="Controlled", meta=(ClampMin="100",ClampMax="10000",Units="cm")) float MaximumRelativeDistance = 2000;
+	/** Minimum speed or abrupt velocity change that warrants fast-flight updates, in cm/s. */
+	UPROPERTY(EditAnywhere, Category="Flight", meta=(ClampMin="100",ClampMax="5000",Units="cm/s")) float FastFlightSpeed = 650.f;
+	/** Maximum periodic samples per second while flying fast. Launches and sharp changes publish immediately. */
+	UPROPERTY(EditAnywhere, Category="Flight", meta=(ClampMin="10",ClampMax="60")) float FlightSendRateHz = 25.f;
+	/** Maximum time to project an unconfirmed trajectory ahead of its last known position. */
+	UPROPERTY(EditAnywhere, Category="Flight", meta=(ClampMin="0.05",ClampMax="0.35",Units="s")) float FlightExtrapolationSeconds = .20f;
 	bool Validate(FString& Error) const;
 };
 
@@ -39,7 +46,26 @@ struct HAL_FUTURE_CREATION_API FHALBallRelativePose
 	bool IsNewerThan(const FHALBallRelativePose& Previous) const;
 };
 
-enum class EHALBallVisualMode : uint8 { Physics, Relative, Handoff, RelativeHold };
+/** One authoritative segment of ballistic motion. Samples within a segment share its serial. */
+USTRUCT()
+struct HAL_FUTURE_CREATION_API FHALBallFlightSample
+{
+	GENERATED_BODY()
+	UPROPERTY() uint32 Segment = 0;
+	UPROPERTY() uint32 StateSequence = 0;
+	UPROPERTY() double ServerSeconds = 0.;
+	UPROPERTY() FVector_NetQuantize10 Position = FVector::ZeroVector;
+	UPROPERTY() FVector_NetQuantize10 Velocity = FVector::ZeroVector;
+	bool IsNewerThan(const FHALBallFlightSample& Other) const;
+	bool NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess);
+};
+
+template<> struct TStructOpsTypeTraits<FHALBallFlightSample> : TStructOpsTypeTraitsBase2<FHALBallFlightSample>
+{
+	enum { WithNetSerializer = true };
+};
+
+enum class EHALBallVisualMode : uint8 { Physics, Relative, Handoff, RelativeHold, Flight, FlightHandoff };
 
 namespace HALBallPresentation
 {

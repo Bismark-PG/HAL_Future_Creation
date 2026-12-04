@@ -68,6 +68,7 @@ namespace
 		const auto* Body = CastChecked<UPrimitiveComponent>(Actor.GetRootComponent());
 		FHALPortalBodyPose Pose;
 		Pose.Actor = &Actor;
+		if (const auto* Ball = Cast<ABasicBallActor>(&Actor)) { Pose.LastEntryFlightSegment = Ball->GetBallPresentation()->GetFlightSample().Segment; }
 		Pose.Position = Map.TransformPosition(Body->GetComponentLocation());
 		Pose.Rotation = (Map.GetRotation() * Body->GetComponentQuat()).Rotator();
 		const FVector V = Map.TransformVectorNoScale(Body->GetPhysicsLinearVelocity());
@@ -278,7 +279,7 @@ void AHALArenaPortal::ApplyBodyPoses(const TArray<FHALPortalBodyPose>& Poses, bo
 			if (HasAuthority())
 				for (TActorIterator<AHALWaterCannon> It(GetWorld()); It; ++It) { It->RestartPortalSweep(*Actor); }
 			if (auto* FX = Actor->FindComponentByClass<UHALBallComicFXComponent>()) { FX->BreakPortalTrail(); }
-			if (auto* Display = Actor->FindComponentByClass<UHALBallPresentationComponent>()) { Display->ResetPortalDisplay(); }
+			if (auto* Display = Actor->FindComponentByClass<UHALBallPresentationComponent>()) { Display->ResetPortalDisplay(Pose.LastEntryFlightSegment); }
 			if (auto* Camera = Actor->FindComponentByClass<UHALDynamicCameraComponent>()) { Camera->ResetCamera(); }
 		}
 		if (HasAuthority() && bCrossed) { Actor->ForceNetUpdate(); }

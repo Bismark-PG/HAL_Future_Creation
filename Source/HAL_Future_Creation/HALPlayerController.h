@@ -6,10 +6,12 @@
 #include "GameFramework/PlayerController.h"
 #include "GameplayEffectTypes.h"
 #include "HALRoomTypes.h"
+#include "HALBallPresentationTypes.h"
 #include "DrivingTuning/HALDriveTuningValues.h"
 #include "HALPlayerController.generated.h"
 
 enum class EHALMatchSound : uint8;
+class ABasicBallActor;
 class UHALDebugHUDWidget;
 class UHALAbilitySystemComponent;
 class UHALCameraDebugWidget;
@@ -38,6 +40,8 @@ public:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void ClientReturnToMainMenuWithTextReason_Implementation(const FText& ReturnReason) override;
 	UFUNCTION(Client, Unreliable) void ClientPrivateMatchSound(APawn* Recipient, EHALMatchSound Sound, float Volume);
+	/** A discrete turn is sent to each relevant connection immediately; the ball's replicated sample repairs loss. */
+	UFUNCTION(Client, Unreliable) void ClientBallFlightChange(ABasicBallActor* Ball, const FHALBallFlightSample& Sample);
 	UFUNCTION(Client, Reliable) void ClientRoomSelectionView(FVector Location, FRotator Rotation);
 
 	/** Request the transition from WaitingForPlayers to Playing. The server checks host ownership. */

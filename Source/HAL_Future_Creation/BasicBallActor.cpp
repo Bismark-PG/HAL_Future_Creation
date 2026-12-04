@@ -46,7 +46,7 @@ static TAutoConsoleVariable<int32> CVarHALBallNetLog(
 namespace
 {
 	// The top-down camera can discount a ball at the side of the screen even while its holder is turning.
-	constexpr float HeldBallPriorityMultiplier = 4.0f;
+	constexpr float ActiveBallPriorityMultiplier = 4.0f;
 
 	const TCHAR* LexToString(const EBasicBallState State)
 	{
@@ -123,10 +123,10 @@ float ABasicBallActor::GetNetPriority(const FVector& ViewPos, const FVector& Vie
 	const float BasePriority = Super::GetNetPriority(ViewPos, ViewDir, Viewer, ViewTarget, InChannel, Time, bLowBandwidth);
 	const bool bReleasePending = InChannel && LastControlEndNetSeconds >= 0.0
 		&& InChannel->LastUpdateTime <= LastControlEndNetSeconds;
-	if (RepState.State == EBasicBallState::Controlled || bReleasePending)
+	if (RepState.State == EBasicBallState::Controlled || bReleasePending || (BallPresentation && BallPresentation->IsPublishingFastFlight()))
 	{
 		// Keep UE's per-connection time-since-last-update weighting, including for remote holders.
-		return FMath::Max(BasePriority, NetPriority * HeldBallPriorityMultiplier * Time);
+		return FMath::Max(BasePriority, NetPriority * ActiveBallPriorityMultiplier * Time);
 	}
 	return BasePriority;
 }
@@ -265,6 +265,7 @@ bool ABasicBallActor::DeflectByTornado(AHALTornado& Source, const FVector& Initi
 	// Atomic state commit retires LaunchAction and its damage payload before the new velocity.
 	CommitRepState(Free, Source.GetOwner());
 	PhysicsRoot->WakeAllRigidBodies(); PhysicsRoot->SetPhysicsLinearVelocity(InitialVelocity);
+	BallPresentation->PublishLaunch(InitialVelocity);
 	AccumulatedLowSpeedTime = 0;
 	return true;
 }
@@ -324,6 +325,7 @@ bool ABasicBallActor::DeliverLaunch(const FHALAttackSourceSnapshot& Attack, AAct
 
 	PhysicsRoot->WakeAllRigidBodies();
 	PhysicsRoot->SetPhysicsLinearVelocity(InitialVelocity);
+	BallPresentation->PublishLaunch(InitialVelocity);
 	AccumulatedLowSpeedTime = 0.0f;
 	if (UsesStandardFlight()) { StartLowSpeedMonitor(); }
 	return true;

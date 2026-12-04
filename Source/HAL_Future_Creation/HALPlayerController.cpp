@@ -28,6 +28,7 @@
 #include "HALDynamicCameraComponent.h"
 #include "HALDebugSettings.h"
 #include "BasicBallActor.h"
+#include "HALBallPresentationComponent.h"
 #include "TestVehiclePawn.h"
 #include "EngineUtils.h"
 #include "HALAbilitySystemComponent.h"
@@ -54,6 +55,11 @@ bool AHALPlayerController::GetAudioListenerAttenuationOverridePosition(FVector& 
 void AHALPlayerController::ClientPrivateMatchSound_Implementation(APawn* Recipient, EHALMatchSound Sound, float Volume)
 {
 	if (GetPawn()==Recipient) { HALSound::Private(Recipient,Sound,Volume); }
+}
+
+void AHALPlayerController::ClientBallFlightChange_Implementation(ABasicBallActor* Ball, const FHALBallFlightSample& Sample)
+{
+	if (IsValid(Ball) && GetNetMode() == NM_Client) { Ball->GetBallPresentation()->ReceiveFlight(Sample); }
 }
 
 void AHALPlayerController::SetupInputComponent()

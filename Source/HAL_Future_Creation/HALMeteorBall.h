@@ -95,6 +95,7 @@ class HAL_FUTURE_CREATION_API AHALMeteorBall : public AHALSpecialBall
 protected:
 	virtual UHALSpecialBallDefinition* DefaultType() const override;
 	virtual bool DeliverLaunch(const FHALAttackSourceSnapshot& Attack, AActor* Launcher, const FVector& Velocity, const AActor* FrameSource) override;
+	virtual bool SupportsBallisticPresentation() const override { return false; } // A shot becomes a separate strike actor.
 };
 
 UENUM()

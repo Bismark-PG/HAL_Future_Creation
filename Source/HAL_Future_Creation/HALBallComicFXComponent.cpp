@@ -1,4 +1,5 @@
 #include "HALBallComicFXComponent.h"
+#include "HALBallPresentationComponent.h"
 #include "HALBallComicFXSettings.h"
 #include "HALHoldOutlineSubsystem.h"
 #include "HALMagnetBeamPresentationComponent.h"
@@ -260,6 +261,7 @@ void UHALBallComicFXComponent::BeginPlay()
 		return;
 	}
 	MagnetBeam = Ball->FindComponentByClass<UHALMagnetBeamPresentationComponent>();
+	AddTickPrerequisiteComponent(Ball->GetBallPresentation());
 	// Resolved once outside the state path; a state change never loads an asset synchronously.
 	if (Settings.bTrail && !Settings.TrailSystem.IsNull()) { TrailSystem = Settings.TrailSystem.LoadSynchronous(); }
 	if (Settings.bTrail && !Settings.TrailWedgeMaterial.IsNull())
@@ -627,7 +629,7 @@ void UHALBallComicFXComponent::UpdateTrailWedge(const FHALBallComicFXConfig& Com
 	FVector DrawnCentre;
 	float DrawnRadius = 0;
 	const bool bDrawn = ResolveDrawnBall(DrawnCentre, DrawnRadius);
-	const FVector Velocity = Ball->GetVelocity();
+	const FVector Velocity = Ball->GetBallPresentation()->GetDisplayedVelocity();
 	const bool bQuad = IsValid(TrailWedgeComponent) && IsValid(TrailWedgeInstance);
 	// Only a ball above the trail's speed gate has a direction worth keeping. The trail starts in the frame the state turns
 	// Launched, when the ball can still be all but at rest; the direction of that drift, compared with the shot one frame

@@ -122,12 +122,18 @@ bool UBallControlComponent::GetControlTargetWorldTransform(FTransform& OutTransf
 	return true;
 }
 
+bool UBallControlComponent::GetNormalShotVelocity(FVector& OutVelocity) const
+{
+	if (!VehicleBody || UHALBattleTopComponent::IsActiveOn(GetOwner()) || UHALBullChargeComponent::IsActiveOn(GetOwner())) { return false; }
+	OutVelocity = VehicleBody->GetPhysicsLinearVelocity() + VehicleBody->GetForwardVector().GetSafeNormal() * LaunchSpeedIncrement;
+	return true;
+}
+
 bool UBallControlComponent::LaunchHeldBall(FVector& OutRecoilDeltaVelocity)
 {
 	OutRecoilDeltaVelocity = FVector::ZeroVector;
-	if (!VehicleBody || UHALBattleTopComponent::IsActiveOn(GetOwner()) || UHALBullChargeComponent::IsActiveOn(GetOwner())) { return false; }
-	const FVector Direction = VehicleBody->GetForwardVector().GetSafeNormal();
-	if (!LaunchHeldBallWithVelocity(VehicleBody->GetPhysicsLinearVelocity() + Direction * LaunchSpeedIncrement)) { return false; }
+	FVector Velocity;
+	if (!GetNormalShotVelocity(Velocity) || !LaunchHeldBallWithVelocity(Velocity)) { return false; }
 	OutRecoilDeltaVelocity = CalculateRecoilDeltaVelocity();
 	return true;
 }

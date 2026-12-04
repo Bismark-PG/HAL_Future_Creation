@@ -90,6 +90,7 @@ void UHALBallPresentationComponent::BeginPlay()
 	}
 	DisplayPose=FTransform(Ball->GetActorQuat(),Ball->GetActorLocation());
 	NotifyStateChanged();
+	if (!GetOwner()->HasAuthority()) { OnRep_Flight(); }
 }
 
 void UHALBallPresentationComponent::EndPlay(const EEndPlayReason::Type Reason)
@@ -98,7 +99,11 @@ void UHALBallPresentationComponent::OnUnregister()
 { StopCapture(); RestoreVisual(); Super::OnUnregister(); }
 
 void UHALBallPresentationComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
-{ Super::GetLifetimeReplicatedProps(OutLifetimeProps); DOREPLIFETIME(UHALBallPresentationComponent,ReplicatedPose); }
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+	DOREPLIFETIME(UHALBallPresentationComponent,ReplicatedPose);
+	DOREPLIFETIME(UHALBallPresentationComponent,ReplicatedFlight);
+}
 
 void UHALBallPresentationComponent::NotifyStateChanged()
 {
@@ -228,6 +233,7 @@ void UHALBallPresentationComponent::UpdateClient(float DeltaTime)
 	const bool bCanHold = bContinuingPossession && Age <= 2.f * Config.StaleSeconds;
 	const FTransform PhysicsPose(Ball->GetActorQuat(),Ball->GetActorLocation());
 	if (!bVisualOverride) { DisplayPose=PhysicsPose; }
+	if (UpdateFlight(DeltaTime,PhysicsPose)) { ApplyDisplayPose(); return; }
 	if (bMatchingSample && (bFresh || bCanHold))
 	{
 		const FTransform HolderPose(Holder->GetActorQuat(), Holder->GetActorLocation());
@@ -239,6 +245,19 @@ void UHALBallPresentationComponent::UpdateClient(float DeltaTime)
 		++RelativeFrames;
 		SetMode(bFresh ? EHALBallVisualMode::Relative : EHALBallVisualMode::RelativeHold);
 	}
+	else if (Mode == EHALBallVisualMode::Flight || Mode == EHALBallVisualMode::FlightHandoff)
+	{
+		if (Mode == EHALBallVisualMode::Flight)
+		{
+			FlightOffset = DisplayPose.GetLocation() - PhysicsPose.GetLocation();
+			HandoffAge = 0.f;
+			SetMode(EHALBallVisualMode::FlightHandoff);
+		}
+		HandoffAge += DeltaTime;
+		if (HandoffAge >= Config.HandoffSeconds) { RestoreVisual(); DisplayPose=PhysicsPose; return; }
+		DisplayPose = PhysicsPose;
+		DisplayPose.AddToTranslation(FlightOffset * (1.f - FMath::SmoothStep(0.f, Config.HandoffSeconds, HandoffAge)));
+	}
 	else if (bVisualOverride)
 	{
 		if (Mode!=EHALBallVisualMode::Handoff) { HandoffStart=DisplayPose; HandoffAge=0; SetMode(EHALBallVisualMode::Handoff); }
@@ -247,6 +266,11 @@ void UHALBallPresentationComponent::UpdateClient(float DeltaTime)
 		DisplayPose=HALBallPresentation::Blend(HandoffStart,PhysicsPose,FMath::SmoothStep(0.f,Config.HandoffSeconds,HandoffAge));
 	}
 	else { return; }
+	ApplyDisplayPose();
+}
+
+void UHALBallPresentationComponent::ApplyDisplayPose()
+{
 	if (!bVisualOverride) { Visual->SetAbsolute(true,true,Visual->IsUsingAbsoluteScale()); bVisualOverride=true; }
 	const FTransform MeshPose=AuthoredVisual*FTransform(DisplayPose.GetRotation(),DisplayPose.GetLocation(),Ball->GetPhysicsRoot()->GetComponentScale());
 	Visual->SetWorldLocationAndRotation(MeshPose.GetLocation(),MeshPose.GetRotation());
@@ -276,7 +300,7 @@ void UHALBallPresentationComponent::TickComponent(float DeltaTime,ELevelTick Tic
 {
 	Super::TickComponent(DeltaTime,TickType,TickFunction);
 	if (!Ball.IsValid()) { return; }
-	if (GetOwner()->HasAuthority()) { NotifyStateChanged(); PollCapture(); }
+	if (GetOwner()->HasAuthority()) { NotifyStateChanged(); PollCapture(); SampleAuthorityFlight(); }
 	else { UpdateClient(DeltaTime); }
 	ApplyVisualFacing();
 	LogAge+=DeltaTime;

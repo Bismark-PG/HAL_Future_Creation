@@ -39,6 +39,7 @@ public:
 		UPhysicsConstraintComponent* InBallConstraint);
 
 	bool LaunchHeldBall(FVector& OutRecoilDeltaVelocity);
+	bool GetNormalShotVelocity(FVector& OutVelocity) const;
 	bool LaunchBattleTopHeldBall(float LaunchSpeed);
 	bool LaunchSkillHeldBall(float LaunchSpeed);
 	bool LaunchWaterJetHeldBall(class AHALWaterCannon& Source, ABasicBallActor& Contact, const FVector& Velocity);
