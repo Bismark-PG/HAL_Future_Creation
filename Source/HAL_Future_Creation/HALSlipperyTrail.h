@@ -36,6 +36,7 @@ USTRUCT(BlueprintType)
 struct FHALSlipperyTrailEmission
 {
 	GENERATED_BODY()
+	static constexpr int32 PointLimit = 256;
 	UPROPERTY(EditAnywhere, Category="Timing", meta=(ClampMin="0.05", ClampMax="29", Units="s")) float EmissionSeconds = 3.f;
 	UPROPERTY(EditAnywhere, Category="Sampling", meta=(ClampMin="0.02", ClampMax="0.2", Units="s")) float UpdateInterval = .04f;
 	UPROPERTY(EditAnywhere, Category="Sampling", meta=(ClampMin="10", ClampMax="250", Units="cm")) float SampleSpacing = 65.f;
@@ -96,6 +97,16 @@ struct FHALSlipperyTrailPoint
 	UPROPERTY() bool bLinked = false;
 };
 
+/** World-fixed samples for one cast. Missing indices temporarily separate ribbon strokes. */
+struct FHALSlipperyTrailClientPath
+{
+	bool Merge(int32 FirstIndex, TConstArrayView<FHALSlipperyTrailPoint> Confirmed);
+	const TArray<FHALSlipperyTrailPoint>& GetPoints() const { return Points; }
+private:
+	TArray<TOptional<FHALSlipperyTrailPoint>> Samples;
+	TArray<FHALSlipperyTrailPoint> Points;
+};
+
 /** One world-fixed source and one common expiry per cast. Only the server evaluates membership. */
 UCLASS(NotBlueprintable)
 class AHALSlipperyTrail : public AActor
@@ -112,6 +123,8 @@ public:
 		const FHALSlipperyTrailPresentation& InPresentation);
 	static bool Intersects(TConstArrayView<FHALSlipperyTrailPoint> Path, const FHALSlipperyTrailShape& InShape,
 		float TrailAge, const FVector& From, const FVector& To);
+	/** Merge indexed authority samples into this cast's client-side ribbon. */
+	void ReceiveTrailPoints(int32 FirstIndex, const TArray<FHALSlipperyTrailPoint>& Confirmed);
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
@@ -130,16 +143,20 @@ private:
 	void AddPoint(const FVector& Ground, const FVector& Normal, float Age);
 	void UpdateReceivers(float Age);
 	UFUNCTION() void OnRep_PresentationInput();
-	void UpdateGroundMesh(float Age);
+	const TArray<FHALSlipperyTrailPoint>& GetPresentationPath() const { return HasAuthority() ? Points : ClientPath.GetPoints(); }
+	void UpdateGroundMesh(TConstArrayView<FHALSlipperyTrailPoint> Path, float Age, float DeltaSeconds);
 	void HideGroundMesh();
 	static UE::Geometry::FDynamicMesh3 BuildGroundMesh(TConstArrayView<FHALSlipperyTrailPoint> Path,
-		const FHALSlipperyTrailShape& Shape, const FHALSlipperyTrailPresentation& Presentation, float Age);
+		const FHALSlipperyTrailShape& Shape, const FHALSlipperyTrailPresentation& Presentation, float Age, float HeadAge = MAX_flt);
 
 	UPROPERTY(ReplicatedUsing=OnRep_PresentationInput) FHALSlipperyTrailShape Shape;
 	UPROPERTY(ReplicatedUsing=OnRep_PresentationInput) double StartTime = -1;
 	UPROPERTY(ReplicatedUsing=OnRep_PresentationInput) TArray<FHALSlipperyTrailPoint> Points;
 	UPROPERTY(ReplicatedUsing=OnRep_PresentationInput) FHALSlipperyTrailPresentation Presentation;
 	UPROPERTY(Transient) TObjectPtr<UHALGroundSurfaceComponent> GroundMesh;
+	FHALSlipperyTrailClientPath ClientPath;
+	float ClientHeadAge = -1.f;
+	int64 LastMovingMeshFrame = -1;
 	float LastMeshAge = -1.f;
 	bool bGroundMeshDirty = true;
 	FHALSlipperyTrailEmission Emission;

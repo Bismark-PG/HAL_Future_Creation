@@ -8,6 +8,7 @@
 #include "../HALPlayerController.h"
 #include "../HALSlipperyTrailAbility.h"
 #include "../TestVehiclePawn.h"
+#include "HALVehiclePresentationTestSupport.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/DynamicMeshComponent.h"
 #include "Engine/Engine.h"
@@ -32,6 +33,14 @@ struct FHALSlipperyTrailNetworkAccess
 					&& FMath::IsNearlyEqual(Trail.Presentation.PaintEdge.MaximumHalfWidthFraction, .06f)));
 	}
 	static UDynamicMeshComponent* GetGroundMesh(const AHALSlipperyTrail& Trail) { return Trail.GroundMesh; }
+	static const TArray<FHALSlipperyTrailPoint>& GetPoints(const AHALSlipperyTrail& Trail) { return Trail.GetPresentationPath(); }
+	static void LogRenderFrame(const AHALSlipperyTrail& Trail, double Edge)
+	{
+		const auto& Point = Trail.GetPresentationPath().Last();
+		UE_LOG(LogTemp, Display, TEXT("Trail frame owner=%s realAge=%.3f emission=%.3f cursor=%.3f meshAge=%.3f linked=%d edge=%.1f"),
+			*GetNameSafe(Trail.GetOwner()), Trail.ServerTime() - Trail.StartTime, Point.EmissionAge, Trail.ClientHeadAge,
+			Trail.LastMeshAge, Point.bLinked, Edge);
+	}
 	static UMaterialInterface* GetGroundMaterial(const AHALSlipperyTrail& Trail) { return Trail.Presentation.GroundMaterial; }
 	static float RenderHalfWidth(const AHALSlipperyTrail& Trail)
 	{
@@ -258,6 +267,178 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALSlipperyTrailNetworkTest, "HAL.NetworkSmoke
 bool FHALSlipperyTrailNetworkTest::RunTest(const FString&)
 {
 	FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<FSlipperyTrailProbe>(*this));
+	return true;
+}
+
+namespace
+{
+	struct FTrailEdgeObservation
+	{
+		int32 Frames = 0;
+		int32 AdvancingFrames = 0;
+		int32 PointUpdates = 0;
+		int32 LastCount = 0;
+		double LastEdge = 0.;
+		double FirstEdge = 0.;
+		double LastTime = 0.;
+		TArray<double> FrameTimes;
+		TArray<double> Steps;
+
+		void Observe(AHALSlipperyTrail& Trail, double Now)
+		{
+			const auto& Points = FHALSlipperyTrailNetworkAccess::GetPoints(Trail);
+			const auto* Mesh = FHALSlipperyTrailNetworkAccess::GetGroundMesh(Trail);
+			if (!Mesh || !Mesh->IsVisible() || Points.Num() < 3) { return; }
+			// Sample the actual leading edge in the straight, level lane while both cars are still moving.
+			if (Points.Last().EmissionAge < .3f || Points.Last().EmissionAge > 2.1f) { return; }
+			const double Edge = Mesh->Bounds.Origin.X + Mesh->Bounds.BoxExtent.X;
+			if (FParse::Param(FCommandLine::Get(), TEXT("HALTrailMotionLog")) && Points.Last().EmissionAge >= .8f && Points.Last().EmissionAge < 1.f)
+			{
+				FHALSlipperyTrailNetworkAccess::LogRenderFrame(Trail, Edge);
+			}
+			if (FParse::Param(FCommandLine::Get(), TEXT("HALTrailMotionLog")) && Points.Num() != LastCount)
+			{
+				UE_LOG(LogTemp, Display, TEXT("Trail delivery owner=%s points=%d emission=%.3f headX=%.1f edgeX=%.1f"),
+					*GetNameSafe(Trail.GetOwner()), Points.Num(), Points.Last().EmissionAge, double(Points.Last().Ground.X), Edge);
+			}
+			if (LastTime > 0.)
+			{
+				const double Dt = Now - LastTime;
+				const double Step = Edge - LastEdge;
+				FrameTimes.Add(1000. * Dt);
+				Steps.Add(Step);
+				++Frames;
+				if (Step > 350. * Dt) { ++AdvancingFrames; } // Exclude stationary-cap width growth.
+				PointUpdates += Points.Num() != LastCount;
+			}
+			else { FirstEdge = Edge; }
+			LastCount = Points.Num();
+			LastTime = Now;
+			LastEdge = Edge;
+		}
+
+		void Check(FAutomationTestBase& Test, bool bClient, const TCHAR* View)
+		{
+			if (!Test.TestTrue(TEXT("Moving trail emitted measurable geometry"), Frames > 0)) { return; }
+			FrameTimes.Sort();
+			Steps.Sort();
+			const int32 P95 = FMath::CeilToInt(.95 * Frames) - 1;
+			UE_LOG(LogTemp, Display, TEXT("Trail motion %s %s frames=%d advancing=%d packets=%d distance=%.0fcm stepP95=%.1fcm frameP95=%.1fms"),
+				bClient ? TEXT("Client") : TEXT("Host"), View, Frames, AdvancingFrames, PointUpdates,
+				LastEdge - FirstEdge, Steps[P95], FrameTimes[P95]);
+			Test.TestTrue(TEXT("Moving trail rendered across several network samples"), Frames >= 20 && PointUpdates >= 3 && LastEdge - FirstEdge > 800.);
+			if (bClient)
+			{
+				Test.TestTrue(TEXT("The visible edge advances between network updates"), AdvancingFrames > Frames * .6 && AdvancingFrames > PointUpdates);
+			}
+		}
+	};
+
+	class FMovingSlipperyTrailProbe : public IAutomationLatentCommand
+	{
+	public:
+		explicit FMovingSlipperyTrailProbe(FAutomationTestBase& InTest) : Test(InTest) {}
+		bool Update() override
+		{
+			const double Now = FPlatformTime::Seconds();
+			if (CompleteAt > 0.) { return Now >= CompleteAt; }
+			if (Now > Deadline) { Test.AddError(TEXT("Timed out waiting for both moving Car01 casts")); return true; }
+			UWorld* World = nullptr;
+			for (const auto& Context : GEngine->GetWorldContexts())
+			{
+				auto* W = Context.World();
+				if (W && W->IsGameWorld() && (W->IsNetMode(NM_Client) || W->IsNetMode(NM_ListenServer))) { World = W; break; }
+			}
+			if (!World) { return false; }
+			const bool bHost = World->IsNetMode(NM_ListenServer);
+			auto* PC = Cast<AHALPlayerController>(World->GetFirstPlayerController());
+			auto* Own = PC ? Cast<ATestVehiclePawn>(PC->GetPawn()) : nullptr;
+			auto* Match = World->GetGameState<AHALMatchGameState>();
+			if (!Own || !Own->GetPlayerState() || !Match) { return false; }
+			if (!bReady)
+			{
+				auto* FloorActor = World->SpawnActor<AActor>();
+				auto* Floor = NewObject<UStaticMeshComponent>(FloorActor);
+				FloorActor->SetRootComponent(Floor);
+				Floor->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
+				Floor->SetCollisionProfileName(TEXT("BlockAll"));
+				Floor->SetWorldScale3D(FVector(500, 100, 1));
+				Floor->SetWorldLocation(FVector(0., 0., 9950.));
+				Floor->RegisterComponent();
+				PC->SetName(bHost ? TEXT("TrailMotionHost") : TEXT("TrailMotionClient"));
+				bReady = true;
+			}
+			ATestVehiclePawn* Other = nullptr;
+			for (TActorIterator<ATestVehiclePawn> It(World); It; ++It)
+			{
+				if (*It != Own && It->GetPlayerState() && It->GetPlayerState()->GetPlayerName().StartsWith(TEXT("TrailMotion"))) { Other = *It; break; }
+			}
+			if (!Other) { return false; }
+			if (Match->GetMatchPhase() != EHALMatchPhase::Playing) { if (bHost) { PC->HALStartMatch(); } return false; }
+			if (!bPlaced)
+			{
+				if (FParse::Param(FCommandLine::Get(), TEXT("HALTrailWeakNet")))
+				{
+					FPacketSimulationSettings Net;
+					Net.PktLagMin = 10;
+					Net.PktJitter = 20;
+					Net.PktLoss = 1;
+					World->GetNetDriver()->SetPacketSimulationSettings(Net);
+				}
+				if (bHost)
+				{
+					for (auto* Car : {Own, Other})
+					{
+						auto* Body = FHALPresentationTestAccess::Body(Car);
+						const auto Bounds = Body->CalcBounds(FTransform(Body->GetComponentScale()));
+						Body->SetWorldLocationAndRotation(FVector(-9000., Car == Own ? -1800. : 1800., 10001. + Bounds.BoxExtent.Z - Bounds.Origin.Z),
+							FRotator::ZeroRotator, false, nullptr, ETeleportType::TeleportPhysics);
+						Body->SetPhysicsLinearVelocity(FVector::ZeroVector);
+						Body->SetPhysicsAngularVelocityInRadians(FVector::ZeroVector);
+						CastChecked<UHALAbilitySystemComponent>(Car->GetAbilitySystemComponent())->GrantUltimateEnergy(100.f);
+						Car->ForceNetUpdate();
+					}
+				}
+				bPlaced = true;
+			}
+			if (Own->GetActorLocation().Z < 9000.) { return false; }
+			FHALPresentationTestAccess::SetInput(Own, 0.f, 1.f);
+			if (!bCast && Own->GetVelocity().X > 1250. && AHALSlipperyTrail::CanLay(*Own))
+			{
+				bCast = Own->RequestPrimarySkill();
+			}
+			bool bTrailExists = false;
+			for (TActorIterator<AHALSlipperyTrail> It(World); It; ++It)
+			{
+				if (It->GetOwner() == Own) { Local.Observe(**It, Now); }
+				else if (It->GetOwner() == Other) { Remote.Observe(**It, Now); }
+				bTrailExists = true;
+			}
+			if (!bTrailExists && Local.Frames && Remote.Frames)
+			{
+				FHALPresentationTestAccess::SetInput(Own, 0.f);
+				Local.Check(Test, !bHost, TEXT("self"));
+				Remote.Check(Test, !bHost, TEXT("observer"));
+				CompleteAt = Now + 3.;
+			}
+			return false;
+		}
+	private:
+		FAutomationTestBase& Test;
+		FTrailEdgeObservation Local, Remote;
+		const double Deadline = FPlatformTime::Seconds() + 70.;
+		double CompleteAt = 0.;
+		bool bReady = false;
+		bool bPlaced = false;
+		bool bCast = false;
+	};
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALSlipperyTrailMovingNetworkTest, "HAL.NetworkSmoke.SlipperyTrail.MovingCast",
+	EAutomationTestFlags::ClientContext | EAutomationTestFlags::ServerContext | EAutomationTestFlags::EngineFilter)
+bool FHALSlipperyTrailMovingNetworkTest::RunTest(const FString&)
+{
+	FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<FMovingSlipperyTrailProbe>(*this));
 	return true;
 }
 #endif

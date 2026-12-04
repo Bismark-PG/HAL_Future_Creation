@@ -8,6 +8,7 @@
 #include "GameFramework/GameStateBase.h"
 #include "HALGameFlowPermissions.h"
 #include "HALMovementAreaReceiver.h"
+#include "HALPlayerController.h"
 #include "Misc/App.h"
 #include "Net/UnrealNetwork.h"
 #include "TestVehiclePawn.h"
@@ -196,6 +197,17 @@ void AHALSlipperyTrail::AddPoint(const FVector& Ground, const FVector& Normal, f
 	bLinkNext = true;
 	OnRep_PresentationInput();
 	ForceNetUpdate();
+	if (Points.Num() < 2 || GetNetMode() == NM_Standalone) { return; }
+	// The trail actor can be scheduled several hundred ms apart. Send only new ground
+	// samples with a short overlap on the player channel; regular replication supplies the full history.
+	constexpr int32 RecentPointCount = 6;
+	const int32 FirstIndex = FMath::Max(0, Points.Num() - RecentPointCount);
+	TArray<FHALSlipperyTrailPoint> Recent(Points.GetData() + FirstIndex, Points.Num() - FirstIndex);
+	for (auto It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+	{
+		auto* PC = Cast<AHALPlayerController>(It->Get());
+		if (PC && !PC->IsLocalController() && PC->GetNetConnection()) { PC->ClientSlipperyTrailPoints(this, FirstIndex, Recent); }
+	}
 }
 
 void AHALSlipperyTrail::UpdateTrail()
@@ -313,8 +325,9 @@ void AHALSlipperyTrail::UpdateReceivers(float Age)
 void AHALSlipperyTrail::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
-	if (StartTime < 0 || Points.IsEmpty()) { return; }
-	const float Age = float(ServerTime() - StartTime);
+	const auto& Path = GetPresentationPath();
+	if (StartTime < 0 || Path.IsEmpty()) { return; }
+	const float Age = FMath::Max(float(ServerTime() - StartTime), Path.Last().EmissionAge);
 	if (Age >= Shape.LifetimeSeconds + Presentation.DissolveSeconds)
 	{
 		HideGroundMesh();
@@ -322,18 +335,18 @@ void AHALSlipperyTrail::Tick(float DeltaSeconds)
 		return;
 	}
 	if (Age < 0) { return; }
-	UpdateGroundMesh(Age);
+	UpdateGroundMesh(Path, Age, DeltaSeconds);
 	if (Age >= Shape.LifetimeSeconds) { return; }
 #if ENABLE_DRAW_DEBUG
 	if (!Shape.bDrawOutline) { return; }
 	const FVector Lift = FVector::UpVector * Shape.OutlineLift;
-	for (int32 Index = 0; Index < Points.Num(); ++Index)
+	for (int32 Index = 0; Index < Path.Num(); ++Index)
 	{
-		const auto& Point = Points[Index];
+		const auto& Point = Path[Index];
 		if (Age < Point.EmissionAge) { break; }
 		const float Width = Shape.HalfWidthAt(Age - Point.EmissionAge);
 		const FVector Center = Point.Ground + Lift;
-		const bool bHasNext = Points.IsValidIndex(Index + 1) && Points[Index + 1].bLinked && Age >= Points[Index + 1].EmissionAge;
+		const bool bHasNext = Path.IsValidIndex(Index + 1) && Path[Index + 1].bLinked && Age >= Path[Index + 1].EmissionAge;
 		if (!Point.bLinked || !bHasNext)
 		{
 			DrawDebugCircle(GetWorld(), Center, Width, 20, Shape.OutlineColor, false, 0, 0, Shape.OutlineThickness,
@@ -341,7 +354,7 @@ void AHALSlipperyTrail::Tick(float DeltaSeconds)
 		}
 		if (Point.bLinked && Index > 0)
 		{
-			const auto& Previous = Points[Index - 1];
+			const auto& Previous = Path[Index - 1];
 			const FVector PreviousCenter = Previous.Ground + Lift;
 			const float PreviousWidth = Shape.HalfWidthAt(Age - Previous.EmissionAge);
 			const FVector Side = FVector::CrossProduct(FVector::UpVector, (Center - PreviousCenter).GetSafeNormal2D());

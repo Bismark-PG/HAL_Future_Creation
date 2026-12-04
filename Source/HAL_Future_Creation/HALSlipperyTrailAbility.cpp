@@ -25,7 +25,7 @@ bool UHALSlipperyTrailConfig::Validate(FString& Error) const
 	}
 	if (!InRange(Emission.UpdateInterval, .02f, .2f) || !InRange(Emission.SampleSpacing, 10, 250)
 		|| !InRange(Emission.MaximumLinkDistance, Emission.SampleSpacing, 1500)
-		|| !InRange(Emission.MaximumPoints, 1, 256) || !InRange(Emission.TailOffset, 0, 300)
+		|| !InRange(Emission.MaximumPoints, 1, FHALSlipperyTrailEmission::PointLimit) || !InRange(Emission.TailOffset, 0, 300)
 		|| !InRange(Emission.GroundProbeDepth, 20, 350) || !InRange(Emission.MinimumGroundNormalZ, .1f, 1.f)
 		|| !InRange(Shape.GroundHeightTolerance, 5, 200))
 	{

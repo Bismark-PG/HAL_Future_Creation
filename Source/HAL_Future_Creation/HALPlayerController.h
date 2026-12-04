@@ -12,6 +12,8 @@
 
 enum class EHALMatchSound : uint8;
 class ABasicBallActor;
+class AHALSlipperyTrail;
+struct FHALSlipperyTrailPoint;
 class UHALDebugHUDWidget;
 class UHALAbilitySystemComponent;
 class UHALCameraDebugWidget;
@@ -40,6 +42,7 @@ public:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void ClientReturnToMainMenuWithTextReason_Implementation(const FText& ReturnReason) override;
 	UFUNCTION(Client, Unreliable) void ClientPrivateMatchSound(APawn* Recipient, EHALMatchSound Sound, float Volume);
+	UFUNCTION(Client, Unreliable) void ClientSlipperyTrailPoints(AHALSlipperyTrail* Trail, int32 FirstIndex, const TArray<FHALSlipperyTrailPoint>& Points);
 	/** A discrete turn is sent to each relevant connection immediately; the ball's replicated sample repairs loss. */
 	UFUNCTION(Client, Unreliable) void ClientBallFlightChange(ABasicBallActor* Ball, const FHALBallFlightSample& Sample);
 	UFUNCTION(Client, Reliable) void ClientBallCaptureStart(ABasicBallActor* Ball, AActor* Holder, uint32 Sequence, const FHALBallCaptureStart& Start);

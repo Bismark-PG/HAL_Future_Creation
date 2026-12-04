@@ -18,6 +18,7 @@
 #include "HALPracticeRoomGameMode.h"
 #include "HALMatchGameState.h"
 #include "HALMatchAudio.h"
+#include "HALSlipperyTrail.h"
 #include "HALNetworkGameInstance.h"
 #include "HALDebugHUDWidget.h"
 #include "HALMatchHUDWidget.h"
@@ -73,6 +74,11 @@ void AHALPlayerController::ClientBallCaptureMotion_Implementation(ABasicBallActo
 	Ball->GetBallPresentation()->ReceiveRelativePose(FirstPose);
 	// The one-shot sample can arrive while the reliable grip notice is waiting for retransmission.
 	Ball->ReceiveConfirmedCapture(FirstPose.Holder, FirstPose.StateSequence, Start);
+}
+
+void AHALPlayerController::ClientSlipperyTrailPoints_Implementation(AHALSlipperyTrail* Trail, int32 FirstIndex, const TArray<FHALSlipperyTrailPoint>& Points)
+{
+	if (IsValid(Trail) && IsNetMode(NM_Client)) { Trail->ReceiveTrailPoints(FirstIndex, Points); }
 }
 
 void AHALPlayerController::SetupInputComponent()

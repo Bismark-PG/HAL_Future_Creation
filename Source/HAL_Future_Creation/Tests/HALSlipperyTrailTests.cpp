@@ -32,6 +32,13 @@ bool FHALSlipperyTrailGroundMeshTest::RunTest(const FString&)
 	TestTrue(TEXT("Future samples do not draw ahead of the synchronized clock"),
 		FMath::IsNearlyEqual(First.GetBounds().Max.X, 30., .001));
 
+	FHALSlipperyTrailShape ConstantWidth = Shape;
+	ConstantWidth.MaximumHalfWidth = ConstantWidth.InitialHalfWidth;
+	const auto Between = AHALSlipperyTrail::BuildGroundMesh(Path, ConstantWidth, Look, 1.5f, .5f);
+	TestTrue(TEXT("The visible edge advances halfway along the confirmed segment"), FMath::IsNearlyEqual(Between.GetBounds().Max.X, 180., .001));
+	const auto BeforeBreak = AHALSlipperyTrail::BuildGroundMesh(Path, ConstantWidth, Look, 1.5f, 1.25f);
+	TestTrue(TEXT("A future disconnected stroke never pulls the visible edge across the gap"), FMath::IsNearlyEqual(BeforeBreak.GetBounds().Max.X, 330., .001));
+
 	const auto Mesh = AHALSlipperyTrail::BuildGroundMesh(Path, Shape, Look, 1.5f);
 	TestTrue(TEXT("Linked and disconnected sections produce valid triangles"), Mesh.CheckValidity());
 	const auto* UV = Mesh.Attributes()->PrimaryUV();
@@ -73,6 +80,34 @@ bool FHALSlipperyTrailGroundMeshTest::RunTest(const FString&)
 	Look.DissolveSeconds = 0;
 	TestEqual(TEXT("Zero visual retirement preserves immediate removal"),
 		AHALSlipperyTrail::BuildGroundMesh(Path, Shape, Look, Shape.LifetimeSeconds).TriangleCount(), 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALSlipperyTrailClientPathTest, "HAL.FutureCreation.SlipperyTrail.ClientPathDelivery",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FHALSlipperyTrailClientPathTest::RunTest(const FString&)
+{
+	TArray<FHALSlipperyTrailPoint> Authority;
+	for (int32 Index = 0; Index < 6; ++Index)
+	{
+		auto& Point = Authority.AddDefaulted_GetRef();
+		Point.Ground = FVector(Index * 100., 0., 0.);
+		Point.EmissionAge = .1f * Index;
+		Point.bLinked = Index != 0 && Index != 4; // Portal between samples 3 and 4.
+	}
+	const TConstArrayView<FHALSlipperyTrailPoint> All(Authority);
+	FHALSlipperyTrailClientPath Client;
+	TestFalse(TEXT("A window before origin waits for the anchor"), Client.Merge(2, All.Slice(2, 4)));
+	TestTrue(TEXT("The first point reveals newer received strokes"), Client.Merge(0, All.Left(1)));
+	const auto& Drawn = Client.GetPoints();
+	if (!TestEqual(TEXT("Only received points are shown"), Drawn.Num(), 5)) { return false; }
+	TestFalse(TEXT("Lost section isn't bridged"), Drawn[1].bLinked);
+	TestTrue(TEXT("Newer confirmed section stays visible"), Drawn[2].bLinked);
+	TestTrue(TEXT("Regular history fills the missing point"), Client.Merge(0, All));
+	if (!TestEqual(TEXT("Whole cast is recovered"), Drawn.Num(), 6)) { return false; }
+	TestTrue(TEXT("Recovered neighboring samples connect"), Drawn[2].bLinked);
+	TestFalse(TEXT("A portal break survives backfill"), Drawn[4].bLinked);
+	TestFalse(TEXT("Delayed duplicate cannot replay an old stroke"), Client.Merge(2, All.Slice(2, 2)));
 	return true;
 }
 
