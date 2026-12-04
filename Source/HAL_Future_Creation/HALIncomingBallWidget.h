@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
 #include "Subsystems/LocalPlayerSubsystem.h"
+#include "HALOpponentIndicator.h"
 #include "HALPrimaryBallIndicator.h"
 #include "HALSpecialBallIndicator.h"
 #include "HALIncomingBallWidget.generated.h"
@@ -10,6 +11,7 @@
 class ABasicBallActor;
 class AHALSpecialBall;
 struct FHALBallComicFXConfig;
+struct FHALRoomData;
 
 /** One screen edge arrow, in viewport fractions so the widget never depends on DPI scale. */
 struct FHALIncomingBallArrow
@@ -39,8 +41,7 @@ namespace HALIncomingBall
 }
 
 /**
- * Local ball HUD. Shows the marked match ball outside this camera and warns of incoming shots.
- * Both use the same player-screen layer and replicated ball state.
+ * Local player-screen HUD for balls, incoming shots and offscreen opponents.
  */
 UCLASS()
 class HAL_FUTURE_CREATION_API UHALIncomingBallWidget : public UUserWidget
@@ -56,9 +57,13 @@ public:
 	const TOptional<FHALPrimaryBallIndicator>& GetPrimaryIndicator() const { return PrimaryIndicator; }
 	const TArray<FHALSpecialBallIndicator>& GetSpecialIndicators() const { return SpecialIndicators; }
 	const TOptional<FHALSpecialBallIndicator>& GetSupplyIndicator() const { return SupplyIndicator; }
+	const TArray<FHALOpponentIndicator>& GetOpponentIndicators() const { return Opponents; }
 private:
 	friend class UHALIncomingBallHUDSubsystem;
 	void BeginSupplyNotice(const AHALSpecialBall& Ball, FVector DropCenter, double ServerTime, uint32 DeliverySequence);
+	void UpdateOpponents(const FHALRoomData* Room, const FMatrix& ViewProjection, FIntPoint ViewSize,
+		const FHALBallComicFXConfig& Settings, float DeltaSeconds);
+	TArray<FHALOpponentIndicator> Opponents;
 	TArray<FHALIncomingBallArrow> Arrows;
 	TOptional<FHALPrimaryBallIndicator> PrimaryIndicator;
 	TArray<FHALSpecialBallIndicator> SpecialIndicators;

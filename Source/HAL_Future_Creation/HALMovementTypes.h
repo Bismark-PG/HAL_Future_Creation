@@ -96,6 +96,7 @@ struct HAL_FUTURE_CREATION_API FHALMovementSnapshot
 	UPROPERTY() float SpeedScale = 1;
 	UPROPERTY() bool bControlsBlocked = false;
 	UPROPERTY() bool bHandbrakeBlocked = false;
+	UPROPERTY() float BattleTopSteeringMultiplier = 1.f;
 	UPROPERTY() FHALOverdriveMotion Overdrive;
 	UPROPERTY() FHALSideShiftMotion SideShift;
 	UPROPERTY() FHALGravityDrive GravityDrive;
@@ -129,8 +130,8 @@ struct HAL_FUTURE_CREATION_API FHALMovementTimeline
 {
 	GENERATED_BODY()
 	static constexpr int32 MaximumEntries = 256;
-	/** Version 17 adds the contact-steering timer to the containing vehicle history state. */
-	static constexpr uint8 CurrentFormat = 17;
+	/** Version 18 carries Battle Top steering with its handbrake restriction. */
+	static constexpr uint8 CurrentFormat = 18;
 	UPROPERTY() uint8 FormatVersion = CurrentFormat;
 	UPROPERTY() FGuid Epoch;
 	UPROPERTY() int32 StartFrame = INDEX_NONE;

@@ -28,7 +28,6 @@
 #include "Materials/MaterialExpressionParticleSize.h"
 #include "Materials/MaterialExpressionParticleRelativeTime.h"
 #include "Materials/MaterialExpressionDynamicParameter.h"
-#include "Materials/MaterialExpressionVertexColor.h"
 #include "Materials/MaterialExpressionVertexNormalWS.h"
 #include "Materials/MaterialExpressionComponentMask.h"
 #include "Misc/PackageName.h"
@@ -39,6 +38,22 @@
 namespace
 {
 	constexpr const TCHAR* Root = TEXT("/Game/Assets/FX/BattleTop/");
+	constexpr TCHAR WindSurfaceCode[] = TEXT(R"HAL(
+float facing = saturate(dot(normalize(N), normalize(float3(.30, -.35, .89))) * .5 + .5);
+float3 body = lerp(AccentColor.rgb * .70, MainColor.rgb, .32 + .68 * smoothstep(.26, .78, facing));
+float lip = smoothstep(.72, .94, UV.y) * smoothstep(.22, .68, UV.x);
+float3 color = lerp(body, HighlightColor.rgb, lip);
+float tips = smoothstep(0, .055, UV.x) * (1 - smoothstep(.96, 1, UV.x));
+float life = smoothstep(0, .12, Age) * (1 - smoothstep(.68, 1, Age));
+return float4(color * max(GlowStrength, 0), saturate(Opacity * Envelope * life * tips));
+)HAL");
+	constexpr TCHAR WindWidthCode[] = TEXT(R"HAL(
+#if VERTEXSHADER
+return TransformLocalVectorToWorld(Parameters, float3(RadialOffset * (clamp(BandWidthScale, .35, 2.5) - 1), 0));
+#else
+return float3(0, 0, 0);
+#endif
+)HAL");
 	template<class T> T* Asset(const TCHAR* Name)
 	{
 		return NewObject<T>(CreatePackage(*(FString(Root)+Name)), Name, RF_Public|RF_Standalone);
@@ -77,15 +92,13 @@ namespace
 			Color(*M,*H,TEXT("MainColor"),FLinearColor(1,.25f,.025f));
 			Color(*M,*H,TEXT("AccentColor"),FLinearColor(1,.055f,.025f));
 			Color(*M,*H,TEXT("HighlightColor"),FLinearColor(1,.72f,.22f));
-			H->Code=TEXT("float f=saturate(dot(normalize(N),normalize(float3(.3,-.35,.89)))*.5+.5); "
-				"float3 c=lerp(lerp(AccentColor.rgb*.65,MainColor.rgb,smoothstep(.42,.48,f)),HighlightColor.rgb,smoothstep(.78,.84,f)); "
-				"float life=smoothstep(0,.12,Age)*(1-smoothstep(.68,1,Age)); "
-				"return float4(c*max(GlowStrength,0),saturate(Opacity*Envelope*life));");
-			// Vertex colors encode the mesh-local radial offset. This transform uses each Niagara mesh instance.
+			H->Code=WindSurfaceCode;
 			auto* Offset=Node<UMaterialExpressionCustom>(*M); Offset->OutputType=CMOT_Float3;
-			Input(*Offset,TEXT("V"),Node<UMaterialExpressionVertexColor>(*M));
+			auto* RadialUV = Node<UMaterialExpressionTextureCoordinate>(*M);
+			RadialUV->CoordinateIndex = 1;
+			Input(*Offset,TEXT("RadialOffset"),RadialUV);
 			Scalar(*M,*Offset,TEXT("BandWidthScale"),1);
-			Offset->Code=TEXT("#if VERTEXSHADER\nreturn TransformLocalVectorToWorld(Parameters,float3((V.rg*2-1)*12*(clamp(BandWidthScale,.35,2.5)-1),0));\n#else\nreturn float3(0,0,0);\n#endif");
+			Offset->Code=WindWidthCode;
 			M->GetEditorOnlyData()->WorldPositionOffset.Connect(0,Offset);
 		}
 		else
@@ -108,39 +121,52 @@ namespace
 		M->GetEditorOnlyData()->EmissiveColor.Connect(0,RGB); M->GetEditorOnlyData()->Opacity.Connect(0,A);
 		M->PostEditChange(); return M;
 	}
-	UStaticMesh* ArcMesh(UMaterial& Material)
+	bool BuildWindArc(UStaticMesh& Mesh, UMaterial& Material)
 	{
-		auto* Mesh=Asset<UStaticMesh>(TEXT("SM_BattleTop_WindArc"));
 		FMeshDescription D; FStaticMeshAttributes A(D); A.Register();
 		auto P=A.GetVertexPositions(); auto Normals=A.GetVertexInstanceNormals(); auto Tangents=A.GetVertexInstanceTangents();
-		auto Signs=A.GetVertexInstanceBinormalSigns(); auto Colors=A.GetVertexInstanceColors(); auto UV=A.GetVertexInstanceUVs(); UV.SetNumChannels(1);
+		auto Signs=A.GetVertexInstanceBinormalSigns(); auto UV=A.GetVertexInstanceUVs(); UV.SetNumChannels(2);
 		constexpr int32 Along=32, Around=8;
-		TArray<FVertexID> IDs; TArray<FVector3f> Ns,Ts; TArray<FVector4f> Cs; TArray<FVector2f> UVs;
+		TArray<FVertexID> IDs; TArray<FVector3f> Ns,Ts; TArray<FVector2f> UVs, RadialOffsets;
 		for(int32 I=0;I<=Along;++I)
 		{
-			const double U=double(I)/Along, Angle=FMath::DegreesToRadians(-55.+110.*U);
+			const float U = float(I) / Along;
+			const float Angle = FMath::DegreesToRadians(-48.f + 96.f * U);
 			const FVector3f R(FMath::Cos(Angle),FMath::Sin(Angle),0), T(-R.Y,R.X,0);
-			const float Taper=.15f+.85f*FMath::Sqrt(FMath::Sin(UE_DOUBLE_PI*U));
+			// Long trailing tip, full leading shoulder, then a short point in the direction of travel.
+			const float Wave = FMath::Max(0.f, FMath::Sin(UE_PI * U));
+			const float Width = .06f + Wave * (1.8f + 13.f * U);
+			const float Depth = .04f + Wave * 1.25f;
+			const float Radius = 92.f + 11.f * U + 4.f * Wave;
+			const FVector3f Center = Radius * R + FVector3f(0, 0, 10.f * (U - .5f) + 2.5f * Wave);
+			const float Bank = .16f + .24f * U;
+			const FVector3f Across = (R + FVector3f(0, 0, Bank)).GetSafeNormal();
+			const FVector3f Up = (FVector3f::UpVector - Bank * R).GetSafeNormal();
 			for(int32 J=0;J<Around;++J)
 			{
-				const double V=2*UE_DOUBLE_PI*J/Around;
-				const FVector3f Offset=R*(12*Taper*FMath::Cos(V));
-				const FVertexID ID=D.CreateVertex(); P[ID]=R*100+Offset+FVector3f(0,0,4*Taper*FMath::Sin(V)); IDs.Add(ID);
-				Ns.Add((R*float(FMath::Cos(V)/12)+FVector3f(0,0,FMath::Sin(V)/4)).GetSafeNormal()); Ts.Add(T);
-				Cs.Add(FVector4f(.5f+Offset.X/24,.5f+Offset.Y/24,0,1)); UVs.Add(FVector2f(U,float(J)/Around));
+				float Sin, Cos;
+				FMath::SinCos(&Sin, &Cos, UE_TWO_PI * J / Around);
+				const FVector3f WidthOffset = Across * (Width * Cos);
+				const FVertexID ID = D.CreateVertex();
+				P[ID] = Center + WidthOffset + Up * (Depth * Sin);
+				IDs.Add(ID);
+				Ns.Add((Across * (Cos / Width) + Up * (Sin / Depth)).GetSafeNormal());
+				Ts.Add(T);
+				UVs.Add(FVector2f(U, .5f + .5f * Cos));
+				RadialOffsets.Add(FVector2f(WidthOffset.X, WidthOffset.Y));
 			}
 		}
 		const auto Group=D.CreatePolygonGroup(); A.GetPolygonGroupMaterialSlotNames()[Group]=TEXT("Airflow");
 		const auto Triangle=[&](int32 X,int32 Y,int32 Z){
 			TArray<FVertexInstanceID,TInlineAllocator<3>> Is;
-			for(int32 V:{X,Y,Z}){auto ID=D.CreateVertexInstance(IDs[V]);Is.Add(ID);Normals[ID]=Ns[V];Tangents[ID]=Ts[V];Signs[ID]=1;Colors[ID]=Cs[V];UV.Set(ID,0,UVs[V]);}
+			for(int32 V:{X,Y,Z}){auto ID=D.CreateVertexInstance(IDs[V]);Is.Add(ID);Normals[ID]=Ns[V];Tangents[ID]=Ts[V];Signs[ID]=1;UV.Set(ID,0,UVs[V]);UV.Set(ID,1,RadialOffsets[V]);}
 			D.CreateTriangle(Group,Is);
 		};
 		for(int32 I=0;I<Along;++I)for(int32 J=0;J<Around;++J){int32 X=I*Around+J,Y=I*Around+(J+1)%Around,Z=(I+1)*Around+J,W=(I+1)*Around+(J+1)%Around;Triangle(X,Y,W);Triangle(X,W,Z);}
-		Mesh->GetStaticMaterials().Add(FStaticMaterial(&Material,TEXT("Airflow"),TEXT("Airflow")));
-		Mesh->SetNumSourceModels(1); auto& B=Mesh->GetSourceModel(0).BuildSettings; B.bRecomputeNormals=false;B.bRecomputeTangents=false;B.bGenerateLightmapUVs=false;
+		Mesh.SetStaticMaterials({FStaticMaterial(&Material,TEXT("Airflow"),TEXT("Airflow"))});
+		Mesh.SetNumSourceModels(1); auto& B=Mesh.GetSourceModel(0).BuildSettings; B.bRecomputeNormals=false;B.bRecomputeTangents=false;B.bGenerateLightmapUVs=false;
 		UStaticMesh::FBuildMeshDescriptionsParams Params;Params.bBuildSimpleCollision=false;Params.bCommitMeshDescription=true;Params.bMarkPackageDirty=false;
-		return Mesh->BuildFromMeshDescriptions({&D},Params)?Mesh:nullptr;
+		return Mesh.BuildFromMeshDescriptions({&D},Params);
 	}
 	UNiagaraNodeFunctionCall* Module(UNiagaraNodeOutput* Out,const TCHAR* Path)
 	{
@@ -355,6 +381,34 @@ namespace
 		FSavePackageArgs A;A.TopLevelFlags=RF_Public|RF_Standalone;A.SaveFlags=SAVE_NoError;
 		return UPackage::SavePackage(P,&Asset,*FPackageName::LongPackageNameToFilename(P->GetName(),FPackageName::GetAssetPackageExtension()),A);
 	}
+	bool RefreshWindRibbon()
+	{
+		auto* Material = LoadObject<UMaterial>(nullptr, *(FString(Root) + TEXT("M_BattleTop_ToonWind")));
+		auto* Mesh = LoadObject<UStaticMesh>(nullptr, *(FString(Root) + TEXT("SM_BattleTop_WindArc")));
+		if (!Material || !Mesh) { return false; }
+		auto* Output = Material->GetEditorOnlyData();
+		auto* Alpha = Cast<UMaterialExpressionComponentMask>(Output->Opacity.Expression);
+		auto* Surface = Alpha ? Cast<UMaterialExpressionCustom>(Alpha->Input.Expression) : nullptr;
+		auto* Width = Cast<UMaterialExpressionCustom>(Output->WorldPositionOffset.Expression);
+		if (!Surface || !Width) { return false; }
+		auto* Input = Width->Inputs.FindByPredicate([](const FCustomInput& In) {
+			return In.InputName == TEXT("V") || In.InputName == TEXT("RadialOffset");
+		});
+		if (!Input) { return false; }
+		if (Input->InputName == TEXT("V"))
+		{
+			auto* OldWidthSource = Input->Input.Expression;
+			auto* UV = Node<UMaterialExpressionTextureCoordinate>(*Material);
+			UV->CoordinateIndex = 1;
+			Input->Input.Connect(0, UV);
+			Input->InputName = TEXT("RadialOffset");
+			Material->GetExpressionCollection().RemoveExpression(OldWidthSource);
+		}
+		Surface->Code = WindSurfaceCode;
+		Width->Code = WindWidthCode;
+		Material->PostEditChange();
+		return BuildWindArc(*Mesh, *Material) && Save(*Mesh, false) && Save(*Material, false);
+	}
 	int32 Apply(const FString& Params)
 	{
 		FString Path;if(!FParse::Value(*Params,TEXT("SkillAsset="),Path))return 4;
@@ -380,6 +434,7 @@ UHALBuildBattleTopCartoonFXCommandlet::UHALBuildBattleTopCartoonFXCommandlet()
 }
 int32 UHALBuildBattleTopCartoonFXCommandlet::Main(const FString& Params)
 {
+	if (FParse::Param(*Params, TEXT("RefreshWindRibbon"))) { return RefreshWindRibbon() ? 0 : 11; }
 	if(FParse::Param(*Params,TEXT("Apply")))return Apply(Params);
 	if(FParse::Param(*Params,TEXT("ConstrainWindAxes")))
 	{
@@ -401,7 +456,8 @@ int32 UHALBuildBattleTopCartoonFXCommandlet::Main(const FString& Params)
 	}
 	for(const TCHAR* Name:{TEXT("M_BattleTop_ToonWind"),TEXT("M_BattleTop_ToonContact"),TEXT("SM_BattleTop_WindArc"),TEXT("NS_BattleTop_ToonWind"),TEXT("NS_BattleTop_ToonContact")})
 		if(FPackageName::DoesPackageExist(FString(Root)+Name)){UE_LOG(LogTemp,Error,TEXT("Refusing to overwrite %s"),Name);return 1;}
-	UMaterial* Wind=Material(true);UMaterial* Contact=Material(false);UStaticMesh* Mesh=ArcMesh(*Wind);if(!Mesh)return 2;
+	UMaterial* Wind=Material(true);UMaterial* Contact=Material(false);
+	auto* Mesh=Asset<UStaticMesh>(TEXT("SM_BattleTop_WindArc"));if(!BuildWindArc(*Mesh,*Wind))return 2;
 	UNiagaraSystem* W=WindSystem(*Wind,*Mesh);UNiagaraSystem* C=ContactSystem(*Contact);
 	for(auto* S:{W,C})if(S)
 	{

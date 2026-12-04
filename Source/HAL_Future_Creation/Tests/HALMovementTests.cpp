@@ -77,6 +77,7 @@ bool FHALMovementSerializationTest::RunTest(const FString& Parameters)
 	High.State.JamSeconds = .2f;
 	auto Restricted = MakeMovement(Epoch, 2, 15, 1.5f);
 	Restricted.bHandbrakeBlocked = true;
+	Restricted.BattleTopSteeringMultiplier = 1.25f;
 	High.State.MovementTimeline.Append(Restricted, 64);
 	High.State.MovementTimeline.Append(MakeMovement(Epoch, 3, 25, 1), 64);
 	High.State.MovementTimeline.ExtendTo(30, 64);
@@ -98,6 +99,11 @@ bool FHALMovementSerializationTest::RunTest(const FString& Parameters)
 	FHALMovementSnapshot Value; Read.State.MovementTimeline.Query(16, Value);
 	TestEqual(TEXT("Old boosted frame survives wire round trip"), Value.AccelerationScale, 1.5f);
 	TestTrue(TEXT("Past handbrake restriction survives wire round trip"), Value.bHandbrakeBlocked);
+	TestEqual(TEXT("Replayed steering uses the multiplier from the active frame"), Value.BattleTopSteeringMultiplier, 1.25f);
+	TestEqual(TEXT("Past steering boost expires on the wire"), Read.State.MovementSnapshot.BattleTopSteeringMultiplier, 1.f);
+	Read.State.MovementTimeline.Changes[0].BattleTopSteeringMultiplier = 1.f;
+	TestFalse(TEXT("A missed steering boost requests correction after expiry"), High.CompareData(Read));
+	Read.State.MovementTimeline = High.State.MovementTimeline;
 	TestFalse(TEXT("Current frame has restored handbrake"), Read.State.MovementSnapshot.bHandbrakeBlocked);
 	Read.State.MovementTimeline.Changes[0].bHandbrakeBlocked = false;
 	TestFalse(TEXT("Missing historical handbrake restriction requests correction"), High.CompareData(Read));

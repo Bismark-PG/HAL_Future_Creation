@@ -1437,7 +1437,7 @@ void UArcadeVehicleMovementComponent::ApplySteering(
 		* TravelDirection
 		* HAL_DRIVE_VALUE(SteeringAngularAcceleration)
 		* SteeringAuthority
-		* SteeringMultiplier * OverdriveSteering;
+		* SteeringMultiplier * OverdriveSteering * CurrentMovement.BattleTopSteeringMultiplier;
 	const float DampingAcceleration = -CurrentYawRate * DampingRate;
 	const float EscapeAcceleration = VehicleWallEscape::YawAcceleration(
 		InputCommand.Steering * FMath::Max(0.0f, WallEscapeTargetYawRate) * OverdriveSteering, CurrentYawRate,

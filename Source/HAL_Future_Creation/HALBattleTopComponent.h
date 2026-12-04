@@ -51,6 +51,7 @@ public:
 	bool Start(UHALAbilitySystemComponent& ASC, UHALBattleTopConfig& Config, FActiveGameplayEffectHandle Effect);
 	void Stop();
 	bool IsActive() const { return VisualState.StartServerTime >= 0.0; }
+	float GetActiveSteeringMultiplier() const;
 	float GetVisualSpinRate() const { return VisualState.SpinRate; }
 	bool GetUnspunMeshTransform(const UMeshComponent& Mesh, FTransform& Out) const;
 	static bool IsActiveOn(const AActor* Actor);

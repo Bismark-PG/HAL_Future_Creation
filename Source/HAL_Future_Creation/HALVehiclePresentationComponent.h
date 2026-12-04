@@ -39,6 +39,8 @@ public:
 	FHALVehiclePresentationFrame GetPresentationFrame() const { return Frame; }
 	bool IsUsingSkeletalPresentation() const { return bConfigured; }
 	const USkeletalMeshComponent* GetPresentationMesh() const { return Mesh; }
+	/** Current world bounds of visible vehicle geometry; excludes trails, held balls and helper components. */
+	FBox GetVisibleVehicleBounds() const;
 	/** Read-only cosmetic targets, game thread only. Includes the actual active visual path. */
 	void CaptureStatusFXTargets(FHALVehicleFXTargetSnapshot& Out) const;
 	/** Assembly-time multipart registration; same owner, unique semantic Id, never the physics body. */

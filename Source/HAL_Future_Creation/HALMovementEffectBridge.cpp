@@ -1,5 +1,6 @@
 #include "HALMovementEffectBridge.h"
 #include "HALAbilitySystemComponent.h"
+#include "HALBattleTopComponent.h"
 #include "HALMovementAttributeSet.h"
 #include "HALGameplayTags.h"
 #include "ArcadeVehicleMovementComponent.h"
@@ -196,6 +197,13 @@ void UHALMovementEffectBridge::Flush(UWorld* World, ELevelTick TickType, float D
 	Snapshot.Epoch = Epoch;
 	Snapshot.bControlsBlocked = ASC->IsStunned() || bFlowBlocked || (HookMotion.Activation.IsValid()&&!HookMotion.bThrow);
 	Snapshot.bHandbrakeBlocked = ASC->HasMatchingGameplayTag(HALGameplayTags::State_BattleTop);
+	if (Snapshot.bHandbrakeBlocked)
+	{
+		if (const auto* Top = GetOwner()->FindComponentByClass<UHALBattleTopComponent>())
+		{
+			Snapshot.BattleTopSteeringMultiplier = Top->GetActiveSteeringMultiplier();
+		}
+	}
 	Snapshot.Overdrive = Overdrive;
 	Snapshot.SideShift = SideShift;
 	Snapshot.Hook = HookMotion;
@@ -223,6 +231,7 @@ void UHALMovementEffectBridge::Flush(UWorld* World, ELevelTick TickType, float D
 	bDirty = false;
 	if (LastPublished.IsValidValues() && LastPublished.bControlsBlocked == Snapshot.bControlsBlocked
 		&& LastPublished.bHandbrakeBlocked == Snapshot.bHandbrakeBlocked
+		&& LastPublished.BattleTopSteeringMultiplier == Snapshot.BattleTopSteeringMultiplier
 		&& LastPublished.Overdrive == Snapshot.Overdrive
 		&& LastPublished.SideShift == Snapshot.SideShift
 		&& LastPublished.Hook == Snapshot.Hook

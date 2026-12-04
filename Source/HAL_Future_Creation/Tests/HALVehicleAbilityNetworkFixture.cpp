@@ -78,6 +78,7 @@ namespace
 					{
 						auto* Config = NewObject<UHALBattleTopConfig>(Ability);
 						Config->SpinRate = FHALVehicleAbilityTestAccess::BattleTopNetworkSpinRate;
+						Config->SteeringMultiplier = FHALVehicleAbilityTestAccess::BattleTopNetworkSteeringMultiplier;
 						if (FParse::Param(FCommandLine::Get(), TEXT("HALBattleTopFXFixture")))
 						{
 							Config->FX.Wind = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/Assets/FX/BattleTop/NS_BattleTop_Wind.NS_BattleTop_Wind"));

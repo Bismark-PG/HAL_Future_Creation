@@ -138,6 +138,7 @@ bool FHALMovementSnapshot::IsValidValues() const
 	return Epoch.IsValid() && Revision != 0 && DriveTuning.IsValid() && FMath::IsFinite(AccelerationScale) && FMath::IsFinite(SpeedScale)
 		&& FMath::IsFinite(GripScale) && AccelerationScale >= 0 && AccelerationScale <= 3
 		&& SpeedScale >= 0 && SpeedScale <= 3 && GripScale >= 0 && GripScale <= 3
+		&& FMath::IsWithinInclusive(BattleTopSteeringMultiplier, .5f, 2.f) && (bHandbrakeBlocked || BattleTopSteeringMultiplier == 1.f)
 		&& WaterJet.IsValid(false) && Overdrive.IsValidState(false) && SideShift.IsValid(false) && GravityDrive.IsValid(false) && Hook.IsValid(false) && AreaSway.IsValid() && (bHasAreaState || AreaSway.Amplitude == 0)
 		&& (!bHasAreaState || (AreaAcceleration.IsValid(false) && AreaSpeed.IsValid(false) && AreaGrip.IsValid(false)));
 }
@@ -163,7 +164,7 @@ bool FHALMovementSnapshot::IsValid() const
 bool FHALMovementSnapshot::IsUnset() const
 {
 	return DriveTuning.Values.IsEmpty() && WaterJet == FHALWaterJetDrive{} && !Epoch.IsValid() && Revision == 0 && EffectiveServerFrame == INDEX_NONE
-		&& AccelerationScale == 1 && SpeedScale == 1 && GripScale == 1 && !bHasAreaState && !bControlsBlocked && !bHandbrakeBlocked
+		&& AccelerationScale == 1 && SpeedScale == 1 && GripScale == 1 && BattleTopSteeringMultiplier == 1.f && !bHasAreaState && !bControlsBlocked && !bHandbrakeBlocked
 		&& Overdrive == FHALOverdriveMotion{} && SideShift == FHALSideShiftMotion{} && GravityDrive == FHALGravityDrive{} && Hook == FHALHookMotion{} && AreaSway == FHALMovementAreaSway{} && SwayStartFrame == INDEX_NONE && SwayPeriodFrames == 0 && SwayRampFrames == 0;
 }
 bool FHALMovementSnapshot::Equals(const FHALMovementSnapshot& Other) const
@@ -173,6 +174,7 @@ bool FHALMovementSnapshot::Equals(const FHALMovementSnapshot& Other) const
 		&& FMath::IsNearlyEqual(SpeedScale, Other.SpeedScale, 1.e-4f)
 		&& FMath::IsNearlyEqual(GripScale, Other.GripScale, 1.e-4f) && bHasAreaState == Other.bHasAreaState
 		&& bControlsBlocked == Other.bControlsBlocked && bHandbrakeBlocked == Other.bHandbrakeBlocked
+		&& BattleTopSteeringMultiplier == Other.BattleTopSteeringMultiplier
 		&& (!bHasAreaState || (AreaAcceleration.Equals(Other.AreaAcceleration)
 			&& AreaSpeed.Equals(Other.AreaSpeed) && AreaGrip.Equals(Other.AreaGrip)))
 		&& Overdrive == Other.Overdrive && SideShift == Other.SideShift && GravityDrive == Other.GravityDrive && Hook == Other.Hook && AreaSway == Other.AreaSway && SwayStartFrame == Other.SwayStartFrame
@@ -182,6 +184,8 @@ void FHALMovementSnapshot::Serialize(FArchive& Ar)
 {
 	Ar << Epoch << Revision << EffectiveServerFrame << AccelerationScale << SpeedScale << bControlsBlocked << GripScale << bHasAreaState;
 	Ar << bHandbrakeBlocked;
+	if (bHandbrakeBlocked) { Ar << BattleTopSteeringMultiplier; }
+	else if (Ar.IsLoading()) { BattleTopSteeringMultiplier = 1.f; }
 	Overdrive.Serialize(Ar);
 	SideShift.Serialize(Ar);
 	GravityDrive.Serialize(Ar);

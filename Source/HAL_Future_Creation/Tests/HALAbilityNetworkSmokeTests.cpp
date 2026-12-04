@@ -158,6 +158,9 @@ namespace
 					Test->TestEqual(TEXT("Owner receives the authored skill spin rate"),
 						Vehicle->FindComponentByClass<UHALBattleTopComponent>()->GetVisualSpinRate(),
 						FHALVehicleAbilityTestAccess::BattleTopNetworkSpinRate);
+					Test->TestEqual(TEXT("Owner simulates the authored active steering"),
+						Movement->GetMovementEffectStatus().Value.BattleTopSteeringMultiplier,
+						FHALVehicleAbilityTestAccess::BattleTopNetworkSteeringMultiplier);
 					Test->TestEqual(TEXT("Observer receives the authored skill spin rate"),
 						RemoteVehicle->FindComponentByClass<UHALBattleTopComponent>()->GetVisualSpinRate(),
 						FHALVehicleAbilityTestAccess::BattleTopNetworkSpinRate);
@@ -230,6 +233,11 @@ namespace
 					{ return IsValid(C) && C->IsRegistered() && GetNameSafe(C->GetAsset()).StartsWith(TEXT("NS_BattleTop_")); }));
 				}
 				bBothExpired = true;
+				if (bBattleTop && Movement)
+				{
+					Test->TestEqual(TEXT("Owner restores ordinary steering after expiry"),
+						Movement->GetMovementEffectStatus().Value.BattleTopSteeringMultiplier, 1.f);
+				}
 				if(bSprayFixture){Test->TestTrue(TEXT("Owner and observer received real cosmetic multicast bursts"),bSawLocalSpray&&bSawRemoteSpray);}
 				Test->TestTrue(TEXT("Active effect expires before full recharge"), !Local->GetUltimateEnergyView().bHasEnergy);
 				UE_LOG(LogTemp, Display, TEXT("HAL Ability smoke: Role=%s BothExpired=1 Energy=%.2f GameElapsed=%.2f TimeDilation=%.2f"),

@@ -187,6 +187,7 @@ bool FHALBattleTopLifecycleTest::RunTest(const FString&)
 	auto* Config = NewObject<UHALBattleTopConfig>();
 	Config->DurationSeconds = 7.f;
 	Config->SpinRate = 720.f;
+	Config->SteeringMultiplier = 1.25f;
 	Property->SetObjectPropertyValue_InContainer(Native, Config);
 	ON_SCOPE_EXIT { Property->SetObjectPropertyValue_InContainer(Native, Previous); };
 	int32 PlayerId = 100;
@@ -249,6 +250,7 @@ bool FHALBattleTopLifecycleTest::RunTest(const FString&)
 	auto* Bridge = A->FindComponentByClass<UHALMovementEffectBridge>();
 	const auto Restriction = FHALRoomTestAccess::Flush(Bridge);
 	TestTrue(TEXT("GAS publishes the handbrake bit to physics"), Restriction.bHandbrakeBlocked);
+	TestEqual(TEXT("Active steering comes from the granted skill recipe"), Restriction.BattleTopSteeringMultiplier, Config->SteeringMultiplier);
 	FHALBattleTopTestAccess::AcknowledgePhysicsFrame(A, Restriction);
 
 	TestTrue(TEXT("Stun coexists"), AA->ApplyStun(2.f, B));
@@ -278,7 +280,9 @@ bool FHALBattleTopLifecycleTest::RunTest(const FString&)
 	TestEqual(TEXT("Visual speed clears with activation"), TopA->GetVisualSpinRate(), 0.f);
 	TestTrue(TEXT("Stun stays independently active"), AA->IsStunned());
 	TestTrue(TEXT("Top expiry leaves an ongoing self-right untouched"), A->FindComponentByClass<UVehicleRecoveryComponent>()->IsExecuting());
-	TestFalse(TEXT("GE removal restores the physical handbrake bit"), FHALRoomTestAccess::Flush(Bridge).bHandbrakeBlocked);
+	const auto AfterExpiry = FHALRoomTestAccess::Flush(Bridge);
+	TestFalse(TEXT("GE removal restores the physical handbrake bit"), AfterExpiry.bHandbrakeBlocked);
+	TestEqual(TEXT("GE removal restores ordinary steering"), AfterExpiry.BattleTopSteeringMultiplier, 1.f);
 	B->RetireForVehicleTransition();
 	TestTrue(TEXT("Retirement removes the active state from both Pawn and ASC"), !TopB->IsActive() && !BA->HasMatchingGameplayTag(HALGameplayTags::State_BattleTop));
 	return true;

@@ -24,6 +24,15 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category="Player Identity") TArray<FLinearColor> SeatColors;
 	/** Used when the list is empty or holds an unusable colour. */
 	UPROPERTY(Config, EditAnywhere, Category="Player Identity") FLinearColor FallbackColor = FLinearColor(0.98f, 0.62f, 0.12f, 1.f);
+	/** Height of an offscreen opponent's seat plate as a fraction of the shorter player-view dimension. */
+	UPROPERTY(Config, EditAnywhere, Category="Opponent Indicators", meta=(ClampMin=".018",ClampMax=".04"))
+	float OpponentPlateScreenFraction = .027f;
+	/** Seconds to reach full visibility after the entire car leaves this camera. */
+	UPROPERTY(Config, EditAnywhere, Category="Opponent Indicators", meta=(Units="s",ClampMin="0",ClampMax=".5"))
+	float OpponentFadeInSeconds = .16f;
+	/** Seconds to clear the plate when part of the car returns to view. */
+	UPROPERTY(Config, EditAnywhere, Category="Opponent Indicators", meta=(Units="s",ClampMin="0",ClampMax=".5"))
+	float OpponentFadeOutSeconds = .10f;
 	virtual FName GetCategoryName() const override { return TEXT("Game"); }
 
 	/** Colour of a seat index, wrapping round the list; opaque. Negative indices and an empty list give the fallback. */

@@ -6,6 +6,13 @@
 #include "HALMatchBallLifecycle.h"
 #include "HALSpecialBallPad.h"
 #include "HALMatchGameState.h"
+#include "HALPlayerController.h"
+#include "HALPlayerIdentitySettings.h"
+#include "HALPlayerState.h"
+#include "HALRoomComponent.h"
+#include "HALSmokeScreenTypes.h"
+#include "HALVehiclePresentationComponent.h"
+#include "ConvexVolume.h"
 #include "TestVehiclePawn.h"
 #include "HALBallComicFXSettings.h"
 #include "HALMagnetBeamPresentationComponent.h"
@@ -107,7 +114,7 @@ void UHALIncomingBallWidget::NativeTick(const FGeometry& MyGeometry, float InDel
 	FSceneViewProjectionData View;
 	if (!World || (!bLocatePrimary && !bWarn) || !Player || !Player->ViewportClient || !Player->ViewportClient->Viewport
 		|| !Player->GetProjectionData(Player->ViewportClient->Viewport, View) || View.GetConstrainedViewRect().IsEmpty())
-	{ Arrows.Reset(); SupplyBall.Reset(); return; }
+	{ Arrows.Reset(); SupplyBall.Reset(); Opponents.Reset(); return; }
 	if (!bWarn) { Arrows.Reset(); }
 	const FIntPoint ViewSize = View.GetConstrainedViewRect().Size();
 	const int32 ViewX = ViewSize.X, ViewY = ViewSize.Y;
@@ -287,6 +294,85 @@ void UHALIncomingBallWidget::NativeTick(const FGeometry& MyGeometry, float InDel
 		}
 		if (bCrowded) { SupplyIndicator.Reset(); }
 	}
+	const auto* Room = bLocatePrimary && Match ? Match->GetRoom() : nullptr;
+	UpdateOpponents(Room ? &Room->GetData() : nullptr, ViewProjection, ViewSize, Settings, InDeltaTime);
+}
+
+void UHALIncomingBallWidget::UpdateOpponents(const FHALRoomData* Room, const FMatrix& ViewProjection, FIntPoint ViewSize,
+	const FHALBallComicFXConfig& Settings, float DeltaSeconds)
+{
+	const auto* PC = Cast<AHALPlayerController>(GetOwningPlayer());
+	const auto* Local = PC ? PC->GetPlayerState<AHALPlayerState>() : nullptr;
+	if (!Room || Room->Phase != EHALRoomPhase::Playing || !Room->Match.bActive || Room->Match.bComplete ||
+		!Local || PC->IsRoundSpectating() || !PC->GetPawn() || Local->GetRoomData().ReadyAvatar != PC->GetPawn())
+	{ Opponents.Reset(); return; }
+	const auto* Driver = Room->Match.Find(Local->GetRoomData().PlayerKey);
+	if (!Driver || Driver->Life != EHALRoundLife::Alive) { Opponents.Reset(); return; }
+
+	const auto* Style = GetDefault<UHALPlayerIdentitySettings>();
+	FConvexVolume Frustum;
+	GetViewFrustumBounds(Frustum, ViewProjection, true);
+	TArray<FGuid, TInlineAllocator<4>> Present;
+	for (const AHALPlayerState* Member : Room->Members)
+	{
+		if (!IsValid(Member) || Member == Local) { continue; }
+		const auto& Identity = Member->GetRoomData();
+		const auto* Seat = Room->Match.Find(Identity.PlayerKey);
+		const auto* Avatar = Cast<ATestVehiclePawn>(Identity.ReadyAvatar);
+		if (!Seat || Seat->Life != EHALRoundLife::Alive || !IsValid(Avatar) || Avatar->IsActorBeingDestroyed() ||
+			Avatar->IsHidden() || Avatar->GetWorld() != GetWorld()) { continue; }
+		const auto* Body = Avatar->FindComponentByClass<UHALVehiclePresentationComponent>();
+		const FBox Bounds = Body ? Body->GetVisibleVehicleBounds() : FBox(ForceInit);
+		if (!Bounds.IsValid) { continue; }
+		const auto Bearing = FHALOpponentIndicator::OffscreenBearing(Frustum, ViewProjection, ViewSize, Bounds);
+		auto* Mark = Opponents.FindByPredicate([Seat](const auto& Existing){ return Existing.PlayerKey == Seat->PlayerKey; });
+		if ((!Mark && !Bearing) || HALSmoke::IsConcealed(Avatar)) { continue; }
+		if (!Mark) { Mark = &Opponents.AddDefaulted_GetRef(); Mark->PlayerKey = Seat->PlayerKey; }
+		Mark->Number = Seat->Number;
+		Mark->Color = Seat->Color;
+		Mark->Update(Bearing, DeltaSeconds, Style->OpponentFadeInSeconds, Style->OpponentFadeOutSeconds);
+		if (Bearing || Mark->Opacity > 0.f) { Present.Add(Seat->PlayerKey); }
+	}
+	Opponents.RemoveAll([&Present](const auto& Mark){ return !Present.Contains(Mark.PlayerKey); });
+	if (Opponents.IsEmpty()) { return; }
+
+	const FVector2D Pixels(ViewSize);
+	const double Short = FMath::Min(ViewSize.X, ViewSize.Y);
+	const double Height = Short * Style->OpponentPlateScreenFraction;
+	TArray<FBox2D, TInlineAllocator<16>> Occupied;
+	// Player-screen footprints of the regular score strip, timer, local status and action prompt.
+	auto ReserveHUD = [&](FVector2D Min, FVector2D Max) { Occupied.Emplace(Min * Pixels, Max * Pixels); };
+	ReserveHUD({.083,.055}, {.44,.114});
+	ReserveHUD({.454,.029}, {.546,.114});
+	ReserveHUD({.56,.055}, {.917,.114});
+	ReserveHUD({.012,.755}, {.29,.945});
+	ReserveHUD({.877,.927}, {.914,.975});
+	auto ReserveBadge = [&](FVector2D Position, double Radius)
+	{
+		const FVector2D Center = Position * Pixels;
+		Occupied.Emplace(Center - FVector2D(Radius), Center + FVector2D(Radius));
+	};
+	if (PrimaryIndicator) { ReserveBadge(PrimaryIndicator->Position, Short * PrimaryIndicator->SizeFraction * .73); }
+	if (SupplyIndicator) { ReserveBadge(SupplyIndicator->Position, Short * SupplyIndicator->SizeFraction * .84); }
+	for (const auto& Mark : SpecialIndicators) { ReserveBadge(Mark.Position, Short * Mark.SizeFraction * .73); }
+	int32 NormalWarnings = 0;
+	for (const auto& Warning : Arrows)
+	{
+		if (!Warning.bShown) { continue; }
+		if (!Warning.bMissileLock && ++NormalWarnings > Settings.IncomingMaximumArrows) { break; }
+		ReserveBadge(Warning.Position, ViewSize.Y * (Warning.bMissileLock ? Warning.MissileSize : Settings.IncomingArrowScreenFraction) * .85);
+	}
+	// Replication arrival order is not a layout priority.
+	Opponents.Sort([](const auto& A, const auto& B){ return A.Number < B.Number; });
+	for (auto& Mark : Opponents)
+	{
+		if (Mark.Place(Pixels, Height, Occupied))
+		{
+			const FBox2D Shape = Mark.Footprint(Height);
+			const FVector2D Center = Mark.Position * Pixels;
+			Occupied.Emplace(Center + Shape.Min, Center + Shape.Max);
+		}
+	}
 }
 
 int32 UHALIncomingBallWidget::NativePaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect,
@@ -296,11 +382,14 @@ int32 UHALIncomingBallWidget::NativePaint(const FPaintArgs& Args, const FGeometr
 	const FHALBallComicFXConfig& Settings = GetDefault<UHALBallComicFXSettings>()->Comic;
 	const FVector2D LocalSize = AllottedGeometry.GetLocalSize();
 	const FVector2f Size(float(LocalSize.X), float(LocalSize.Y));
-	if ((!PrimaryIndicator && Arrows.IsEmpty() && SpecialIndicators.IsEmpty() && !SupplyIndicator) || Size.X <= 0 || Size.Y <= 0) { return Base; }
+	if ((!PrimaryIndicator && Arrows.IsEmpty() && SpecialIndicators.IsEmpty() && !SupplyIndicator && Opponents.IsEmpty()) || Size.X <= 0 || Size.Y <= 0) { return Base; }
 	const FSlateResourceHandle Resource = FSlateApplication::Get().GetRenderer()->GetResourceHandle(*FCoreStyle::Get().GetBrush("WhiteBrush"));
-	for (const FHALSpecialBallIndicator& Mark : SpecialIndicators) { Mark.Draw(AllottedGeometry, OutDrawElements, Base+1, Resource); }
-	if (SupplyIndicator) { SupplyIndicator->Draw(AllottedGeometry, OutDrawElements, Base+1, Resource); }
-	if (PrimaryIndicator) { PrimaryIndicator->Draw(AllottedGeometry,OutDrawElements,Base+1,Resource); }
+	const float OpponentHeight = GetDefault<UHALPlayerIdentitySettings>()->OpponentPlateScreenFraction;
+	for (const auto& Mark : Opponents) { Mark.Draw(AllottedGeometry, OutDrawElements, Base+1, Resource, OpponentHeight); }
+	const int32 BallLayer = Base+4;
+	for (const FHALSpecialBallIndicator& Mark : SpecialIndicators) { Mark.Draw(AllottedGeometry, OutDrawElements, BallLayer, Resource); }
+	if (SupplyIndicator) { SupplyIndicator->Draw(AllottedGeometry, OutDrawElements, BallLayer, Resource); }
+	if (PrimaryIndicator) { PrimaryIndicator->Draw(AllottedGeometry,OutDrawElements,BallLayer,Resource); }
 	const float Length = Size.Y * Settings.IncomingArrowScreenFraction;
 	// A fat doodle arrow pointing along +X, in units of its length: tail slab then head.
 	static const FVector2f Outline[] = { {-.5f, -.2f}, {.02f, -.2f}, {.02f, -.46f}, {.5f, 0.f}, {.02f, .46f}, {.02f, .2f}, {-.5f, .2f} };
@@ -344,7 +433,7 @@ int32 UHALIncomingBallWidget::NativePaint(const FPaintArgs& Args, const FGeometr
 				Triangle({-.02f,.11f*S},{-.35f,.31f*S},{-.25f,.07f*S},Arrow.Color);
 			}
 			Triangle({-.25f,.08f},{-.25f,-.08f},{-.40f-.16f*Pulse,0.f},Arrow.Color*(.7f+.5f*Pulse));
-			FSlateDrawElement::MakeCustomVerts(OutDrawElements, Base+3, Resource, Verts, Indices, nullptr, 0, 0);
+			FSlateDrawElement::MakeCustomVerts(OutDrawElements, BallLayer+2, Resource, Verts, Indices, nullptr, 0, 0);
 			continue;
 		}
 		const float Pop = Settings.IncomingPopSeconds > 0 ? FMath::Clamp(Arrow.ShownSeconds / Settings.IncomingPopSeconds, 0.f, 1.f) : 1.f;
@@ -370,10 +459,10 @@ int32 UHALIncomingBallWidget::NativePaint(const FPaintArgs& Args, const FGeometr
 				Vertices.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(AllottedGeometry.GetAccumulatedRenderTransform(), Local, FVector2f(.5f), Tint));
 			}
 			for (const int32 Index : Triangles) { Indices.Add(SlateIndex(Index)); }
-			FSlateDrawElement::MakeCustomVerts(OutDrawElements, Base + 1 + PassIndex, Resource, Vertices, Indices, nullptr, 0, 0);
+			FSlateDrawElement::MakeCustomVerts(OutDrawElements, BallLayer + PassIndex, Resource, Vertices, Indices, nullptr, 0, 0);
 		}
 	}
-	return Base + 4;
+	return BallLayer + 3;
 }
 
 void UHALIncomingBallHUDSubsystem::EnsureForWorld(UWorld* World)
