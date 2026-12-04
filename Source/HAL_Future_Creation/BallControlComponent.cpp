@@ -3,6 +3,7 @@
 #include "BallControlComponent.h"
 #include "HALWaterCannon.h"
 #include "HALTimedBombBall.h"
+#include "HALSpecialBall.h"
 #include "HALSkillTestDummy.h"
 #include "HALBattleTopComponent.h"
 #include "HALBullChargeComponent.h"
@@ -29,6 +30,8 @@
 
 static TAutoConsoleVariable<int32> CVarHALBallControlLog(TEXT("hal.BallControlLog"),0,
 	TEXT("Authority ball release reason and control-point distance. 0=off, 1=on."));
+static TAutoConsoleVariable<int32> CVarHALBallCaptureStart(TEXT("hal.BallCaptureStart"), 1,
+	TEXT("Authority sends the ordinary ball's timed capture onset. Disable to compare the legacy presentation."));
 
 UBallControlComponent::UBallControlComponent()
 {
@@ -383,7 +386,15 @@ bool UBallControlComponent::HasLineOfSightTo(const ABasicBallActor* Candidate) c
 bool UBallControlComponent::AcquireBall(ABasicBallActor* Candidate)
 {
 	if (const auto* Recovery = GetOwner()->FindComponentByClass<UVehicleRecoveryComponent>(); Recovery && Recovery->IsExecuting()) { return false; }
-	if (!Candidate || !Candidate->BeginControl(GetOwner()))
+	if (!IsValid(Candidate)) { return false; }
+	FHALBallCaptureStart Start;
+	if (CVarHALBallCaptureStart.GetValueOnGameThread() && GetOwner()->HasAuthority() && !Candidate->IsA<AHALSpecialBall>())
+	{
+		Start.ServerSeconds = GetWorld()->GetTimeSeconds();
+		Start.Position = Candidate->GetPhysicsRoot()->GetComponentLocation();
+		Start.Velocity = Candidate->GetPhysicsRoot()->GetPhysicsLinearVelocity();
+	}
+	if (!Candidate->BeginControl(GetOwner(), Start))
 	{
 		return false;
 	}
@@ -396,6 +407,7 @@ bool UBallControlComponent::AcquireBall(ABasicBallActor* Candidate)
 		HeldBall = nullptr;
 		return false;
 	}
+	Candidate->SendConfirmedCapture();
 	return true;
 }
 

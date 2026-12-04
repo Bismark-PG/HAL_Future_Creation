@@ -1,5 +1,29 @@
 #include "HALBallPresentationTypes.h"
 
+FVector FHALBallCaptureStart::PositionAt(double Age, double Limit) const
+{
+	const double T = FMath::Clamp(Age, 0., Limit);
+	return Position + T * Velocity;
+}
+
+bool FHALBallCaptureStart::NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess)
+{
+	bool bPresent = ServerSeconds >= 0.;
+	Ar.SerializeBits(&bPresent, 1);
+	if (!bPresent)
+	{
+		if (Ar.IsLoading()) { *this = {}; }
+		bOutSuccess = !Ar.IsError();
+		return true;
+	}
+	Ar << ServerSeconds;
+	bool bPositionOK, bVelocityOK;
+	Position.NetSerialize(Ar, Map, bPositionOK);
+	Velocity.NetSerialize(Ar, Map, bVelocityOK);
+	bOutSuccess = bPositionOK && bVelocityOK && !Ar.IsError();
+	return true;
+}
+
 bool FHALBallPresentationConfig::Validate(FString& Error) const
 {
 	const auto In=[](float V,float Min,float Max) { return FMath::IsFinite(V) && V>=Min && V<=Max; };

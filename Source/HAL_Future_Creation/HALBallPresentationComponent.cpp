@@ -139,7 +139,7 @@ void UHALBallPresentationComponent::StopCapture()
 		CaptureSolver->UnregisterAndFreeSimCallbackObject_External(Capture);
 		Capture=nullptr; CaptureSolver=nullptr;
 	}
-	CaptureHolder.Reset(); CaptureSequence=0;
+	CaptureHolder.Reset(); CaptureSequence=0; bSentCaptureMotion=false;
 }
 
 void UHALBallPresentationComponent::PollCapture()
@@ -148,18 +148,35 @@ void UHALBallPresentationComponent::PollCapture()
 	FBallPoseOutput Latest; bool bFound=false;
 	while (auto Out=Capture->PopFutureOutputData_External()) { Latest=*Out; bFound=true; }
 	const float Now=GetWorld()->GetTimeSeconds();
-	if (!bFound || !CaptureHolder.IsValid() || (LastPublishSeconds>=0 && Now-LastPublishSeconds<1.f/Config.SendRateHz)) { return; }
+	if (!bFound || !CaptureHolder.IsValid()) { return; }
+	const bool bFirstMotion = !bSentCaptureMotion && Ball->GetPresentationState().CaptureStart.IsValid()
+		&& !Latest.Linear.IsNearlyZero(1.);
+	if (!bFirstMotion && LastPublishSeconds>=0 && Now-LastPublishSeconds<1.f/Config.SendRateHz) { return; }
 	FHALBallRelativePose Next; Next.Holder=CaptureHolder.Get(); Next.StateSequence=CaptureSequence;
 	Next.PhysicsFrame=Latest.Frame; Next.ServerPublishSeconds=Now; Next.Position=Latest.Position; Next.Rotation=Latest.Rotation;
 	Next.LinearVelocity=Latest.Linear; Next.AngularVelocity=Latest.Angular;
 	if (!Next.IsValid(Config.MaximumRelativeDistance) || !Next.IsNewerThan(ReplicatedPose)) { return; }
 	ReplicatedPose=Next; LastPublishSeconds=Now; ++PublishedCount; GetOwner()->ForceNetUpdate();
+	if (bFirstMotion)
+	{
+		bSentCaptureMotion = true;
+		Ball->SendConfirmedCapture(&Next);
+	}
 }
 
 void UHALBallPresentationComponent::OnRep_RelativePose()
 {
-	if (!ReplicatedPose.IsValid(Config.MaximumRelativeDistance) || !ReplicatedPose.IsNewerThan(AcceptedPose)) { return; }
-	AcceptedPose=ReplicatedPose; LastReceiveSeconds=GetWorld()->GetTimeSeconds(); ++ReceivedCount;
+	ReceiveRelativePose(ReplicatedPose);
+}
+
+void UHALBallPresentationComponent::ReceiveRelativePose(const FHALBallRelativePose& Sample)
+{
+	if (Sample.IsValid(Config.MaximumRelativeDistance) && Sample.IsNewerThan(AcceptedPose))
+	{
+		AcceptedPose = Sample;
+		LastReceiveSeconds = GetWorld()->GetTimeSeconds();
+		++ReceivedCount;
+	}
 }
 
 void UHALBallPresentationComponent::SetMode(EHALBallVisualMode Next)
@@ -185,7 +202,7 @@ void UHALBallPresentationComponent::RestoreVisual()
 	bVisualOverride=false; DisplayHolder.Reset(); DisplaySequence=0; SetMode(EHALBallVisualMode::Physics);
 }
 
-void UHALBallPresentationComponent::BlendRelativeSample(const FTransform& HolderPose, bool bContinuingPossession, float DeltaTime)
+void UHALBallPresentationComponent::BlendRelativeSample(const FTransform& HolderPose, bool bContinuingPossession, float DeltaTime, float CaptureAge)
 {
 	FTransform Target = HALBallPresentation::Extrapolate(AcceptedPose, SampleAge, Config.MaximumExtrapolationSeconds);
 	Target.SetLocation(Target.GetLocation().GetClampedToMaxSize(Config.MaximumRelativeDistance));
@@ -196,6 +213,20 @@ void UHALBallPresentationComponent::BlendRelativeSample(const FTransform& Holder
 		EntryAge = 0.f;
 		DisplayHolder = AcceptedPose.Holder;
 		DisplaySequence = AcceptedPose.StateSequence;
+	}
+
+	if (CaptureAge >= 0.f && Mode != EHALBallVisualMode::RelativeHold
+		&& (!bContinuingPossession || CaptureAge <= Config.HandoffSeconds))
+	{
+		// The constraint already eased into this sample on the Host. Replaying the local handoff would ease it twice.
+		const auto& Start = Ball->GetPresentationState().CaptureStart;
+		const double ToSample = AcceptedPose.ServerPublishSeconds - Start.ServerSeconds;
+		const double Alpha = ToSample > UE_SMALL_NUMBER ? FMath::Clamp(CaptureAge / ToSample, 0., 1.) : 1.;
+		const FVector From = HolderPose.InverseTransformPositionNoScale(Start.Position);
+		RelativePose = Target;
+		RelativePose.SetLocation(FMath::Lerp(From, Target.GetLocation(), Alpha));
+		EntryAge = Config.HandoffSeconds;
+		return;
 	}
 
 	if (EntryAge < Config.HandoffSeconds)
@@ -220,14 +251,24 @@ void UHALBallPresentationComponent::UpdateClient(float DeltaTime)
 	float ServerNow=Now;
 	if (const auto* GS=GetWorld()->GetGameState()) { ServerNow=GS->GetServerWorldTimeSeconds(); }
 	SampleAge=FMath::Max(0.f,ServerNow-AcceptedPose.ServerPublishSeconds);
-	AActor* Holder=Ball->GetControlledBy();
-	const bool bMatchingSample=Config.bEnabled && CVarBallRelativeVisual.GetValueOnGameThread()>0
-		&& Ball->GetBallState()==EBasicBallState::Controlled && IsValid(Holder) && AcceptedPose.Holder==Holder
-		&& AcceptedPose.StateSequence==Ball->GetBallStateSequence() && AcceptedPose.IsValid(Config.MaximumRelativeDistance)
-		&& LastReceiveSeconds>=0
+	const auto& View = Ball->GetPresentationState();
+	AActor* Holder=View.Holder;
+	const bool bShowHeld=Config.bEnabled && CVarBallRelativeVisual.GetValueOnGameThread()>0
+		&& View.State==EBasicBallState::Controlled && IsValid(Holder)
+		&& !HasFlightAfter(View.StateSequence)
 		&& !Visual->IsSimulatingPhysics() && !bAuthoredAbsoluteLocation && !bAuthoredAbsoluteRotation;
+	// The entrance's world position no longer describes a ball that crossed with its holder.
+	const bool bAfterPortal = !LastPortalCaptureSequence || int32(View.StateSequence - LastPortalCaptureSequence) > 0;
+	const float CaptureAge = bShowHeld && bAfterPortal ? Ball->GetCaptureAge() : -1.f;
+	const bool bMatchingSample = bShowHeld && AcceptedPose.Holder == Holder && AcceptedPose.StateSequence == View.StateSequence
+		&& AcceptedPose.IsValid(Config.MaximumRelativeDistance) && LastReceiveSeconds >= 0;
+	if (bMatchingSample && CaptureAge >= 0.f)
+	{
+		const double SinceStart = AcceptedPose.ServerPublishSeconds - View.CaptureStart.ServerSeconds;
+		SampleAge = FMath::Max(SampleAge, float(CaptureAge - SinceStart));
+	}
 	const bool bContinuingPossession = (Mode == EHALBallVisualMode::Relative || Mode == EHALBallVisualMode::RelativeHold)
-		&& DisplayHolder.Get() == Holder && DisplaySequence == Ball->GetBallStateSequence();
+		&& DisplayHolder.Get() == Holder && DisplaySequence == View.StateSequence;
 	const float Age = FMath::Max(SampleAge, Now - LastReceiveSeconds);
 	const bool bFresh = Age <= Config.StaleSeconds;
 	const bool bCanHold = bContinuingPossession && Age <= 2.f * Config.StaleSeconds;
@@ -239,11 +280,22 @@ void UHALBallPresentationComponent::UpdateClient(float DeltaTime)
 		const FTransform HolderPose(Holder->GetActorQuat(), Holder->GetActorLocation());
 		if (bFresh)
 		{
-			BlendRelativeSample(HolderPose, bContinuingPossession, DeltaTime);
+			BlendRelativeSample(HolderPose, bContinuingPossession, DeltaTime, CaptureAge);
 		}
 		DisplayPose = HALBallPresentation::Compose(HolderPose, RelativePose);
 		++RelativeFrames;
 		SetMode(bFresh ? EHALBallVisualMode::Relative : EHALBallVisualMode::RelativeHold);
+	}
+	else if (!bMatchingSample && CaptureAge >= 0.f && CaptureAge <= Config.StaleSeconds)
+	{
+		// Confirmed grip, but the first PostSolve sample can arrive on a later replication update.
+		// Keep projection short. If samples are lost, smoothly rejoin the existing PI display.
+		const FVector Start = View.CaptureStart.PositionAt(CaptureAge, Config.MaximumExtrapolationSeconds);
+		const float Weight = 1.f - FMath::SmoothStep(Config.MaximumExtrapolationSeconds,
+			Config.MaximumExtrapolationSeconds + Config.HandoffSeconds, CaptureAge);
+		DisplayPose = PhysicsPose;
+		DisplayPose.SetLocation(FMath::Lerp(PhysicsPose.GetLocation(), Start, Weight));
+		SetMode(EHALBallVisualMode::Capture);
 	}
 	else if (Mode == EHALBallVisualMode::Flight || Mode == EHALBallVisualMode::FlightHandoff)
 	{

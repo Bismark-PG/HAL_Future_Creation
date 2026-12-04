@@ -42,6 +42,8 @@ public:
 	UFUNCTION(Client, Unreliable) void ClientPrivateMatchSound(APawn* Recipient, EHALMatchSound Sound, float Volume);
 	/** A discrete turn is sent to each relevant connection immediately; the ball's replicated sample repairs loss. */
 	UFUNCTION(Client, Unreliable) void ClientBallFlightChange(ABasicBallActor* Ball, const FHALBallFlightSample& Sample);
+	UFUNCTION(Client, Reliable) void ClientBallCaptureStart(ABasicBallActor* Ball, AActor* Holder, uint32 Sequence, const FHALBallCaptureStart& Start);
+	UFUNCTION(Client, Unreliable) void ClientBallCaptureMotion(ABasicBallActor* Ball, const FHALBallRelativePose& FirstPose, const FHALBallCaptureStart& Start);
 	UFUNCTION(Client, Reliable) void ClientRoomSelectionView(FVector Location, FRotator Rotation);
 
 	/** Request the transition from WaitingForPlayers to Playing. The server checks host ownership. */

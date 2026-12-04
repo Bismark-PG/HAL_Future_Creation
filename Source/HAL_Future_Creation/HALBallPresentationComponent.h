@@ -26,13 +26,15 @@ public:
 	void Configure(const FHALBallPresentationConfig& InConfig);
 	/** Called at the existing authority state commit, before a holder's physics body can be removed. */
 	void NotifyStateChanged();
-	void ResetPortalDisplay(uint32 LastEntrySegment);
+	void ResetPortalDisplay(uint32 LastEntrySegment, uint32 EntryCaptureSequence = 0);
 	/** Predict only the mesh, then match the input to the vehicle's sequenced reply. */
 	bool PredictLocalShot(const APawn& Holder, uint32 Request, const FVector& Velocity);
 	void ResolveLocalShot(uint32 Request, bool bAccepted, const FHALBallFlightSample& Sample);
 	void PublishLaunch(const FVector& Velocity);
 	void ReceiveFlight(const FHALBallFlightSample& Sample);
+	void ReceiveRelativePose(const FHALBallRelativePose& Sample);
 	bool IsPublishingFastFlight() const { return bObserveFastFlight; }
+	bool HasFlightAfter(uint32 Sequence) const { return AcceptedFlight.Segment && int32(AcceptedFlight.StateSequence - Sequence) > 0; }
 	const FHALBallFlightSample& GetFlightSample() const { return ReplicatedFlight; }
 	FVector GetDisplayedVelocity() const;
 	EHALBallVisualMode GetVisualMode() const { return Mode; }
@@ -51,7 +53,7 @@ private:
 	void PollCapture();
 	void UpdateClient(float DeltaTime);
 	void ApplyVisualFacing();
-	void BlendRelativeSample(const FTransform& HolderPose, bool bContinuingPossession, float DeltaTime);
+	void BlendRelativeSample(const FTransform& HolderPose, bool bContinuingPossession, float DeltaTime, float CaptureAge);
 	void RestoreVisual();
 	void ApplyDisplayPose();
 	void SampleAuthorityFlight();
@@ -71,6 +73,8 @@ private:
 	FHALBallPoseCapture* Capture=nullptr;
 	Chaos::FPBDRigidsSolver* CaptureSolver=nullptr;
 	uint32 CaptureSequence=0, DisplaySequence=0;
+	bool bSentCaptureMotion = false;
+	uint32 LastPortalCaptureSequence = 0;
 	uint32 PublishedCount=0, ReceivedCount=0, RelativeFrames=0;
 	float LastPublishSeconds=-1, LastReceiveSeconds=-1, SampleAge=0, HandoffAge=0, LogAge=0;
 	EHALBallVisualMode Mode=EHALBallVisualMode::Physics;

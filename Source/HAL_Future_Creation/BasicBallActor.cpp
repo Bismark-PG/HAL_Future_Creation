@@ -10,6 +10,7 @@
 #include "HALGameFlowPermissions.h"
 #include "HALAbilitySystemComponent.h"
 #include "HALBallPresentationComponent.h"
+#include "HALPlayerController.h"
 #include "UObject/UnrealType.h"
 #include "VehicleDefinition.h"
 #include "HALTimedBombBall.h"
@@ -32,6 +33,8 @@
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerState.h"
+#include "GameFramework/PlayerController.h"
+#include "GameFramework/GameStateBase.h"
 #include "HAL/IConsoleManager.h"
 #include "Net/UnrealNetwork.h"
 #include "Physics/NetworkPhysicsSettingsComponent.h"
@@ -186,23 +189,69 @@ bool ABasicBallActor::ApplyDefinition(bool bPreview)
 	return true;
 }
 
-bool ABasicBallActor::BeginControl(AActor* NewHolder)
+const FBallRepState& ABasicBallActor::GetPresentationState() const
+{
+	return IsValid(PendingCapture.Holder) ? PendingCapture : RepState;
+}
+
+float ABasicBallActor::GetCaptureAge() const
+{
+	const auto& View = GetPresentationState();
+	if (View.State != EBasicBallState::Controlled || !IsValid(View.Holder) || !View.CaptureStart.IsValid()) { return -1.f; }
+	if (!HasAuthority() && !LocalCaptureOrigin.IsSet()) { return -1.f; }
+	const double Origin = HasAuthority() ? View.CaptureStart.ServerSeconds : LocalCaptureOrigin.GetValue();
+	return FMath::Max(0., GetWorld()->GetTimeSeconds() - Origin);
+}
+
+void ABasicBallActor::SendConfirmedCapture(const FHALBallRelativePose* FirstPose)
+{
+	if (!HasAuthority() || !RepState.CaptureStart.IsValid() || GetNetMode() == NM_Standalone) { return; }
+	for (auto It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+	{
+		auto* PC = Cast<AHALPlayerController>(It->Get());
+		if (!PC || PC->IsLocalController() || !PC->GetNetConnection()) { continue; }
+		FVector Eye; FRotator Rotation;
+		PC->GetPlayerViewPoint(Eye, Rotation);
+		if (!IsNetRelevantFor(PC, PC->GetViewTarget(), Eye)) { continue; }
+		if (FirstPose) { PC->ClientBallCaptureMotion(this, *FirstPose, RepState.CaptureStart); }
+		else { PC->ClientBallCaptureStart(this, RepState.Holder, RepState.StateSequence, RepState.CaptureStart); }
+	}
+}
+
+void ABasicBallActor::ReceiveConfirmedCapture(AActor* Holder, uint32 Sequence, const FHALBallCaptureStart& Start)
+{
+	const auto& View = GetPresentationState();
+	if (HasAuthority() || !HasActorBegunPlay() || !IsValid(Holder) || !Start.IsValid()
+		|| int32(Sequence - View.StateSequence) < 0 || BallPresentation->HasFlightAfter(Sequence)
+		|| (Sequence == View.StateSequence && (View.State != EBasicBallState::Controlled || (IsValid(View.Holder) && View.Holder != Holder)))) { return; }
+	if (Sequence == View.StateSequence && IsValid(View.Holder) && View.CaptureStart.IsValid()) { return; }
+	PendingCapture = {};
+	PendingCapture.State = EBasicBallState::Controlled;
+	PendingCapture.Holder = Holder;
+	PendingCapture.StateSequence = Sequence;
+	PendingCapture.CaptureStart = Start;
+	// This event is authoritative. A delayed actor channel must not briefly show the preceding Free state.
+	SyncBallEffects();
+}
+
+bool ABasicBallActor::BeginControl(AActor* NewHolder, const FHALBallCaptureStart& Start)
 {
 	if (!HasAuthority() || !CanBeControlledBy(NewHolder))
 	{
 		return false;
 	}
 
-	CommitContactHolder(*NewHolder);
+	CommitContactHolder(*NewHolder, Start);
 	return true;
 }
 
-void ABasicBallActor::CommitContactHolder(AActor& Holder)
+void ABasicBallActor::CommitContactHolder(AActor& Holder, const FHALBallCaptureStart& Start)
 {
 	StopLowSpeedMonitor();
 	FBallRepState Next;
 	Next.State = EBasicBallState::Controlled;
 	Next.Holder = &Holder;
+	Next.CaptureStart = Start;
 	CommitRepState(Next, &Holder);
 }
 
@@ -443,16 +492,21 @@ void ABasicBallActor::BeginPlay()
 	AuthoredCollisionResponses = PhysicsRoot->GetCollisionResponseToChannels();
 	bAuthoredGravityEnabled = PhysicsRoot->IsGravityEnabled();
 	ApplyReplicatedPresentation();
+	SyncBallEffects();
 }
 
 void ABasicBallActor::OnRep_BallRepState()
 {
 	if (!HasActorBegunPlay()) { return; }
 	ApplyReplicatedPresentation();
-	// After ApplyReplicatedPresentation, so an out-of-order snapshot it rejected does not
-	// restart the beam on a state the server has already moved past.
-	if (MagnetBeam) { MagnetBeam->SyncToBallState(RepState.State, RepState.Holder); }
-	if (ComicFX) { ComicFX->SyncToBallState(RepState); }
+	if (PendingCapture.State == EBasicBallState::Controlled
+		&& (int32(RepState.StateSequence - PendingCapture.StateSequence) > 0 ||
+			(RepState.StateSequence == PendingCapture.StateSequence && (RepState.State != EBasicBallState::Controlled ||
+				(IsValid(RepState.Holder) && RepState.CaptureStart.IsValid())))))
+	{
+		PendingCapture = {};
+	}
+	SyncBallEffects();
 #if !UE_BUILD_SHIPPING
 	if (CVarHALBallNetLog.GetValueOnGameThread() > 0)
 	{
@@ -465,6 +519,27 @@ void ABasicBallActor::OnRep_BallRepState()
 			PhysicsRoot->IsGravityEnabled() ? 1 : 0);
 	}
 #endif
+}
+
+void ABasicBallActor::SyncBallEffects()
+{
+	const auto& View = GetPresentationState();
+	if (!HasAuthority() && View.State == EBasicBallState::Controlled && BallPresentation->HasFlightAfter(View.StateSequence)) { return; }
+	if (!HasAuthority() && View.State == EBasicBallState::Controlled && View.CaptureStart.IsValid())
+	{
+		if (!LocalCaptureOrigin.IsSet() || CaptureClockSequence != View.StateSequence)
+		{
+			const auto* GS = GetWorld()->GetGameState();
+			const auto* PC = GetWorld()->GetFirstPlayerController();
+			const double OneWay = PC && PC->PlayerState ? PC->PlayerState->GetPingInMilliseconds() * .0005 : 0.;
+			const double ClockAge = GS ? GS->GetServerWorldTimeSeconds() - View.CaptureStart.ServerSeconds : 0.;
+			LocalCaptureOrigin = GetWorld()->GetTimeSeconds() - FMath::Max3(0., ClockAge, OneWay);
+			CaptureClockSequence = View.StateSequence;
+		}
+	}
+	else { LocalCaptureOrigin.Reset(); }
+	if (MagnetBeam) { MagnetBeam->SyncToBallState(View.State, View.Holder); }
+	if (ComicFX) { ComicFX->SyncToBallState(View); }
 }
 
 void ABasicBallActor::ApplyReplicatedPresentation()
@@ -525,6 +600,7 @@ void ABasicBallActor::CommitRepState(const FBallRepState& NewState, const AActor
 		else if (PreviousState==EBasicBallState::Controlled && NewState.State==EBasicBallState::Free) { HALSound::Broadcast(this,EHALMatchSound::BallDrop,GetActorLocation(),1.f,nullptr,Definition); }
 	}
 	FBallRepState Committed = NewState;
+	if (Committed.State != EBasicBallState::Controlled) { Committed.CaptureStart = {}; }
 	if (PreviousState == EBasicBallState::Controlled && NewState.State != EBasicBallState::Controlled)
 	{
 		if (const UNetDriver* Driver = GetNetDriver())
@@ -550,8 +626,7 @@ void ABasicBallActor::CommitRepState(const FBallRepState& NewState, const AActor
 	if (BallPresentation) { BallPresentation->NotifyStateChanged(); }
 	// The client path below returns early on authority, so the listen-server host would
 	// otherwise be the one player who never sees who holds the ball.
-	if (MagnetBeam) { MagnetBeam->SyncToBallState(RepState.State, RepState.Holder); }
-	if (ComicFX) { ComicFX->SyncToBallState(RepState); }
+	SyncBallEffects();
 	ForceNetUpdate();
 
 	bool bShouldLogState = bLogStateChanges;

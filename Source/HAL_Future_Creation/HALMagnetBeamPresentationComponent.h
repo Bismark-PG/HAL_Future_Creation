@@ -146,5 +146,6 @@ private:
 	/** Widths as built. BeamWidths is this with the retraction mask applied. */
 	TArray<float> BeamBaseWidths;
 	bool bSynced = false;
+	uint32 AttachSequence = 0;
 	bool bRibbonSuppressed = false;
 };

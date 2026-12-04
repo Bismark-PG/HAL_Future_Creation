@@ -31,7 +31,8 @@ FHALBallComicFXTransition HALBallComicFX::ResolveTransition(const FHALBallComicF
 	Out.bStopTrail = bTrailWas && (!bTrailWanted || Out.bStartTrail);
 	const bool bAimWas = Previous.bValid && Previous.State == EBasicBallState::Controlled;
 	const bool bAimWanted = Next.State == EBasicBallState::Controlled && Next.Holder != nullptr;
-	Out.bStartAim = bAimWanted && (!bAimWas || Previous.Holder.Get() != Next.Holder.Get());
+	Out.bStartAim = bAimWanted && (!bAimWas || Previous.Holder.Get() != Next.Holder.Get()
+		|| (Next.CaptureStart.IsValid() && Previous.Sequence != Next.StateSequence));
 	Out.bStopAim = bAimWas && (!bAimWanted || Out.bStartAim);
 	return Out;
 }
@@ -758,7 +759,7 @@ void UHALBallComicFXComponent::StartAim(const FHALBallComicFXConfig& ComicConfig
 	AimInstance->SetVectorParameterValue(ComicConfig.AimColorParameter, ResolveColor(State.Holder, INDEX_NONE));
 	AimInstance->SetScalarParameterValue(ComicConfig.AimAspectParameter, ComicConfig.AimLengthWidthFraction / ComicConfig.AimWidthWidthFraction);
 	AimHolder = State.Holder;
-	AimSeconds = 0;
+	AimSeconds = FMath::Max(0.f, Ball->GetCaptureAge());
 	bAimActive = true;
 	RefreshTick();
 	UpdateAim(ComicConfig);
@@ -833,7 +834,7 @@ void UHALBallComicFXComponent::StartHold(const FHALBallComicFXConfig& ComicConfi
 	}
 	if (IsValid(HoldRoofInstance)) { HoldRoofInstance->SetVectorParameterValue(ComicConfig.HoldColorParameter, Colour); }
 	HoldHolder = State.Holder;
-	HoldSeconds = 0;
+	HoldSeconds = FMath::Max(0.f, Ball->GetCaptureAge());
 	HoldPhase = EHALBallHoldRingPhase::Shown;
 	RefreshTick();
 	UpdateHold(ComicConfig);
@@ -951,14 +952,15 @@ void UHALBallComicFXComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 	if (bElectricChargeHintActive) { UpdateElectricChargeHint(*ComicConfig); }
 	if (bTrailWedgeActive) { UpdateTrailWedge(*ComicConfig, DeltaTime); }
 	if (bTrailGhosts || bShellFading) { UpdateTrailFades(*ComicConfig, DeltaTime); }
+	const float CaptureAge = Ball.IsValid() ? Ball->GetCaptureAge() : -1.f;
 	if (bAimActive)
 	{
-		AimSeconds += DeltaTime;
+		AimSeconds = CaptureAge >= 0.f ? CaptureAge : AimSeconds + DeltaTime;
 		UpdateAim(*ComicConfig);
 	}
 	if (HoldPhase != EHALBallHoldRingPhase::Off)
 	{
-		HoldSeconds += DeltaTime;
+		HoldSeconds = HoldPhase == EHALBallHoldRingPhase::Shown && CaptureAge >= 0.f ? CaptureAge : HoldSeconds + DeltaTime;
 		UpdateHold(*ComicConfig);
 	}
 	RefreshTick();

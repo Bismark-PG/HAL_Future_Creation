@@ -6,6 +6,7 @@
 #include "GameFramework/Actor.h"
 #include "VehicleConfigurationTypes.h"
 #include "HALCombatTypes.h"
+#include "HALBallPresentationTypes.h"
 #include "BasicBallActor.generated.h"
 
 class USphereComponent;
@@ -49,6 +50,9 @@ struct HAL_FUTURE_CREATION_API FBallRepState
 
 	UPROPERTY()
 	uint32 StateSequence = 0;
+
+	/** Travels with this exact possession; unset for contact mounts, special balls and releases. */
+	UPROPERTY() FHALBallCaptureStart CaptureStart;
 
 	/** INDEX_NONE when no vehicle physics frame is available at the transition. */
 	UPROPERTY(BlueprintReadOnly, Category = "Ball|State")
@@ -102,6 +106,13 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Ball|State")
 	FBallRepState GetBallRepState() const { return RepState; }
 	uint32 GetBallStateSequence() const { return RepState.StateSequence; }
+	/** May include a newer Host-confirmed grip that arrived ahead of actor replication. Visual consumers only. */
+	const FBallRepState& GetPresentationState() const;
+	/** Age on the shared presentation clock, or -1 when this possession has no capture onset. */
+	float GetCaptureAge() const;
+	/** Announce a successful grip immediately, then send the first moving pose as soon as Chaos solves it. */
+	void SendConfirmedCapture(const FHALBallRelativePose* FirstPose = nullptr);
+	void ReceiveConfirmedCapture(AActor* Holder, uint32 Sequence, const FHALBallCaptureStart& Start);
 
 	/** Authority-only, ordinary Launched balls, accepted wall query; no ASC is added to the ball. */
 	bool TryElectrifyFromWall(const AHALElectricWallGimmick& Wall);
@@ -127,7 +138,7 @@ public:
 	const FCollisionResponseContainer& GetFlightCollisionResponses() const { return AuthoredCollisionResponses; }
 	bool UsesFlightGravity() const { return bAuthoredGravityEnabled; }
 	virtual bool AllowsAutomaticPickup() const { return true; }
-	bool BeginControl(AActor* NewHolder);
+	bool BeginControl(AActor* NewHolder, const FHALBallCaptureStart& Start = {});
 	bool LaunchFromControl(AActor* ExpectedHolder, AActor* NewLauncher, const FVector& InitialVelocity);
 	bool LaunchFreeFromBattleTop(AActor* NewLauncher, const FVector& InitialVelocity);
 	bool LaunchFreeFromVehicleSkill(AActor* NewLauncher, const FVector& InitialVelocity);
@@ -144,7 +155,7 @@ public:
 
 protected:
 	// Contact-carried balls change holder directly after both vehicle slots are ready.
-	void CommitContactHolder(AActor& Holder);
+	void CommitContactHolder(AActor& Holder, const FHALBallCaptureStart& Start = {});
 	bool PassesPickupLocks(const AActor* CandidateVehicle) const;
 	/** Marks the permanent match ball and camera focus. Keep this property name for existing maps. */
 	UPROPERTY(EditInstanceOnly, Replicated, Category="Ball|Camera") bool bPrimaryCameraTarget = false;
@@ -235,6 +246,7 @@ private:
 	void CommitRepState(const FBallRepState& NewState, const AActor* PhysicsFrameSource);
 	bool CommitLaunch(AActor* NewLauncher, const FVector& InitialVelocity, const AActor* FrameSource);
 	void ApplyReplicatedPresentation();
+	void SyncBallEffects();
 	void StopControlledPresentation();
 	void StartLowSpeedMonitor();
 	void StopLowSpeedMonitor();
@@ -254,6 +266,9 @@ private:
 	FBallRepState RepState;
 	UPROPERTY(Transient)
 	FBallRepState LastAppliedRepState;
+	UPROPERTY(Transient) FBallRepState PendingCapture;
+	uint32 CaptureClockSequence = 0;
+	TOptional<double> LocalCaptureOrigin;
 
 	FCollisionResponseContainer AuthoredCollisionResponses;
 	bool bAuthoredGravityEnabled = true;

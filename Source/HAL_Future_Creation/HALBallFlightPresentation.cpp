@@ -119,7 +119,7 @@ void UHALBallPresentationComponent::ReceiveFlight(const FHALBallFlightSample& Sa
 {
 	if (!Ball.IsValid() || !Ball->SupportsBallisticPresentation() || !Sample.IsNewerThan(AcceptedFlight)
 		|| (PortalBarrier && int32(Sample.Segment - PortalBarrier) <= 0)
-		|| int32(Sample.StateSequence - Ball->GetBallStateSequence()) < 0) { return; }
+		|| int32(Sample.StateSequence - Ball->GetPresentationState().StateSequence) < 0) { return; }
 	// Net dispatch precedes the world's game-time advance. Measuring receipt-to-draw with that
 	// clock adds a whole frame of travel even when the network and display ticks are adjacent.
 	const double Receipt = FPlatformTime::Seconds();
@@ -195,14 +195,15 @@ bool UHALBallPresentationComponent::UpdateFlight(float DeltaTime, const FTransfo
 {
 	if (!Ball->SupportsBallisticPresentation() || Visual->IsSimulatingPhysics() || bAuthoredAbsoluteLocation || bAuthoredAbsoluteRotation) { return false; }
 	const double Now = GetWorld()->GetTimeSeconds();
-	const uint32 State = Ball->GetBallStateSequence();
-	const bool bHeld = Ball->GetBallState() == EBasicBallState::Controlled;
+	const auto& View = Ball->GetPresentationState();
+	const uint32 State = View.StateSequence;
+	const bool bHeld = View.State == EBasicBallState::Controlled;
 	bool bClipped = false;
 	if (PendingShot)
 	{
-		const bool bSamePossession = bHeld && PredictedHolder.IsValid() && Ball->GetControlledBy() == PredictedHolder.Get()
+		const bool bSamePossession = bHeld && PredictedHolder.IsValid() && View.Holder == PredictedHolder.Get()
 			&& State == PredictedFlight.StateSequence;
-		const bool bReleased = Ball->GetBallState() == EBasicBallState::Launched && State - PredictedFlight.StateSequence == 1;
+		const bool bReleased = View.State == EBasicBallState::Launched && State - PredictedFlight.StateSequence == 1;
 		const float Age = Now - PredictionStart;
 		if ((bSamePossession || bReleased) && Age <= 2.f * Config.FlightExtrapolationSeconds)
 		{
@@ -218,7 +219,7 @@ bool UHALBallPresentationComponent::UpdateFlight(float DeltaTime, const FTransfo
 	const float Elapsed = (FPlatformTime::Seconds() - FlightReceiveTime) * GetWorld()->GetWorldSettings()->GetEffectiveTimeDilation();
 	if (Elapsed > Config.FlightExtrapolationSeconds) { return false; }
 	const float Age = ReceivedFlightAge + Elapsed;
-	const FVector Target = ProjectFlight(AcceptedFlight, Age, bHeld ? Ball->GetControlledBy() : nullptr, DisplayVelocity, bClipped);
+	const FVector Target = ProjectFlight(AcceptedFlight, Age, bHeld ? View.Holder.Get() : nullptr, DisplayVelocity, bClipped);
 	auto* Body = Ball->GetPhysicsRoot();
 	if (!Ball->HasAuthority() && State == AcceptedFlight.StateSequence && !bHeld && SeededSegment != AcceptedFlight.Segment && Body->IsSimulatingPhysics())
 	{
@@ -256,8 +257,10 @@ bool UHALBallPresentationComponent::UpdateFlight(float DeltaTime, const FTransfo
 	return true;
 }
 
-void UHALBallPresentationComponent::ResetPortalDisplay(uint32 LastEntrySegment)
+void UHALBallPresentationComponent::ResetPortalDisplay(uint32 LastEntrySegment, uint32 EntryCaptureSequence)
 {
+	if (EntryCaptureSequence && (!LastPortalCaptureSequence || int32(EntryCaptureSequence - LastPortalCaptureSequence) > 0))
+	{ LastPortalCaptureSequence = EntryCaptureSequence; }
 	if (LastEntrySegment && (!PortalBarrier || int32(LastEntrySegment - PortalBarrier) > 0)) { PortalBarrier = LastEntrySegment; }
 	PendingShot = 0;
 	bObserveFastFlight = false;

@@ -6,6 +6,7 @@
 #include "../HALPlayerController.h"
 #include "../HALMatchGameState.h"
 #include "../HALGameFlowPermissions.h"
+#include "../HALAbilitySystemComponent.h"
 #include "../HALDebugSettings.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/SphereComponent.h"
@@ -78,6 +79,7 @@ namespace
 			if (Host && !bSetup)
 			{
 				if (!HALGameFlow::Permissions(World,Own).bBallControl || !HALGameFlow::Permissions(World,Other).bBallControl
+					|| UHALAbilitySystemComponent::IsActorStunned(Own) || UHALAbilitySystemComponent::IsActorStunned(Other)
 					|| !Own->IsConfigurationValid() || !Other->IsConfigurationValid()) { return false; }
 				FPacketSimulationSettings Lag; Lag.PktLag=80; World->GetNetDriver()->SetPacketSimulationSettings(Lag);
 				auto* BallClass=bHomingFacing ? AHALHomingBall::StaticClass() : GetDefault<UHALDebugSettings>()->DefaultBallClass.LoadSynchronous();
@@ -97,8 +99,10 @@ namespace
 					if (!B) { Test->AddError(TEXT("Failed to spawn the test ball")); return true; }
 					if (!bHomingFacing && !FHALBallRelativeNetworkAccess::Acquire(P->FindComponentByClass<UBallControlComponent>(),B))
 					{
-						Test->AddError(FString::Printf(TEXT("Constrained capture failed for %s: ball %s, ready %d, eligible %d, car sim %d, ball sim %d"),
-							*P->GetName(),*B->GetName(),B->IsConfigurationValid(),B->CanBeControlledBy(P),Body->IsSimulatingPhysics(),B->GetPhysicsRoot()->IsSimulatingPhysics()));
+						Test->AddError(FString::Printf(TEXT("Constrained capture failed for %s: ball %s, state=%d seq=%u ready=%d permission=%d stun=%d locks=%.2f/%.2f now=%.2f carSim=%d ballSim=%d"),
+							*P->GetName(),*B->GetName(),int32(B->GetBallState()),B->GetBallStateSequence(),B->IsConfigurationValid(),HALGameFlow::Permissions(World,P).bBallControl,
+							UHALAbilitySystemComponent::IsActorStunned(P),B->GetBallRepState().GlobalPickupLockEndServerTime,B->GetBallRepState().ReacquireLockEndServerTime,
+							World->GetTimeSeconds(),Body->IsSimulatingPhysics(),B->GetPhysicsRoot()->IsSimulatingPhysics()));
 						return true;
 					}
 					if (P==Own) { OwnBall=B; } else { RemoteBall=B; }

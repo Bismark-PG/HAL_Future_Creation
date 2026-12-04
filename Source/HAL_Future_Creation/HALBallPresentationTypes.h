@@ -6,6 +6,23 @@
 
 class AActor;
 
+/** First instant of an ordinary ball's authority grip. Only bridges the wait for solved joint samples. */
+USTRUCT()
+struct HAL_FUTURE_CREATION_API FHALBallCaptureStart
+{
+	GENERATED_BODY()
+	UPROPERTY() double ServerSeconds = -1.;
+	UPROPERTY() FVector_NetQuantize10 Position = FVector::ZeroVector;
+	UPROPERTY() FVector_NetQuantize10 Velocity = FVector::ZeroVector;
+	bool IsValid() const { return ServerSeconds >= 0. && FMath::IsFinite(ServerSeconds) && !Position.ContainsNaN() && !Velocity.ContainsNaN(); }
+	FVector PositionAt(double Age, double Limit) const;
+	bool NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess);
+};
+template<> struct TStructOpsTypeTraits<FHALBallCaptureStart> : TStructOpsTypeTraitsBase2<FHALBallCaptureStart>
+{
+	enum { WithNetSerializer = true };
+};
+
 /** Presentation tuning for held and ballistic balls. Authority still owns the joint, physical launch and hit rules. */
 USTRUCT(BlueprintType)
 struct HAL_FUTURE_CREATION_API FHALBallPresentationConfig
@@ -65,7 +82,7 @@ template<> struct TStructOpsTypeTraits<FHALBallFlightSample> : TStructOpsTypeTra
 	enum { WithNetSerializer = true };
 };
 
-enum class EHALBallVisualMode : uint8 { Physics, Relative, Handoff, RelativeHold, Flight, FlightHandoff };
+enum class EHALBallVisualMode : uint8 { Physics, Relative, Handoff, RelativeHold, Flight, FlightHandoff, Capture };
 
 namespace HALBallPresentation
 {

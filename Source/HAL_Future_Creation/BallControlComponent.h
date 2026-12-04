@@ -136,6 +136,7 @@ private:
 	friend struct FHALRecoveryTestAccess;
 	friend struct FHALBattleTopTestAccess;
 	friend struct FHALBallRelativeNetworkAccess;
+	friend struct FHALCaptureOnsetFixture;
 	friend class FHALMatchBallLifecycleTest;
 #endif
 	void EvaluateBallControl();

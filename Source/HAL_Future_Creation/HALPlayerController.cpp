@@ -62,6 +62,19 @@ void AHALPlayerController::ClientBallFlightChange_Implementation(ABasicBallActor
 	if (IsValid(Ball) && GetNetMode() == NM_Client) { Ball->GetBallPresentation()->ReceiveFlight(Sample); }
 }
 
+void AHALPlayerController::ClientBallCaptureStart_Implementation(ABasicBallActor* Ball, AActor* Holder, uint32 Sequence, const FHALBallCaptureStart& Start)
+{
+	if (IsValid(Ball) && GetNetMode() == NM_Client) { Ball->ReceiveConfirmedCapture(Holder, Sequence, Start); }
+}
+
+void AHALPlayerController::ClientBallCaptureMotion_Implementation(ABasicBallActor* Ball, const FHALBallRelativePose& FirstPose, const FHALBallCaptureStart& Start)
+{
+	if (!IsValid(Ball) || GetNetMode() != NM_Client) { return; }
+	Ball->GetBallPresentation()->ReceiveRelativePose(FirstPose);
+	// The one-shot sample can arrive while the reliable grip notice is waiting for retransmission.
+	Ball->ReceiveConfirmedCapture(FirstPose.Holder, FirstPose.StateSequence, Start);
+}
+
 void AHALPlayerController::SetupInputComponent()
 {
 	Super::SetupInputComponent();
