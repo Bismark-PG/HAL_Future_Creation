@@ -300,6 +300,8 @@ bool FHALDartCombatTest::RunTest(const FString&)
 	FHALBatarangTestAccess::Ground(*A,true);
 	auto* D = Start();
 	if (!TestNotNull(TEXT("Primary starts a real dart"),D)) { return false; }
+	ASC->ProcessEvent(ASC->FindFunctionChecked(TEXT("RefreshUltimateEnergy")),nullptr);
+	TestTrue(TEXT("A running primary GA drives skill activity without a self effect"),ASC->GetUltimateEnergyView().bSkillActive);
 	TestFalse(TEXT("In-flight taps cannot detonate"),D->RequestDetonation());
 	TestEqual(TEXT("One successful full charge"),ASC->GetUltimateEnergyView().Energy,0.f);
 	auto* Ball = W->SpawnActor<ABasicBallActor>(BallClass,D->FlightPoint(.12f),FRotator::ZeroRotator,Params);

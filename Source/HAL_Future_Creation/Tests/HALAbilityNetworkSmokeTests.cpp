@@ -21,6 +21,7 @@
 #include "NiagaraSystem.h"
 #include "Misc/Paths.h"
 #include "HighResScreenshot.h"
+#include "UObject/UnrealType.h"
 
 namespace
 {
@@ -126,7 +127,14 @@ namespace
 			const bool bRestriction = Movement && Movement->GetMovementEffectStatus().Value.bHandbrakeBlocked;
 			if (!bBothActive)
 			{
-				if (!bLocalActive || !bRemoteActive) { return false; }
+				if (!bLocalActive || !bRemoteActive || !Local->GetUltimateEnergyView().bSkillActive) { return false; }
+				if (!bHost)
+				{
+					const auto* ActivityProperty=FindFProperty<FBoolProperty>(Remote->GetClass(),TEXT("bUltimateSkillActive"));
+					if (!Test->TestNotNull(TEXT("Skill activity replication property exists"),ActivityProperty)) { return true; }
+					Test->TestFalse(TEXT("Other players do not receive the owner-only skill activity field"),
+						ActivityProperty->GetPropertyValue_InContainer(Remote));
+				}
 				if (bBattleTop && (!bRestriction || !UHALBattleTopComponent::IsActiveOn(Vehicle)
 					|| !UHALBattleTopComponent::IsActiveOn(RemoteVehicle))) { return false; }
 				if (OriginalVisual.IsSet() && (!Mesh || Mesh->GetRelativeTransform().Equals(OriginalVisual.GetValue()))) { return false; }
@@ -166,6 +174,7 @@ namespace
 						FHALVehicleAbilityTestAccess::BattleTopNetworkSpinRate);
 				}
 				bBothActive = true;
+				Test->TestTrue(TEXT("Owner receives server-confirmed primary skill activity"),Local->GetUltimateEnergyView().bSkillActive);
 				Test->TestEqual(TEXT("Owner sees a single duration GE"), Local->GetActiveEffects(FGameplayEffectQuery()).Num(), 1);
 				const auto Durations = Local->GetActiveEffectsTimeRemainingAndDuration(FGameplayEffectQuery::MakeQuery_MatchAnyOwningTags(
 					FGameplayTagContainer(CooldownTag)));
@@ -221,7 +230,7 @@ namespace
 			}
 			if (!bBothExpired)
 			{
-				if (bLocalActive || bRemoteActive) { return false; }
+				if (bLocalActive || bRemoteActive || Local->GetUltimateEnergyView().bSkillActive) { return false; }
 				if (bBattleTop && (bRestriction || UHALBattleTopComponent::IsActiveOn(Vehicle)
 					|| UHALBattleTopComponent::IsActiveOn(RemoteVehicle))) { return false; }
 				if (OriginalVisual.IsSet())
@@ -233,6 +242,7 @@ namespace
 					{ return IsValid(C) && C->IsRegistered() && GetNameSafe(C->GetAsset()).StartsWith(TEXT("NS_BattleTop_")); }));
 				}
 				bBothExpired = true;
+				Test->TestFalse(TEXT("Owner receives skill-end state before energy refills"),Local->GetUltimateEnergyView().bSkillActive);
 				if (bBattleTop && Movement)
 				{
 					Test->TestEqual(TEXT("Owner restores ordinary steering after expiry"),

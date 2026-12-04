@@ -181,6 +181,8 @@ bool FHALSideShiftGASTest::RunTest(const FString&)
 	auto* Ball=W->SpawnActor<ABasicBallActor>(BallClass,P->GetActorLocation()+FVector(200,0,0),FRotator::ZeroRotator,Params); Ball->PreInitializeComponents(); Ball->DispatchBeginPlay();
 	TestTrue(TEXT("Normal controlled ball acquired"),FHALSideShiftTestAccess::Acquire(P,Ball));
 	TestTrue(TEXT("Stationary left request dispatched"),C->Request(-1,true)); TestEqual(TEXT("One activation costs one charge"),C->GetChargeView().Charges,3);
+	ASC->ProcessEvent(ASC->FindFunctionChecked(TEXT("RefreshUltimateEnergy")),nullptr);
+	TestTrue(TEXT("Component-created side shift effect drives the primary activity view"),ASC->GetUltimateEnergyView().bSkillActive);
 	auto* Bridge=P->FindComponentByClass<UHALMovementEffectBridge>();
 	TestTrue(TEXT("GAS publishes the cast-time drift modifier"),FHALRoomTestAccess::Flush(Bridge).SideShift.bDriftAtStart);
 	C->ObserveHandbrake(false);
@@ -196,6 +198,7 @@ bool FHALSideShiftGASTest::RunTest(const FString&)
 	TestTrue(TEXT("Direction is locked to initial vehicle-left"),Motion.SideShift.Direction.Equals(FVector(0,-1,0)));
 	FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<FAdvanceSideShift>(Life,1.1f,[this,Life,P,C,ASC,Config,Due,Ball]()
 	{
+		TestFalse(TEXT("Completed side shift no longer appears active"),ASC->GetUltimateEnergyView().bSkillActive);
 		FHALSideShiftTestAccess::Pose(P); C->Request(1,true); TestEqual(TEXT("Second activation costs one"),C->GetChargeView().Charges,2);
 		TestTrue(TEXT("Further spending preserves time to the next cell"), FMath::IsNearlyEqual(C->GetChargeView().NextRechargeServerTime,Due,.002));
 		C->Initialize(*ASC,*Config); TestEqual(TEXT("Idempotent binding does not refill"),C->GetChargeView().Charges,2);
@@ -212,6 +215,8 @@ bool FHALSideShiftGASTest::RunTest(const FString&)
 			TestTrue(TEXT("Release remains queued even after the visual skill window expired"),FHALRoomTestAccess::HasPendingPublication(P->FindComponentByClass<UHALMovementEffectBridge>()));
 			FHALSideShiftTestAccess::Pose(P); C->Request(-1); TestEqual(TEXT("Third activation consumes exactly one"),C->GetChargeView().Charges,2);
 			TestTrue(TEXT("Shared stun interrupts immediately"),ASC->ApplyStun(6,P));
+			ASC->ProcessEvent(ASC->FindFunctionChecked(TEXT("RefreshUltimateEnergy")),nullptr);
+			TestFalse(TEXT("Interrupted side shift clears its active view"),ASC->GetUltimateEnergyView().bSkillActive);
 			TestFalse(TEXT("Interrupted side shift presentation cannot resume"),FHALSideShiftTestAccess::Visual(*C).bDriving);
 			TestEqual(TEXT("Interrupted activation is not refunded"),C->GetChargeView().Charges,2);
 			FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<FAdvanceSideShift>(Life,5.05f,[this,Life,P,C,ASC]()

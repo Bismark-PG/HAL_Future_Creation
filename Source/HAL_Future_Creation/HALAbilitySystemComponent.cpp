@@ -31,6 +31,7 @@ void UHALAbilitySystemComponent::BeginPlay()
 		.AddUObject(this, &ThisClass::StunTagChanged);
 	AbilityFailedCallbacks.AddUObject(this, &ThisClass::LogAbilityFailed);
 	OnActiveGameplayEffectAddedDelegateToSelf.AddUObject(this, &ThisClass::LogEffectAdded);
+	OnActiveGameplayEffectAddedDelegateToSelf.AddUObject(this, &ThisClass::TrackUltimateSkillEffect);
 	OnAnyGameplayEffectRemovedDelegate().AddUObject(this, &ThisClass::LogEffectRemoved);
 }
 
@@ -280,6 +281,7 @@ void UHALAbilitySystemComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProp
 	DOREPLIFETIME_CONDITION(UHALAbilitySystemComponent, UltimateSampleServerTime, COND_OwnerOnly);
 	DOREPLIFETIME_CONDITION(UHALAbilitySystemComponent, bUltimateClockRunning, COND_OwnerOnly);
 	DOREPLIFETIME_CONDITION(UHALAbilitySystemComponent, bUltimateActionReady, COND_OwnerOnly);
+	DOREPLIFETIME_CONDITION(UHALAbilitySystemComponent, bUltimateSkillActive, COND_OwnerOnly);
 }
 
 bool UHALAbilitySystemComponent::InitializeCombat(const FVehicleCombatConfig& Config)

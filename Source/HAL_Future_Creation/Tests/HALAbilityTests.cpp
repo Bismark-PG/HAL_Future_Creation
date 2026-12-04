@@ -117,6 +117,7 @@ bool FHALAbilityActivationTest::RunTest(const FString& Parameters)
 	if (!TestNotNull(TEXT("Saved vehicle loads"), F->Vehicle)) { return false; }
 	TestTrue(TEXT("Primary grant exists"), F->ASC->HasAbilityForInput(HALGameplayTags::Input_Ability_Primary));
 	TestFalse(TEXT("Waiting rejects activation"), F->Activate());
+	TestFalse(TEXT("Rejected input never advertises an active skill"), F->ASC->GetUltimateEnergyView().bSkillActive);
 	TestEqual(TEXT("Rejection preserves full practice energy"), F->Energy(), 100.f);
 	F->Match->SetMatchPhase(EHALMatchPhase::Playing);
 	UVehicleKnockbackSettings* Rules = GetMutableDefault<UVehicleKnockbackSettings>();
@@ -153,6 +154,7 @@ bool FHALAbilityActivationTest::RunTest(const FString& Parameters)
 	After(this, F, 8.2f, [this, F]
 	{
 		TestFalse(TEXT("Eight-second effect expired through GAS timers"), F->Immune());
+		TestFalse(TEXT("Skill activity clears on natural effect expiry"), F->ASC->GetUltimateEnergyView().bSkillActive);
 		TestTrue(TEXT("About 41 energy recovered in eight seconds"), F->Energy() > 39 && F->Energy() < 43);
 		TestFalse(TEXT("End of immunity does not refund energy"), F->Activate());
 	});
@@ -184,7 +186,67 @@ bool FHALUltimateEnergyGrantTest::RunTest(const FString&)
 	F->ASC->SetNumericAttributeBase(UHALHealthAttributeSet::GetCurrentHPAttribute(), 0.f);
 	F->ASC->SetNumericAttributeBase(UHALUltimateEnergySet::GetEnergyAttribute(), 20.f);
 	TestEqual(TEXT("Defeated player cannot consume pickup"), F->ASC->GrantUltimateEnergy(25), 0.f);
+	TestFalse(TEXT("Defeat clears skill activity independently of remaining energy"), F->ASC->GetUltimateEnergyView().bSkillActive);
 	After(this, F, 1.f, [this, F] { TestEqual(TEXT("Defeat stops natural recharge"), F->Energy(), 20.f); });
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALUltimateSkillActivityTest, "HAL.FutureCreation.UltimateEnergy.PrimaryActivitySourceIsolation",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FHALUltimateSkillActivityTest::RunTest(const FString&)
+{
+	auto F = MakeShared<FAbilityWorld>();
+	if (!TestNotNull(TEXT("Saved vehicle loads"), F->Vehicle)) { return false; }
+	if (!TestTrue(TEXT("Primary grant exists"), F->ASC->HasAbilityForInput(HALGameplayTags::Input_Ability_Primary))) { return false; }
+	F->Match->SetMatchPhase(EHALMatchPhase::Playing);
+	F->ASC->GrantUltimateEnergy(1);
+	TestFalse(TEXT("An idle full pool is not an active skill"), F->ASC->GetUltimateEnergyView().bSkillActive);
+	auto PickupContext = F->ASC->MakeEffectContext();
+	PickupContext.AddSourceObject(F->Vehicle);
+	const auto Pickup = F->ASC->ApplyGameplayEffectToSelf(GetDefault<UHALImpactImmunityEffect>(), 1, PickupContext);
+	TestTrue(TEXT("External self buff applied"), Pickup.IsValid());
+	After(this, F, .2f, [this, F, Pickup]
+	{
+		TestTrue(TEXT("External buff really grants immunity"), F->Immune());
+		TestFalse(TEXT("Same state tag without a primary ability context stays inactive"), F->ASC->GetUltimateEnergyView().bSkillActive);
+		F->ASC->RemoveActiveGameplayEffect(Pickup);
+		const auto& Primary = F->ASC->GetActivatableAbilities()[0];
+		auto WrongSource = F->ASC->MakeEffectContext();
+		WrongSource.SetAbility(Primary.Ability.Get());
+		WrongSource.AddSourceObject(F->World->SpawnActor<AActor>());
+		const auto Other = F->ASC->ApplyGameplayEffectToSelf(GetDefault<UHALImpactImmunityEffect>(), 1, WrongSource);
+		TestTrue(TEXT("Matching ability with a foreign source really applied its effect"), Other.IsValid());
+		After(this, F, .2f, [this, F, Other]
+		{
+			TestFalse(TEXT("Matching ability with a different grant source stays inactive"), F->ASC->GetUltimateEnergyView().bSkillActive);
+			F->ASC->RemoveActiveGameplayEffect(Other);
+			if (!TestTrue(TEXT("The actual primary skill activates"), F->Activate())) { return; }
+			After(this, F, .2f, [this, F]
+			{
+				TestFalse(TEXT("Duration effect outlives its GA"), F->ASC->GetActivatableAbilities()[0].IsActive());
+				TestTrue(TEXT("Primary duration effect drives the active view"), F->ASC->GetUltimateEnergyView().bSkillActive);
+				F->ASC->GrantUltimateEnergy(100);
+				TestTrue(TEXT("Refilling energy preserves actual skill activity"), F->ASC->GetUltimateEnergyView().bSkillActive);
+				const auto Effects = F->ASC->GetActiveEffects(FGameplayEffectQuery());
+				if (!TestEqual(TEXT("Primary has one self effect"), Effects.Num(), 1)) { return; }
+				auto Effect = Effects[0];
+				Effect = F->ASC->SetActiveGameplayEffectInhibit(MoveTemp(Effect), true, false);
+				F->ASC->GrantUltimateEnergy(1);
+				TestFalse(TEXT("An inhibited primary effect is not active"), F->ASC->GetUltimateEnergyView().bSkillActive);
+				F->ASC->SetActiveGameplayEffectInhibit(MoveTemp(Effect), false, false);
+				F->ASC->GrantUltimateEnergy(1);
+				TestTrue(TEXT("Uninhibiting the same primary effect restores activity"), F->ASC->GetUltimateEnergyView().bSkillActive);
+				F->ASC->RemoveActiveEffects(FGameplayEffectQuery());
+				F->ASC->GrantUltimateEnergy(1);
+				TestFalse(TEXT("Dispel clears activity even with a full pool"), F->ASC->GetUltimateEnergyView().bSkillActive);
+				TestTrue(TEXT("Recast succeeds after dispel"), F->Activate());
+				F->ASC->GrantUltimateEnergy(1);
+				TestTrue(TEXT("Recast becomes active again"), F->ASC->GetUltimateEnergyView().bSkillActive);
+				F->ASC->ClearAvatarIfCurrent(F->Vehicle);
+				TestFalse(TEXT("Avatar cleanup clears the active view"), F->ASC->GetUltimateEnergyView().bSkillActive);
+			});
+		});
+	});
 	return true;
 }
 
@@ -205,7 +267,11 @@ bool FHALAbilityRefreshTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("Independent GE refresh preserves energy"), FMath::IsNearlyEqual(F->Energy(), BeforeEnergy, 0.05f));
 		TestEqual(TEXT("Refresh has one immunity stack"), F->ASC->GetTagCount(HALGameplayTags::State_Combat_ImpactImmune), 1);
 	});
-	After(this, F, 4.2f, [this, F] { TestTrue(TEXT("Refreshed effect survives original t8"), F->Immune()); });
+	After(this, F, 4.2f, [this, F]
+	{
+		TestTrue(TEXT("Refreshed effect survives original t8"), F->Immune());
+		TestTrue(TEXT("External stacking refresh preserves the accepted primary effect's activity"), F->ASC->GetUltimateEnergyView().bSkillActive);
+	});
 	After(this, F, 4.0f, [this, F]
 	{
 		TestFalse(TEXT("Refreshed effect expires at t12"), F->Immune());
