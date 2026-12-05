@@ -226,4 +226,57 @@ bool FHALImpactVisualContactTest::RunTest(const FString&)
 	TestTrue(TEXT("New contact starts once, continuous contact does not restart"), Starts == 2 && FHALPresentationTestAccess::ImpactState(F.Presentation).StartedCount == Starts);
 	return true;
 }
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALMetalContactTest, "HAL.FutureCreation.Presentation.ImpactBurst.PhysicalMetalContacts",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FHALMetalContactTest::RunTest(const FString&)
+{
+	FImpactVisualWorld F;
+	const FVector Center = F.Pawn->GetActorLocation();
+	auto* Peer = F.World->SpawnActor<ATestVehiclePawn>(F.Pawn->GetClass(), Center + FVector(0, 550, 0), FRotator::ZeroRotator);
+	if (!TestNotNull(TEXT("Second chassis"), Peer)) { return false; }
+	Peer->PreInitializeComponents(); Peer->InitializeComponents(); Peer->PostInitializeComponents(); Peer->DispatchBeginPlay();
+	auto* PeerFX = FHALPresentationTestAccess::EnableImpactProbe(Peer);
+	auto* PeerBody = FHALPresentationTestAccess::Body(Peer);
+	Peer->SetActorLocation(Center + FVector::RightVector * (1.8 * F.Body()->Bounds.BoxExtent.Y),
+		false, nullptr, ETeleportType::TeleportPhysics);
+	const auto Total = [&]() { return FHALPresentationTestAccess::PublishedContactSparks(*F.Presentation)
+		+ FHALPresentationTestAccess::PublishedContactSparks(*PeerFX); };
+	FHitResult Hit;
+	Hit.ImpactPoint = Center;
+	Hit.ImpactNormal = FVector::RightVector;
+	F.Presentation->HandleSparkContact(PeerBody, FVector::ZeroVector, Hit);
+	TestEqual(TEXT("Resting cars do not spark"), Total(), 0);
+	const FVector Impulse = Hit.ImpactNormal * (F.Body()->GetMass() * 450.);
+	F.Presentation->HandleSparkContact(PeerBody, Impulse, Hit);
+	Hit.ImpactNormal *= -1.;
+	PeerFX->HandleSparkContact(F.Body(), -Impulse, Hit);
+	TestEqual(TEXT("Two hit callbacks share the same spark"), Total(), 1);
+	FHALPresentationTestAccess::CheckContactSeparation(*F.Presentation);
+	FHALPresentationTestAccess::CheckContactSeparation(*PeerFX);
+	PeerFX->HandleSparkContact(F.Body(), -Impulse, Hit);
+	TestEqual(TEXT("A quiet solver interval does not rearm two wedged chassis"), Total(), 1);
+	Peer->SetActorLocation(Center + FVector::RightVector * 900., false, nullptr, ETeleportType::TeleportPhysics);
+	FHALPresentationTestAccess::CheckContactSeparation(*F.Presentation);
+	FHALPresentationTestAccess::CheckContactSeparation(*PeerFX);
+	PeerFX->HandleSparkContact(F.Body(), -Impulse, Hit);
+	TestEqual(TEXT("An actual chassis separation rearms the pair"), Total(), 2);
+
+	auto* Wall = F.World->SpawnActor<AActor>();
+	auto* Face = NewObject<UBoxComponent>(Wall);
+	Wall->SetRootComponent(Face); Face->RegisterComponent();
+	F.Body()->SetPhysicsLinearVelocity(FVector(1900, 0, 0));
+	F.Presentation->HandleSparkContact(Face, Impulse, Hit);
+	TestEqual(TEXT("Untagged obstacles do not spark"), Total(), 2);
+	Face->ComponentTags.Add(TEXT("ContactSparkRail"));
+	Hit.ImpactNormal = FVector::UpVector;
+	F.Presentation->HandleSparkContact(Face, Impulse, Hit);
+	Hit.ImpactNormal = FVector::ForwardVector;
+	F.Presentation->HandleSparkContact(Face, Impulse, Hit);
+	TestEqual(TEXT("Floor and square rail impacts do not spark"), Total(), 2);
+	Hit.ImpactNormal = FVector::RightVector;
+	F.Presentation->HandleSparkContact(Face, Impulse, Hit);
+	F.Presentation->HandleSparkContact(Face, Impulse, Hit);
+	TestEqual(TEXT("Fast parallel travel starts one rail burst per interval"), Total(), 3);
+	return true;
+}
 #endif

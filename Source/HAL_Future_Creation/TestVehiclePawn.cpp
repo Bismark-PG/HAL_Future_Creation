@@ -969,6 +969,10 @@ void ATestVehiclePawn::OnCollisionRootHit(
 	FVector NormalImpulse,
 	const FHitResult& Hit)
 {
+	if (HasAuthority() && VehiclePresentation)
+	{
+		VehiclePresentation->HandleSparkContact(OtherComponent, NormalImpulse, Hit);
+	}
 	if (HasAuthority() && HitComponent && IsValid(OtherActor) && !OtherActor->IsA<ABasicBallActor>() && FMath::Abs(Hit.ImpactNormal.Z)<.74f
 		&& (!OtherActor->IsA<ATestVehiclePawn>() || GetUniqueID()<OtherActor->GetUniqueID()))
 	{

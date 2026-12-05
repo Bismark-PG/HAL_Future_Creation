@@ -382,10 +382,9 @@ bool FHALDoodleStatusTest::RunTest(const FString&)
 	TestFalse(TEXT("Unknown maximum HP shows nothing"), ShowLowHealth(Config, 10.f, 0.f));
 	TestFalse(TEXT("Non finite HP shows nothing"), ShowLowHealth(Config, std::numeric_limits<float>::quiet_NaN(), 100.f));
 
-	// Two cars each publish one spark event for the same contact, so the per event range stays small.
+	// A shared physical contact gets one compact spray alongside the comic response.
 	const FHALImpactBurstConfig Burst;
-	TestTrue(TEXT("Shipped spark range stays readable when doubled"), Burst.MinimumSparks >= 1 && Burst.MaximumSparks * 2 <= 12);
-	TestEqual(TEXT("Only direct car contact sparks"), int32(HALVehiclePresentation::BurstSparkCount(Burst, 1.f, false)), 0);
+	TestTrue(TEXT("The strongest contact stays below a dozen sparks"), Burst.MinimumSparks >= 1 && Burst.MaximumSparks < 12);
 	return true;
 }
 #endif

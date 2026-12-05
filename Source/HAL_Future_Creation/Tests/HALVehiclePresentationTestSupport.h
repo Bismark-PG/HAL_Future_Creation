@@ -75,6 +75,8 @@ struct FHALPresentationTestAccess
 		Pawn->PushInputCommand();
 	}
 	static UStaticMeshComponent* Body(ATestVehiclePawn* Pawn) { return Pawn->CollisionRoot; }
+	static uint16 PublishedContactSparks(const UHALVehiclePresentationComponent& Component) { return Component.NextSparkSequence; }
+	static void CheckContactSeparation(UHALVehiclePresentationComponent& Component) { Component.RearmSeparatedCarContacts(); }
 	static UHALVehiclePresentationComponent* EnableTireSkidProbe(ATestVehiclePawn* Pawn, UNiagaraSystem* System)
 	{
 		auto* Result = EnableSuspensionProbe(Pawn, true);

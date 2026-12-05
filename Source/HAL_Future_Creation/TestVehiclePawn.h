@@ -116,6 +116,7 @@ public:
 	/** Both physical edges share the Enhanced Input path. Only a fresh down edge submits a recovery tap. */
 	void SetSelfRightHeld(bool bHeld);
 	const UInputAction* GetSelfRightAction() const { return SelfRightAction; }
+	const UInputAction* GetSteeringAction() const { return SteeringAction; }
 
 protected:
 	friend class AHALBatarang;

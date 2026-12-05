@@ -2,6 +2,7 @@
 #include "HALMatchAudio.h"
 #include "HALHookThrowAbility.h"
 #include "HALHookComponent.h"
+#include "HALHookDirectionPromptWidget.h"
 #include "HALHookMotion.h"
 #include "HALMovementEffectBridge.h"
 #include "HALAbilitySystemComponent.h"
@@ -16,6 +17,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "GameFramework/GameStateBase.h"
+#include "GameFramework/PlayerController.h"
 #include "EngineUtils.h"
 #include "Net/UnrealNetwork.h"
 #include "DrawDebugHelpers.h"
@@ -130,7 +132,7 @@ void AHALHookThrow::Sweep(const FVector& From,const FVector& To)
 			if(auto* V=Cast<ATestVehiclePawn>(H.GetActor()))
 			{
 				if(B!=V->GetRootComponent()) { Q.AddIgnoredComponent(B); Retried=true; break; }
-				if(!Capture(*V,H.Location)) { State.Point=H.Location; Return(false); }
+				if(!Capture(*V,H.ImpactPoint)) { State.Point=H.Location; Return(false); }
 				else if(FX.bEnabled && FX.CaptureSparks.System && FX.CaptureSparks.Count>0)
 				{
 					// Location is the swept sphere centre; ImpactPoint is on the struck surface.
@@ -164,7 +166,7 @@ bool AHALHookThrow::Capture(ATestVehiclePawn& V,const FVector& Point)
 	FHALHookMotion Motion; Motion.Activation=State.Activation; Motion.bCapture=true; Motion.Anchor=TargetAnchor;
 	Motion.DurationSeconds=Rules.ChoiceSeconds+.1f; Motion.Stiffness=Rules.CaptureStiffness; Motion.Damping=Rules.Damping; Motion.MaximumAcceleration=Rules.MaximumAcceleration;
 	V.FindComponentByClass<UHALMovementEffectBridge>()->SetHookMotion(Motion);
-	PublishState();
+	PublishState(true);
 	UE_CLOG(HookLog.GetValueOnGameThread(),LogTemp,Log,TEXT("Hook captured Target=%s Window=%.2f"),*GetNameSafe(&V),Rules.ChoiceSeconds);
 	return true;
 }
@@ -190,11 +192,11 @@ void AHALHookThrow::StartSwing(int32 Side)
 	const double Sign=FVector::DotProduct(FVector::CrossProduct(FVector::UpVector,Radial),State.Right*Side)>=0?1.:-1.;
 	// Angle, travel and exit-speed settings are upper bounds. This avoids a large
 	// sweep at long range and keeps the ease-in end speed within HorizontalSpeed.
-	const double Length=FMath::Min3(Radius*FMath::DegreesToRadians(Rules.SwingAngle),double(Rules.SwingArcLength),
-		double(Rules.HorizontalSpeed)*Rules.SwingSeconds/Rules.SwingAccelerationPower);
+	const double Length=Rules.SwingLengthAtRadius(Radius);
 	Motion.SwingRadians=Sign*Length/Radius;
 	if(!Motion.IsValid(false)) { Return(false); return; }
 	V->FindComponentByClass<UHALMovementEffectBridge>()->SetHookMotion(Motion);
+	State.SwingSide=Side;
 	State.Phase=EHALHookPhase::Swinging; State.PhaseTime=ServerTime(); PublishState(true);
 	UE_CLOG(HookLog.GetValueOnGameThread(),LogTemp,Log,TEXT("Hook swing Target=%s Side=%d Angle=%.3f ArcLength=%.3f Seconds=%.3f"),*GetNameSafe(V),Side,FMath::RadiansToDegrees(Motion.SwingRadians),Length,Rules.SwingSeconds);
 }
@@ -293,7 +295,35 @@ void AHALHookThrow::Tick(float Delta)
 	}
 	if(State.Phase==EHALHookPhase::Choosing)
 	{ if(auto* V=Cast<ATestVehiclePawn>(GetOwner())) { V->FindComponentByClass<UHALHookComponent>()->ObserveSteering(V->GetVehicleInputIntent().Steering); } }
+	if(State.Phase==EHALHookPhase::Choosing || DirectionPrompt) { RefreshDirectionPrompt(Now); }
 	UpdateVisual();
+}
+
+void AHALHookThrow::RefreshDirectionPrompt(double Now)
+{
+	const APawn* Source = Cast<APawn>(GetOwner());
+	APlayerController* PC = Source ? Cast<APlayerController>(Source->GetController()) : nullptr;
+	if (PC && PC->IsLocalController() && PC->GetLocalPlayer() && PC->GetPawn()==Source && !GetWorld()->bIsTearingDown)
+	{
+		if (State.Phase==EHALHookPhase::Choosing && Now-State.PhaseTime<Rules.ChoiceSeconds)
+		{
+			if (!DirectionPrompt)
+			{
+				DirectionPrompt = CreateWidget<UHALHookDirectionPromptWidget>(PC);
+				if (DirectionPrompt)
+				{
+					DirectionPrompt->SetVisibility(ESlateVisibility::HitTestInvisible);
+					DirectionPrompt->ForceVolatile(true);
+					DirectionPrompt->AddToPlayerScreen(18);
+					DirectionPrompt->SetAnchorsInViewport(FAnchors(0,0,1,1));
+				}
+			}
+			return;
+		}
+		if (DirectionPrompt && State.Phase==EHALHookPhase::Swinging && State.SwingSide!=0 &&
+			DirectionPrompt->ShowAcceptedSide(State.SwingSide,GetWorld()->GetTimeSeconds())) { return; }
+	}
+	if (DirectionPrompt) { DirectionPrompt->RemoveFromParent(); DirectionPrompt=nullptr; }
 }
 void AHALHookThrow::PublishState(bool Reliable)
 {
@@ -356,6 +386,7 @@ void AHALHookThrow::Cleanup()
 {
 	if(bCleaning) { return; }
 	bCleaning=true;
+	if (DirectionPrompt) { DirectionPrompt->RemoveFromParent(); DirectionPrompt=nullptr; }
 	if(HasAuthority())
 	{
 		ReleaseTarget(false); ClearCaster();
@@ -379,10 +410,12 @@ void AHALHookThrow::UpdateVisual()
 	}
 	const double Now=ServerTime(); const FVector S=Outlet(),E=TipAt(Now); TArray<FTransform> Poses;
 	const FQuat Facing=FRotationMatrix::MakeFromX((E-S).GetSafeNormal()).ToQuat();
-	const FVector Connection=FVector::Distance(S,E)>FX.HookChainOffset.Size()*FX.HookScale
-		?E+Facing.RotateVector(FX.HookChainOffset*FX.HookScale):S;
+	const float Enter=FMath::SmoothStep(0.f,FX.EnterSeconds,float(Now-State.StartTime));
+	const float HeadScale=FX.HookScale*Enter;
+	const FTransform Head(Facing,E,FVector(HeadScale));
+	const FVector Connection=FVector::Distance(S,E)>FX.HookChainOffset.Size()*HeadScale
+		?Head.TransformPosition(FX.HookChainOffset):S;
 	HALHook::BuildChain(S,Connection,Now-State.StartTime,FX,State.Phase==EHALHookPhase::Choosing||State.Phase==EHALHookPhase::Swinging,Poses);
 	Chain->ClearInstances(); Chain->AddInstances(Poses,false,true);
-	const float Enter=FMath::SmoothStep(0.f,FX.EnterSeconds,float(Now-State.StartTime));
-	Hook->SetWorldTransform(FTransform(Facing,E,FVector(FX.HookScale*Enter)));
+	Hook->SetWorldTransform(Head);
 }
