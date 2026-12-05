@@ -26,11 +26,13 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALSpecialBadgeTest, "HAL.FutureCreation.Prese
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FHALSpecialBadgeTest::RunTest(const FString&)
 {
-	constexpr float PulseHz = 1.25f;
-	TestEqual(TEXT("The delivery icon starts fully lit"), FHALSpecialBallIndicator::SupplyBrightness(0., PulseHz), 1.f);
-	TestEqual(TEXT("The low point stays visible"), FHALSpecialBallIndicator::SupplyBrightness(.4, PulseHz), .45f);
-	TestEqual(TEXT("The icon returns to full brightness each cycle"), FHALSpecialBallIndicator::SupplyBrightness(.8, PulseHz), 1.f);
-	TestEqual(TEXT("Zero frequency keeps a steady icon"), FHALSpecialBallIndicator::SupplyBrightness(3.1, 0.f), 1.f);
+	constexpr float PulseHz = 1.5f, Floor = .28f;
+	TestEqual(TEXT("The delivery icon starts fully lit"), FHALSpecialBallIndicator::SupplyBrightness(0., PulseHz, Floor), 1.f);
+	TestTrue(TEXT("The symbol stays readable through the first quarter of each beat"),
+		FHALSpecialBallIndicator::SupplyBrightness(.25 / PulseHz, PulseHz, Floor) > .9f);
+	TestEqual(TEXT("The low point matches the chosen intensity"), FHALSpecialBallIndicator::SupplyBrightness(.5 / PulseHz, PulseHz, Floor), Floor);
+	TestEqual(TEXT("The icon returns to full brightness each cycle"), FHALSpecialBallIndicator::SupplyBrightness(1. / PulseHz, PulseHz, Floor), 1.f);
+	TestEqual(TEXT("Zero frequency keeps a steady icon"), FHALSpecialBallIndicator::SupplyBrightness(3.1, 0.f, Floor), 1.f);
 	for (const EHALPadBall Kind : TEnumRange<EHALPadBall>())
 	{
 		TestEqual(TEXT("A free ball can be contested"), FHALSpecialBallIndicator::WorldScale(Kind, EBasicBallState::Free), 1.f);
@@ -247,7 +249,8 @@ namespace
 			const auto& Edge=HUD->GetSupplyIndicator();
 			const bool bEdge=Edge && Edge->Kind==Kind && FMath::IsNearlyEqual(Edge->Nib.SizeSquared(),1.,.001);
 			const double Age=Clock-BadgeDropAt;
-			const float NoticeSeconds = GetDefault<UHALMatchBallSettings>()->SupplyNoticeSeconds;
+			const auto* Settings = GetDefault<UHALMatchBallSettings>();
+			const float NoticeSeconds = Settings->SupplyNoticeSeconds;
 			if (bEdge)
 			{
 				LastEdgeAge = Age;
@@ -259,6 +262,11 @@ namespace
 				if (bExpectEdge ? (bEdge && !bWorld) : (bWorld && !Edge))
 				{
 					bSawFirstView=true;
+					if (bEdge)
+					{
+						Test.TestEqual(TEXT("Offscreen badge uses its own configured width"), Edge->SizeFraction,
+							FMath::Clamp(Settings->SupplyNoticeScreenFraction, .025f, .10f));
+					}
 					Test.AddInfo(FString::Printf(TEXT("Drop %d, %s saw %s badge at age %.2fs."),Deliveries.Num(),
 						bHost ? TEXT("host") : TEXT("client"),bEdge ? TEXT("offscreen") : TEXT("on-ball"),Age));
 					if (FParse::Param(FCommandLine::Get(),TEXT("HALSupplyScreens")))
@@ -303,7 +311,8 @@ namespace
 				{
 					Test.TestFalse(TEXT("Offscreen spawn notice times out while still outside"),Edge.IsSet());
 					Test.TestTrue(TEXT("The notice remains until the end of its configured duration"), FMath::Abs(LastEdgeAge-NoticeSeconds)<.35);
-					Test.TestTrue(TEXT("The visible edge icon reaches distinct light and dark phases"), MinBrightness<.6f && MaxBrightness>.9f);
+					Test.TestTrue(TEXT("The visible edge icon reaches its configured light and dark phases"),
+						MinBrightness <= Settings->SupplyNoticeMinBrightness + .08f && MaxBrightness > .90f);
 					Test.AddInfo(FString::Printf(TEXT("Last visible at %.2fs, brightness %.2f to %.2f."),LastEdgeAge,MinBrightness,MaxBrightness));
 					LookAt(BadgeBall->GetActorLocation()); ChangedViewAt=Clock;
 				}

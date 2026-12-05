@@ -160,11 +160,13 @@ namespace
 	}
 }
 
-float FHALSpecialBallIndicator::SupplyBrightness(double SecondsSinceDrop, float PulseHz)
+float FHALSpecialBallIndicator::SupplyBrightness(double SecondsSinceDrop, float PulseHz, float MinBrightness)
 {
 	const double Phase = FMath::Max(0., SecondsSinceDrop) * FMath::Clamp(PulseHz, 0.f, 2.f) * UE_TWO_PI;
-	const float Wave = .5f + .5f * float(FMath::Cos(Phase));
-	return FMath::Lerp(.45f, 1.f, Wave);
+	// Keep the symbol bright for most of each beat, with a brief smooth dip on the dark steel floor.
+	const float Dip = .5f - .5f * float(FMath::Cos(Phase));
+	const float Wave = 1.f - FMath::Square(FMath::Square(Dip));
+	return FMath::Lerp(FMath::Clamp(MinBrightness, .15f, 1.f), 1.f, Wave);
 }
 
 float FHALSpecialBallIndicator::WorldScale(EHALPadBall Kind, EBasicBallState State)

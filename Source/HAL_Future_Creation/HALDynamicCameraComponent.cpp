@@ -84,7 +84,9 @@ TArray<FHALCameraTarget> UHALDynamicCameraComponent::CollectTargets(const UHALCa
 		Seen.Add(Actor); float& Weight = Weights.FindOrAdd(Actor);
 		Weight = HALCamera::SampleTargetWeight(Rule,Own,Position,Weight,Alpha);
 		const auto* Pawn = Cast<APawn>(Actor); const auto* PS = Pawn ? Pawn->GetPlayerState() : nullptr;
-		Result.Add({Position,Weight,Rule.ZoomInfluence,PS ? FString::Printf(TEXT("Player %d"),PS->GetPlayerId()) : TEXT("MainBall")});
+		const auto* Ball = Cast<ABasicBallActor>(Actor);
+		Result.Add({Position,Weight,Rule.ZoomInfluence,PS ? FString::Printf(TEXT("Player %d"),PS->GetPlayerId()) : TEXT("MainBall"),
+			Ball && Ball->GetPresentationState().Holder != GetOwner()});
 	}
 	for (auto It = Weights.CreateIterator(); It; ++It) { if (!It.Key().IsValid() || !Seen.Contains(It.Key())) { It.RemoveCurrent(); } }
 	Result.Sort([](const FHALCameraTarget& A, const FHALCameraTarget& B) { return A.Label < B.Label; });
@@ -106,7 +108,7 @@ bool UHALDynamicCameraComponent::Compute(float Dt, const FVector2D& Viewport, bo
 	LastError.Reset();
 	int32 MainCount = 0; const FVector Own = CameraActorPoint(Pawn);
 	const auto Targets = CollectTargets(*Profile,Own,Dt,MainCount);
-	Frame = HALCamera::Advance(*Profile,Own,Targets,Viewport,Dt,MouseDelta,StickInput,bAccept,bDynamic,State);
+	Frame = HALCamera::Advance(*Profile,Own,Targets,Viewport,Dt,MouseDelta,StickInput,bAccept,bDynamic,State,Pawn->GetVelocity());
 	Frame.MainBallCandidates = MainCount;
 	if (HALCamera::IsLoggingEnabled() && (Frame.ResetReason!=EHALCameraResetReason::None || Frame.bLongSample))
 	{ UE_LOG(LogTemp,Log,TEXT("CameraSample %s Frame=%llu Seed=%s Long=%d Dt=%.4f D=%.2f Goal=%.2f"),*GetNameSafe(Pawn),GFrameCounter,HALCamera::ResetReasonName(Frame.ResetReason),Frame.bLongSample,Dt,Frame.Distance,Frame.DesiredDistance); }

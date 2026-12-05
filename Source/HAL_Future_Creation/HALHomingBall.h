@@ -25,6 +25,10 @@ public:
 	UPROPERTY(EditAnywhere, Category="Effects|Cruise") TObjectPtr<UStaticMesh> ExhaustMesh;
 	/** Exhaust length at maximum speed as a multiple of the ball radius. */
 	UPROPERTY(EditAnywhere, Category="Effects|Cruise", meta=(ClampMin=".25", ClampMax="5")) float ExhaustLength = 2.25f;
+	/** Width multiplier for the flight plume relative to the authored nozzle mesh. */
+	UPROPERTY(EditAnywhere, Category="Effects|Cruise", meta=(ClampMin=".5", ClampMax="3")) float ExhaustWidth = 1.f;
+	/** Multiplies the ball's Glow on the flight plume only. */
+	UPROPERTY(EditAnywhere, Category="Effects|Cruise", meta=(ClampMin="0", ClampMax="4")) float ExhaustGlow = 1.f;
 	UPROPERTY(EditAnywhere, Category="Warning", meta=(ClampMin=".015", ClampMax=".12")) float WarningScreenFraction = .047f;
 	/** Height reserved for the bottom-centre HUD as a fraction of viewport height. */
 	UPROPERTY(EditAnywhere, Category="Warning", meta=(ClampMin="0", ClampMax=".30")) float WarningBottomInset = .10f;

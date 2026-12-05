@@ -85,7 +85,7 @@ void UHALIncomingBallWidget::BeginSupplyNotice(const AHALSpecialBall& Ball, FVec
 	if (!HALGameFlow::Permissions(GetWorld()).bWorldInteractions || !Player || !Player->ViewportClient || !Player->ViewportClient->Viewport
 		|| !Player->GetProjectionData(Player->ViewportClient->Viewport, View)) { return; }
 	// Decide once in this camera. Panning away from a drop that was visible must never open a new edge notice.
-	const float Width = GetDefault<UHALMatchBallSettings>()->SpecialBadgeScreenFraction;
+	const float Width = GetDefault<UHALMatchBallSettings>()->SupplyNoticeScreenFraction;
 	if (FHALPrimaryBallIndicator::Project(View.ComputeViewProjectionMatrix(), View.GetConstrainedViewRect().Size(),
 		DropCenter, Ball.GetConfiguredSphereRadius(), Width, false))
 	{
@@ -155,12 +155,14 @@ void UHALIncomingBallWidget::NativeTick(const FGeometry& MyGeometry, float InDel
 				}
 				if (Special == SupplyBall.Get())
 				{
-					const auto Edge = FHALPrimaryBallIndicator::Project(ViewProjection, ViewSize, Center, Radius, BadgeWidth, bShowScoreStrip);
+					const auto Edge = FHALPrimaryBallIndicator::Project(ViewProjection, ViewSize, Center, Radius,
+						BallSettings->SupplyNoticeScreenFraction, bShowScoreStrip);
 					if (!bFree || !Edge || Ball->GetBallStateSequence() != SupplySequence) { SupplyBall.Reset(); }
 					else
 					{
-						SupplyIndicator = FHALSpecialBallIndicator{Kind, Edge->Position, BadgeWidth, Edge->Direction,
-							FHALSpecialBallIndicator::SupplyBrightness(SupplyAge, BallSettings->SupplyNoticePulseHz)};
+						SupplyIndicator = FHALSpecialBallIndicator{Kind, Edge->Position, Edge->SizeFraction, Edge->Direction,
+							FHALSpecialBallIndicator::SupplyBrightness(SupplyAge, BallSettings->SupplyNoticePulseHz,
+								BallSettings->SupplyNoticeMinBrightness)};
 					}
 				}
 			}
@@ -282,7 +284,7 @@ void UHALIncomingBallWidget::NativeTick(const FGeometry& MyGeometry, float InDel
 		const double Short = FMath::Min(ViewX, ViewY);
 		auto Overlaps = [&](FVector2D Position, double Radius)
 		{
-			return ((SupplyIndicator->Position - Position)*Pixels).Size() < Short*BadgeWidth*.84 + Radius + 3.;
+			return ((SupplyIndicator->Position - Position)*Pixels).Size() < Short*SupplyIndicator->SizeFraction*.84 + Radius + 3.;
 		};
 		bool bCrowded = PrimaryIndicator && Overlaps(PrimaryIndicator->Position, Short*PrimaryIndicator->SizeFraction*.73);
 		int32 NormalWarnings = 0;

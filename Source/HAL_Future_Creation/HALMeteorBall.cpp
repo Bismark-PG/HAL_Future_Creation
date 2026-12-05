@@ -224,9 +224,9 @@ void AHALMeteorStrike::LockGround()
 {
 	if (State.Phase != EHALMeteorPhase::Tracking) { return; }
 	if (HALSpecialBall::IsLiveOpponent(State.Target)) { MeteorGround(*State.Target, LastGround); }
+	State.Phase = EHALMeteorPhase::Falling;
 	ReleaseTarget();
 	HALSound::Broadcast(this,EHALMatchSound::MeteorFall,LastGround,1.f,nullptr,State.Type);
-	State.Phase = EHALMeteorPhase::Falling;
 	UE_LOG(LogHALMeteorBall, Log, TEXT("Locked %s ground=%s"), *GetName(), *LastGround.ToCompactString());
 	const double Remaining = State.Started + State.Type->TrackingSeconds + State.Type->FallSeconds - ServerNow();
 	GetWorldTimerManager().SetTimer(PhaseTimer, this, &ThisClass::Land, FMath::Max(.001, Remaining));

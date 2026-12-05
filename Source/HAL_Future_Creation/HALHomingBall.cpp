@@ -49,6 +49,7 @@ bool UHALHomingBallDefinition::Validate(FString& Error) const
 		|| !FMath::IsWithinInclusive(InitialTurnRate, 0.f, 720.f) || !FMath::IsWithinInclusive(CruiseTurnRate, 0.f, InitialTurnRate)
 		|| !FMath::IsWithinInclusive(BreakLockSpeedFraction, 0.f, 1.f) || !FMath::IsWithinInclusive(PassDistance, 50.f, 2500.f)
 		|| !FMath::IsWithinInclusive(ExplosionRadius, 1.f, 5000.f) || !FMath::IsWithinInclusive(ExhaustLength, .25f, 5.f)
+		|| !FMath::IsWithinInclusive(ExhaustWidth, .5f, 3.f) || !FMath::IsWithinInclusive(ExhaustGlow, 0.f, 4.f)
 		|| !FMath::IsWithinInclusive(WarningScreenFraction, .015f, .12f) || !FMath::IsWithinInclusive(WarningBottomInset, 0.f, .30f)
 		|| !FMath::IsWithinInclusive(WarningApproachSeconds, .2f, 5.f)
 		|| !ExhaustMesh || Gameplay.Impact.Version != EHALImpactVersion::TieredV1)
@@ -109,7 +110,7 @@ void AHALHomingBall::BeginPlay()
 		{
 			Jet->SetVectorParameterValue(TEXT("CurrentColor"), Type->CurrentColor);
 			Jet->SetVectorParameterValue(TEXT("CoronaColor"), Type->CoronaColor);
-			Jet->SetScalarParameterValue(TEXT("Glow"), Type->Glow);
+			Jet->SetScalarParameterValue(TEXT("Glow"), Type->Glow * Type->ExhaustGlow);
 		}
 		Exhaust->SetRelativeLocation(FVector(-38., 0., 0.));
 		RefreshFlightVisual();
@@ -228,7 +229,9 @@ void AHALHomingBall::Tick(float DeltaSeconds)
 	const float Gain = Type->SpeedFraction(Age);
 	HALSound::Loop(this,EHALMatchSound::MissileMotorLoop,.62f+.38f*Gain,.78f+.68f*Gain,false,Type);
 	const float Flutter = 1.f + .07f * FMath::Sin(float(Age) * 31.f);
-	Exhaust->SetRelativeScale3D(FVector(Type->ExhaustLength * (.24f + .76f * Gain) * Flutter, Flutter, Flutter));
+	const float Length = Type->ExhaustLength * FMath::Lerp(.60f, 1.f, Gain);
+	const float Width = Type->ExhaustWidth * FMath::Lerp(.82f, 1.f, Gain);
+	Exhaust->SetRelativeScale3D(FVector(Length, Width, Width) * Flutter);
 }
 
 void AHALHomingBall::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const

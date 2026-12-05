@@ -5,6 +5,7 @@
 #include "../BasicBallActor.h"
 #include "../HALPlayerState.h"
 #include "../HALAbilitySystemComponent.h"
+#include "Components/PrimitiveComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
@@ -66,6 +67,9 @@ bool FHALCameraConfigTest::RunTest(const FString&)
 {
 	auto* C = CameraConfig(); FString Error;
 	TestTrue(TEXT("Usable native defaults"),C->Validate(Error));
+	C->DriveLookAhead.FullSpeedKmh = C->DriveLookAhead.StartSpeedKmh;
+	TestFalse(TEXT("Look-ahead requires a non-empty speed ramp"), C->Validate(Error));
+	C->DriveLookAhead = {};
 	C->bReadyForUse = false; TestFalse(TEXT("Explicit migration required"),C->Validate(Error)); C->bReadyForUse = true;
 	C->SoftFrameSize.X = .8; TestFalse(TEXT("Soft cannot exceed hard"),C->Validate(Error)); C->SoftFrameSize.X = .4;
 	C->BaseCamera.TargetArmLength = C->MaximumDistance+1; TestFalse(TEXT("Base within zoom limits"),C->Validate(Error)); C->BaseCamera.TargetArmLength = 1200;
@@ -161,6 +165,113 @@ bool FHALCameraFrameTest::RunTest(const FString&)
 	TestEqual(TEXT("Zero weight outlier cannot force zoom"),Empty.DesiredDistance,Ignored.DesiredDistance);
 	S = {}; Step(*C,S); const auto Low = HALCamera::Advance(*C,{},{{FVector(50000,0,0),.001f,1,TEXT("Weak")}},FVector2D(960,540),.02,{}, {},true,true,S);
 	TestTrue(TEXT("Tiny weight has bounded zoom contribution"),Low.DesiredDistance < C->BaseCamera.TargetArmLength+2);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALCameraDriveLookAheadTest,"HAL.FutureCreation.Camera.DrivingLookAhead",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FHALCameraDriveLookAheadTest::RunTest(const FString&)
+{
+	auto* C = CameraConfig();
+	C->BaseCamera.TargetArmLength = 2000;
+	C->SoftFrameSize = FVector2D(.54,.54);
+	const FVector2D Size(1280,720);
+	constexpr float Dt = 1.f / 60;
+	const FVector Cruise(0,2000,0);
+	auto Tick = [&](FHALCameraState& State, FVector Own, FVector Velocity, const TArray<FHALCameraTarget>& Targets = {},
+		FVector2D Stick = FVector2D::ZeroVector)
+	{
+		return HALCamera::Advance(*C, Own, Targets, Size, Dt, {}, Stick, true, true, State, Velocity);
+	};
+	auto Drive = [&](FVector Velocity, double BallAlong, bool bProtect, FVector2D Stick = FVector2D::ZeroVector)
+	{
+		FHALCameraState State;
+		FHALCameraFrame Frame;
+		for (int32 I = 0; I <= 180; ++I)
+		{
+			const FVector Own = Velocity * (I * Dt);
+			const FVector Ball = Own + FVector(0,BallAlong,0);
+			const float Weight = C->MainBall.Evaluate(FMath::Abs(BallAlong));
+			Frame = Tick(State, Own, Velocity, {{Ball,Weight,1,TEXT("Ball"),bProtect}}, Stick);
+		}
+		return Frame;
+	};
+	const auto Forward = Drive(Cruise, 12000, true);
+	const auto Reverse = Drive(-Cruise, 12000, true);
+	TestTrue(TEXT("Horizontal travel moves the car behind center, capped at ten percent"), FMath::IsNearlyEqual(Forward.OwnScreen.X,.4,.002));
+	TestTrue(TEXT("Opposite travel looks equally far the other way"), FMath::IsNearlyEqual(Reverse.OwnScreen.X,.6,.002));
+	TestTrue(TEXT("Speed alone leaves zoom at base"), FMath::IsNearlyEqual(Forward.Distance,C->BaseCamera.TargetArmLength));
+	const auto Rear = Drive(Cruise,-1100,true);
+	const auto Ahead = Drive(Cruise,1950,true);
+	const auto Held = Drive(Cruise,-180,false);
+	const auto Manual = Drive(Cruise,12000,true,FVector2D(-1,0));
+	C->DriveLookAhead.MaxScreenPercent = 0;
+	const auto OriginalRear = Drive(Cruise,-1100,true);
+	const auto OriginalAhead = Drive(Cruise,1950,true);
+	const auto OriginalHeld = Drive(Cruise,-180,false);
+	const auto OriginalManual = Drive(Cruise,12000,true,FVector2D(-1,0));
+	const auto Slow = Drive(FVector(0,500,0),12000,true);
+	C->DriveLookAhead.MaxScreenPercent = 10;
+	TestTrue(TEXT("Nearby main ball behind retains its framing"), Rear.Focus.Equals(OriginalRear.Focus,.5));
+	TestTrue(TEXT("A main ball already leading the view gets no double lead"), Ahead.Focus.Equals(OriginalAhead.Focus,.5));
+	TestTrue(TEXT("A ball providing partial road visibility only receives missing lead"),
+		FMath::IsNearlyEqual(Drive(Cruise,1000,true).OwnScreen.X, Forward.OwnScreen.X, .002));
+	TestTrue(TEXT("The local player's carried ball cannot suppress travel framing"), Held.Focus.Y > OriginalHeld.Focus.Y + 100);
+	TestTrue(TEXT("Opposite manual look takes priority within the hard frame"), Manual.Focus.Equals(OriginalManual.Focus,1) && Inside(Manual,*C));
+	TestTrue(TEXT("Below the start speed focus matches disabled look-ahead"), Slow.Focus.Equals(Drive(FVector(0,500,0),12000,true).Focus,.01));
+
+	for (const FVector2D Viewport : {FVector2D(1920,1080), FVector2D(540,960)})
+	{
+		FVector2D At30;
+		for (const int32 Rate : {30, 120})
+		{
+			FHALCameraState Diagonal;
+			FHALCameraFrame View;
+			const FVector Slide(2600,-2400,0);
+			for (int32 I = 0; I <= 4*Rate; ++I)
+			{
+				View = HALCamera::Advance(*C, Slide * (double(I)/Rate), {}, Viewport, 1.f/Rate, {}, {}, true, true, Diagonal, Slide);
+			}
+			const double Offset = (View.OwnScreen - FVector2D(.5,.5)).GetAbsMax();
+			TestTrue(FString::Printf(TEXT("Diagonal cap at %.0fx%.0f / %d Hz (%.5f)"), Viewport.X,Viewport.Y,Rate,Offset),
+				Offset <= .1001 && Offset > .035 && Inside(View,*C));
+			if (Rate == 30) { At30 = View.OwnScreen; }
+			else { TestTrue(FString::Printf(TEXT("30/120 Hz screen positions agree: %s / %s"), *At30.ToString(), *View.OwnScreen.ToString()),
+				View.OwnScreen.Equals(At30,.001)); }
+		}
+	}
+
+	FHALCameraState State;
+	Tick(State, {}, {});
+	const auto Impact = Tick(State, {}, FVector(0,3500,9000));
+	TestTrue(TEXT("A single lateral impact or vertical launch cannot throw the camera"), Impact.AutoFocus.IsNearlyZero());
+	for (int32 I = 0; I < 240; ++I) { Tick(State, {}, FVector(0,0,9000)); }
+	TestTrue(TEXT("Vertical speed never builds a ground lead"), State.FilteredDriveVelocity.IsNearlyZero(.01));
+	for (int32 I = 0; I < 180; ++I) { Tick(State, {}, Cruise); }
+	const auto Braking = Tick(State, {}, {});
+	TestTrue(TEXT("Release retains some lead on the first braking frame"), Braking.Focus.Y > 100);
+	for (int32 I = 0; I < 120; ++I) { Tick(State, {}, {}); }
+	TestTrue(TEXT("A stationary car returns to neutral"), Tick(State, {}, {}).Focus.IsNearlyZero(.01));
+	for (int32 I = 0; I < 180; ++I) { Tick(State, {}, Cruise); }
+	const FVector Exit(20000,-30000,0);
+	const auto Portal = Tick(State, Exit, -Cruise);
+	TestTrue(TEXT("A portal drops the previous direction on its first exit frame"),
+		Portal.Focus.Equals(Exit,.01) && State.FilteredDriveVelocity.IsNearlyZero());
+
+	FCameraWorld World;
+	auto* Pawn = World.Vehicle(FVector(0,0,80));
+	auto* Profile = FHALCameraTestAccess::Enable(Pawn,90,2000);
+	auto* Camera = Pawn->FindComponentByClass<UHALDynamicCameraComponent>();
+	auto* Body = CastChecked<UPrimitiveComponent>(Pawn->GetRootComponent());
+	// Point the chassis down X and slide down Y through the normal local component sampling path.
+	Body->SetWorldRotation(FRotator::ZeroRotator, false, nullptr, ETeleportType::TeleportPhysics);
+	Body->SetPhysicsLinearVelocity(Cruise);
+	FMinimalViewInfo View;
+	for (int32 I = 0; I < 180; ++I) { FHALCameraTestAccess::Compute(Camera,Dt,View); }
+	TestTrue(TEXT("A drifting physical pawn leads into its slide"), Camera->GetDebugFrame().OwnScreen.X < .42);
+	Profile->DriveLookAhead.PredictionSeconds = 0;
+	FHALCameraTestAccess::Compute(Camera,Dt,View);
+	TestTrue(TEXT("Live disable restores the original local composition"), FMath::IsNearlyEqual(Camera->GetDebugFrame().OwnScreen.X,.5,.001));
 	return true;
 }
 

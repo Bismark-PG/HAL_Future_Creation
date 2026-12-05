@@ -29,6 +29,11 @@ bool UHALCameraConfig::Validate(FString& Error) const
 	auto Fail = [&Error](const TCHAR* Text) { Error = Text; return false; };
 	if (!bReadyForUse) { return Fail(TEXT("Camera profile is not ReadyForUse; copy/compare the saved legacy camera first.")); }
 	if (!BaseCamera.Validate(Error)) { return false; }
+	if (!CameraRange(DriveLookAhead.StartSpeedKmh,0,299) || !CameraRange(DriveLookAhead.FullSpeedKmh,1,300)
+		|| DriveLookAhead.FullSpeedKmh <= DriveLookAhead.StartSpeedKmh
+		|| !CameraRange(DriveLookAhead.PredictionSeconds,0,1) || !CameraRange(DriveLookAhead.MaxScreenPercent,0,25)
+		|| !CameraRange(DriveLookAhead.ResponseSeconds,.01f,2) || !CameraRange(DriveLookAhead.BrakeResponseSeconds,.01f,2))
+	{ return Fail(TEXT("Invalid driving look-ahead settings. Full speed must exceed start speed.")); }
 	const FQuat Boom = BaseCamera.BoomTransform.GetRotation(), View = Boom*BaseCamera.CameraTransform.GetRotation();
 	if (!BaseCamera.bAbsoluteRotation || BaseCamera.bAbsoluteLocation || BaseCamera.bUsePawnControlRotation || BaseCamera.bDoCollisionTest
 		|| !BaseCamera.BoomTransform.GetScale3D().Equals(FVector::OneVector)

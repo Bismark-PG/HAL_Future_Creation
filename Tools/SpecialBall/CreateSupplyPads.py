@@ -51,6 +51,7 @@ def pad_material():
     if old:
         add_clasp_warning(old)
         add_homing_warning(old)
+        add_special_pad_charge(old)
         return old
     mat = TOOLS.create_asset(name, FOLDER, u.Material, u.MaterialFactoryNew())
 
@@ -123,6 +124,7 @@ return idle*(1.-gain) + gain*tint*(Lens*(.78+.58*ring+focus) + outer*(light+focu
     output(shader, u.MaterialProperty.MP_EMISSIVE_COLOR)
     add_clasp_warning(mat)
     add_homing_warning(mat)
+    add_special_pad_charge(mat)
     return mat
 
 
@@ -142,6 +144,39 @@ def add_homing_warning(mat):
 }
 """
     shader.set_editor_property('code', code.replace(marker, chevrons+marker, 1))
+    EDIT.recompile_material(mat)
+    save(mat)
+
+
+def add_special_pad_charge(mat):
+    # The item pads use this casting too. Only the special-ball actor enables the stronger charge.
+    shader = EDIT.get_material_property_input_node(mat, u.MaterialProperty.MP_EMISSIVE_COLOR)
+    code = shader.get_editor_property('code')
+    if 'float chargeBand =' in code:
+        return
+    original = 'return idle*(1.-gain) + gain*tint*(Lens*(.78+.58*ring+focus) + outer*(light+focus)*(.55+.6*t));'
+    if original not in code:
+        raise RuntimeError('Cannot locate the shared pad warning in ' + mat.get_path_name())
+    charge = """
+float phase = frac(max(0.,Clock-StartTime)*.85);
+float beat = .5+.5*cos(6.283185*phase);
+float chargeBand = 1.-smoothstep(.035,.12,abs(r-lerp(.98,.12,phase)));
+float rim = (1.-smoothstep(.035,.11,abs(r-.84))) * smoothstep(-.32,.32,cos(6.*a));
+float3 glass = lerp(tint,float3(1.,.94,.84),.22);
+float3 ports = glass*Lens*(1.1+.9*beat+.65*t);
+float3 pattern = tint*(rim*(.75+.55*beat) + outer*(light*(.85+.55*t) + 1.45*chargeBand + 1.3*focus));
+return lerp(idle,min(ports+pattern,3.25),gain);
+"""
+    flag = EDIT.create_material_expression(mat, u.MaterialExpressionScalarParameter, -650, 810)
+    flag.set_editor_property('parameter_name', 'SpecialBallCharge')
+    flag.set_editor_property('default_value', 0.)
+    flag.set_editor_property('use_custom_primitive_data', True)
+    flag.set_editor_property('primitive_data_index', 3)
+    pin = u.CustomInput()
+    pin.set_editor_property('input_name', 'IsSpecialPad')
+    shader.set_editor_property('inputs', list(shader.get_editor_property('inputs')) + [pin])
+    wire(flag, '', shader, 'IsSpecialPad')
+    shader.set_editor_property('code', code.replace(original, 'if (IsSpecialPad < .5) { ' + original + ' }\n' + charge))
     EDIT.recompile_material(mat)
     save(mat)
 

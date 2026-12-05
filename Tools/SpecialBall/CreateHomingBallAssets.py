@@ -197,6 +197,7 @@ if not ball:
     for key,value in [('exhaust_mesh',jet),('cue_material',load('/Game/Assets/FX/SpecialBalls/TimedBomb/M_TimedBomb_Pulse')),
                       ('core_color',u.LinearColor(*navy,1.)),('current_color',u.LinearColor(*turquoise,1.)),
                       ('corona_color',u.LinearColor(*tangerine,1.)),('body_corona_width',0.),
+                      ('exhaust_length',3.6),('exhaust_width',1.55),('exhaust_glow',1.65),
                       ('glow',1.15),('arrival_seconds',.62),('expiration_seconds',.48),('impact_seconds',.56),('ready_for_use',True)]:
         ball.set_editor_property(key,value)
 physics=ball.get_editor_property('physics')

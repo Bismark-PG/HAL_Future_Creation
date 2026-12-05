@@ -8,6 +8,7 @@ enum class EHALCameraPreset : uint8 { EdgeTurn, Converge, BallLaunch, Punch, Loo
 struct FHALCameraStaging
 {
 	FVector Vehicles[4]{};
+	FVector OwnVelocity = FVector::ZeroVector;
 	float Yaw[4]{};
 	int32 VehicleCount = 1;
 	FVector Ball = FVector::ZeroVector;

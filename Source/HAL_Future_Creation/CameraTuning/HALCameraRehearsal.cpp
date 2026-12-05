@@ -73,9 +73,13 @@ const TCHAR* FHALCameraRehearsal::Cue(EHALCameraPreset Preset)
 }
 FHALCameraStaging FHALCameraRehearsal::Stage(EHALCameraPreset Preset, float Seconds)
 {
+	constexpr float Duration = float(LastFrame) / FramesPerSecond;
+	Seconds = FMath::Clamp(Seconds, 0.f, Duration);
 	FHALCameraStaging Out = Positions(Preset, Seconds);
-	const auto Previous = Positions(Preset, FMath::Max(0.f, Seconds - .02f));
-	const auto Next = Positions(Preset, Seconds + .02f);
+	const float Before = FMath::Max(0.f, Seconds - .02f), After = FMath::Min(Duration, Seconds + .02f);
+	const auto Previous = Positions(Preset, Before);
+	const auto Next = Positions(Preset, After);
+	Out.OwnVelocity = (Next.Vehicles[0] - Previous.Vehicles[0]) / (After - Before);
 	for (int32 I = 0; I < Out.VehicleCount; ++I)
 	{
 		const FVector Velocity = Next.Vehicles[I] - Previous.Vehicles[I];
@@ -108,13 +112,13 @@ void FHALCameraRehearsal::Seek(const UHALCameraConfig& Config, EHALCameraPreset 
 		auto Add = [&](int32 Slot, const FHALCameraTargetRule& Rule, const FVector& Point, const TCHAR* Label)
 		{
 			Weights[Slot] = HALCamera::SampleTargetWeight(Rule, Own, Point, Weights[Slot], Alpha);
-			Targets.Add({Point, Weights[Slot], Rule.ZoomInfluence, Label});
+			Targets.Add({Point, Weights[Slot], Rule.ZoomInfluence, Label, Slot == 0});
 		};
 		if (Staging.bBallVisible) { Add(0, Config.MainBall, Staging.Ball, TEXT("MainBall")); }
 		static const TCHAR* PlayerLabels[] = {TEXT("Own"), TEXT("Player 2"), TEXT("Player 3"), TEXT("Player 4")};
 		for (int32 I = 1; I < Staging.VehicleCount; ++I) { Add(I, Config.OtherPlayers, Staging.Vehicles[I], PlayerLabels[I]); }
 		Frame = HALCamera::Advance(Config, Own, Targets, ViewSize, Dt, FVector2D::ZeroVector, Staging.Stick,
-			true, Config.bDynamicEnabled, State);
+			true, Config.bDynamicEnabled, State, Staging.OwnVelocity);
 	}
 }
 #endif

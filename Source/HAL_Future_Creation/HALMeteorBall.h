@@ -137,6 +137,7 @@ private:
 	void OnTargetHealth(const FOnAttributeChangeData& Change);
 	UFUNCTION() void OnMatchPhase(EHALMatchPhase Phase);
 	UFUNCTION() void RefreshPresentation();
+	double GetFlightPresentationAge(float DeltaSeconds);
 	void DrawFlight(double Age);
 	void DrawDescentSmoke(double SecondsSinceLock);
 	void PrepareImpactFX();
@@ -163,6 +164,8 @@ private:
 	UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> CloudMIDs;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> ImpactGroundMID;
 	bool bUsesVolumeClouds = false;
+	double ClientFlightAge = -1.;
+	bool bReceivedGroundLock = false;
 	TArray<FTransform> PuffTransforms;
 	TArray<FTransform> PreviousPuffTransforms;
 };

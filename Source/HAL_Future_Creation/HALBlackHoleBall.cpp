@@ -15,7 +15,7 @@ bool UHALBlackHoleBallDefinition::ResolveField(FHALBlackHoleConfig& Out) const
 	const auto* Template = FieldClass.GetDefaultObject();
 	if (!Template || FieldClass->HasAnyClassFlags(CLASS_Abstract)
 		|| !FMath::IsWithinInclusive(RadiusScale, .05f, 1.f) || !FMath::IsWithinInclusive(StrengthScale, .05f, 1.f)
-		|| !FMath::IsWithinInclusive(DurationScale, .05f, 1.f)) { return false; }
+		|| !FMath::IsWithinInclusive(DurationScale, .05f, 1.f) || !FMath::IsWithinInclusive(ExpansionTimeScale, .05f, 1.f)) { return false; }
 	Out = Template->GetBlackHoleConfig();
 	if (!Out.IsValid()) { return false; }
 	Out.MaximumRadius = FMath::Max(1.f, Out.MaximumRadius * RadiusScale);
@@ -29,7 +29,7 @@ bool UHALBlackHoleBallDefinition::ResolveField(FHALBlackHoleConfig& Out) const
 	Out.DragGripMultiplier = FMath::Lerp(1.f, Out.DragGripMultiplier, StrengthScale);
 	Out.DriveBendStrength *= StrengthScale;
 	const bool bHasPulses = Out.DurationSeconds > Out.PulseInterval;
-	Out.ExpansionSeconds *= DurationScale;
+	Out.ExpansionSeconds *= DurationScale * ExpansionTimeScale;
 	Out.DurationSeconds = FMath::Max(.01f, Out.DurationSeconds * DurationScale);
 	if (bHasPulses) { Out.PulseInterval = FMath::Clamp(Out.DurationSeconds * .5f, .1f, Out.PulseInterval); }
 	return Out.IsValid();
@@ -40,7 +40,7 @@ bool UHALBlackHoleBallDefinition::Validate(FString& Error) const
 	if (!Super::Validate(Error)) { return false; }
 	FHALBlackHoleConfig Tuned;
 	if (ResolveField(Tuned)) { return true; }
-	Error = TEXT("Select a valid black hole field and set its radius, strength and duration scales within 0.05..1.");
+	Error = TEXT("Select a valid black hole field and set its radius, strength, duration and expansion time scales within 0.05..1.");
 	return false;
 }
 
@@ -65,7 +65,8 @@ FVector AHALBlackHoleBall::GroundPoint(AActor* Struck, const FVector& Contact, c
 {
 	const float Radius = PhysicsRoot->GetScaledSphereRadius();
 	const bool bVehicle = Struck && Struck->FindComponentByClass<UVehicleHealthComponent>();
-	const FVector Point = bVehicle ? Contact : Contact + Normal.GetSafeNormal2D() * (Radius * .15f);
+	// A rear bumper can already be metres behind the chassis when the field starts expanding.
+	const FVector Point = bVehicle ? Struck->GetActorLocation() : Contact + Normal.GetSafeNormal2D() * (Radius * .15f);
 	const FString Map = UWorld::RemovePIEPrefix(GetWorld()->GetOutermost()->GetName());
 	const auto* GroundRules = GetDefault<UHALMatchBallSettings>()->Arenas.FindByPredicate([&Map](const FHALMatchBallArena& Entry)
 	{ return Entry.MatchMap.ToSoftObjectPath().GetLongPackageName() == Map && Entry.IsValid(); });

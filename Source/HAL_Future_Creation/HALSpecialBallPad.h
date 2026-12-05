@@ -30,7 +30,8 @@ public:
 	UPROPERTY(EditAnywhere, Category="Supply", meta=(ClampMin=".1", ClampMax="600", Units="s")) float FirstDropSeconds = 15.f;
 	/** Game seconds between deliveries across the whole arena. */
 	UPROPERTY(EditAnywhere, Category="Supply", meta=(ClampMin=".1", ClampMax="600", Units="s")) float DropInterval = 25.f;
-	UPROPERTY(EditAnywhere, Category="Supply", meta=(ClampMin=".1", ClampMax="20", Units="s")) float WarningSeconds = 1.5f;
+	/** Portion of the supply interval during which the chosen pad visibly charges before delivery. */
+	UPROPERTY(EditAnywhere, Category="Supply", meta=(ClampMin=".1", ClampMax="20", Units="s")) float WarningSeconds = 3.f;
 	/** Wait this long for an occupied site before skipping the turn. */
 	UPROPERTY(EditAnywhere, Category="Supply", meta=(ClampMin="0", ClampMax="10", Units="s")) float BlockedGrace = 2.f;
 	/** Each distinct enabled ball appears once per bag of successful drops. */

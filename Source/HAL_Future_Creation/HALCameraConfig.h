@@ -20,6 +20,24 @@ struct HAL_FUTURE_CREATION_API FHALCameraTargetRule
 	float Evaluate(float Distance) const;
 };
 
+USTRUCT(BlueprintType)
+struct HAL_FUTURE_CREATION_API FHALCameraDriveLookAhead
+{
+	GENERATED_BODY()
+	/** Ground speed at which forward framing starts to fade in. */
+	UPROPERTY(EditAnywhere, Category="Look Ahead", meta=(ClampMin="0", ClampMax="299", Units="km/h")) float StartSpeedKmh = 20.f;
+	/** Ground speed at which the full prediction time is used. Must exceed StartSpeedKmh. */
+	UPROPERTY(EditAnywhere, Category="Look Ahead", meta=(ClampMin="1", ClampMax="300", Units="km/h")) float FullSpeedKmh = 70.f;
+	/** Time to look along the direction of travel at full speed. Zero disables driving look-ahead. */
+	UPROPERTY(EditAnywhere, Category="Look Ahead", meta=(ClampMin="0", ClampMax="1", Units="s")) float PredictionSeconds = .25f;
+	/** Maximum lead from neutral framing as a percentage of the effective viewport along each axis. */
+	UPROPERTY(EditAnywhere, Category="Look Ahead", meta=(ClampMin="0", ClampMax="25", Units="Percent")) float MaxScreenPercent = 10.f;
+	/** Velocity filter time constant for acceleration and direction changes. */
+	UPROPERTY(EditAnywhere, Category="Look Ahead", meta=(ClampMin="0.01", ClampMax="2", Units="s")) float ResponseSeconds = .18f;
+	/** Velocity filter time constant as the car slows down. */
+	UPROPERTY(EditAnywhere, Category="Look Ahead", meta=(ClampMin="0.01", ClampMax="2", Units="s")) float BrakeResponseSeconds = .25f;
+};
+
 /** Canonical camera profile, including horizontal FOV and base distance. All runtime state is local. */
 UCLASS(BlueprintType)
 class HAL_FUTURE_CREATION_API UHALCameraConfig : public UDataAsset
@@ -34,6 +52,7 @@ public:
 	UPROPERTY(EditAnywhere, Category="Targets", meta=(ClampMin="0.1",ClampMax="10")) float OwnWeight = 3;
 	UPROPERTY(EditAnywhere, Category="Targets") FHALCameraTargetRule MainBall;
 	UPROPERTY(EditAnywhere, Category="Targets") FHALCameraTargetRule OtherPlayers;
+	UPROPERTY(EditAnywhere, Category="Framing") FHALCameraDriveLookAhead DriveLookAhead;
 	UPROPERTY(EditAnywhere, Category="Targets", meta=(ClampMin="0.01",ClampMax="2",Units="s")) float WeightResponseSeconds = .2f;
 	UPROPERTY(EditAnywhere, Category="Targets", meta=(ClampMin="0",ClampMax="10000",Units="cm")) float TargetHeightLimit = 800;
 	UPROPERTY(EditAnywhere, Category="Distance", meta=(ClampMin="100",ClampMax="20000",Units="cm")) float MinimumDistance = 600;

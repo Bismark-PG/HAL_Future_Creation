@@ -55,12 +55,18 @@ public:
 	/** Width of the free special-ball badge relative to the shorter side of the local view. */
 	UPROPERTY(Config, EditAnywhere, Category="Presentation", meta=(ClampMin=".025", ClampMax=".07"))
 	float SpecialBadgeScreenFraction = .038f;
+	/** Width of the offscreen delivery icon relative to the shorter side of the local view. */
+	UPROPERTY(Config, EditAnywhere, Category="Presentation", meta=(ClampMin=".025", ClampMax=".10"))
+	float SupplyNoticeScreenFraction = .065f;
 	/** Maximum time a successful offscreen supply drop can be highlighted. Zero disables the edge notice. */
-	UPROPERTY(Config, EditAnywhere, Category="Presentation", meta=(ClampMin="0", ClampMax="5", Units="s"))
-	float SupplyNoticeSeconds = 5.f;
+	UPROPERTY(Config, EditAnywhere, Category="Presentation", meta=(ClampMin="0", ClampMax="15", Units="s"))
+	float SupplyNoticeSeconds = 8.f;
 	/** Bright-to-bright cycles per second on the offscreen delivery icon and direction tip. Zero keeps them steady. */
 	UPROPERTY(Config, EditAnywhere, Category="Presentation", meta=(ClampMin="0", ClampMax="2", Units="Hz"))
-	float SupplyNoticePulseHz = 1.25f;
+	float SupplyNoticePulseHz = 1.5f;
+	/** Lowest color intensity during a pulse. The dark outline stays solid at every phase. */
+	UPROPERTY(Config, EditAnywhere, Category="Presentation", meta=(ClampMin=".15", ClampMax="1"))
+	float SupplyNoticeMinBrightness = .28f;
 	/** Default type for the placeable explosive ball and its development spawn command. */
 	UPROPERTY(Config, EditAnywhere, Category="Special Balls") TSoftObjectPtr<UHALExplosiveBallDefinition> ExplosiveBallType;
 	UPROPERTY(Config, EditAnywhere, Category="Special Balls") TSoftObjectPtr<UHALBlackHoleBallDefinition> BlackHoleBallType;
