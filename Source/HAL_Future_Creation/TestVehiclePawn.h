@@ -76,7 +76,7 @@ public:
 	/** Immutable per-Avatar snapshot; not read back from a mutable source DA during binding. */
 	const FHALVehicleAbilityConfig& GetVehicleAbilityConfig() const { return RuntimeAbilities; }
 	bool IsConfigurationValid() const { return bConfigurationValid && !bLifecycleRetired; }
-	/** GT input intent before control gates; the hook consumes only direction edges from this same pipeline. */
+	/** Game-thread command before per-effect physics restrictions. */
 	FVehicleInputCmd GetVehicleInputIntent() const { return CurrentInputCommand; }
 	/** Receiving an effect is independent from owning input or being allowed to cast a skill. */
 	virtual bool CanReceiveSkillEffects() const;
@@ -87,6 +87,9 @@ public:
 	void NeutralizeInputForMenu();
 	/** Remove only this vehicle's IMC while a local menu owns input. Re-add ignores held keys until release. */
 	void SetMenuInputActive(bool bMenu);
+	void RefreshDrivingControls();
+	void PollHookSelection();
+	bool GetScreenHookAxis(FVector2D& OutAxis) const;
 	/** Stable Avatar/ASC/room ownership, separate from the physics step's ability to drive. */
 	bool IsLocalInputAvatarLinked() const;
 	/** Requires one ready movement sample per binding; temporary recovery cannot undo that initialization. */
@@ -292,6 +295,18 @@ private:
 
 	void OnSteeringInput(const FInputActionValue& Value);
 	void OnSteeringCompleted(const FInputActionValue& Value);
+	void PrepareScreenDriveMapping();
+	void OnScreenStick(const FInputActionValue& Value);
+	void OnScreenStickReleased(const FInputActionValue& Value);
+	void ComposeScreenDrive();
+	float SkillSide(const FVehicleInputCmd& Request) const;
+	FQuat DrivingView() const;
+	UPROPERTY(Transient) TObjectPtr<UInputAction> ScreenDriveAction;
+	UPROPERTY(Transient) TObjectPtr<UInputMappingContext> ScreenDriveContext;
+	TWeakObjectPtr<class UEnhancedInputLocalPlayerSubsystem> DrivingInputSubsystem;
+	FVector2D ScreenStick = FVector2D::ZeroVector;
+	float ManualSteering = 0.f, ManualThrottle = 0.f, LastScreenTurnSide = 1.f;
+	bool bScreenContextActive = false, bRequireStickCenter = false;
 	void OnThrottleStarted(const FInputActionValue& Value);
 	void OnThrottleCompleted(const FInputActionValue& Value);
 	void OnBrakeStarted(const FInputActionValue& Value);

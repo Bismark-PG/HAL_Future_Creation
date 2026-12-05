@@ -475,7 +475,7 @@ void UArcadeVehicleMovementComponent::SimulateVehicleStep(const FVehicleNetInput
 	const bool HadArc=SideShiftTurn.Activation==Shift.Activation&&SideShiftTurn.ArcFrames>0;
 #endif
 	bSideShiftTurnSteering=SideShiftTurn.Update(Shift,CurrentMovementServerFrame,GroundProbeRotation.Rotator().Yaw,FVector::DotProduct(PhysicsHandle->W(),GroundNormal),
-		InputCommand.Steering,InputCommand.bHandbrake,DeltaTime,SideShiftTurnAcceleration,BodyTransform.GetLocation(),RecoilDeltaVelocity);
+		InputCommand.LateralIntent(),InputCommand.bHandbrake,DeltaTime,SideShiftTurnAcceleration,BodyTransform.GetLocation(),RecoilDeltaVelocity);
 	const bool bArc=SideShiftTurn.IsArcDriving(Shift,CurrentMovementServerFrame);
 #if !UE_BUILD_SHIPPING
 	if(!HadArc&&bArc&&CVarHALSideShiftArcLog.GetValueOnAnyThread())
@@ -495,7 +495,7 @@ void UArcadeVehicleMovementComponent::SimulateVehicleStep(const FVehicleNetInput
 		ContactDriveUp = GroundNormal;
 		const bool bReverse = InputCommand.Brake > KINDA_SMALL_NUMBER;
 		if ((bReverse || InputCommand.Throttle > KINDA_SMALL_NUMBER) && (!bReverse || ForwardSpeed <= ReverseEngageSpeed)
-			&& FMath::Abs(InputCommand.Steering) >= WallEscapeMinimumSteering
+			&& FMath::Abs(InputCommand.LateralIntent()) >= WallEscapeMinimumSteering
 			&& FVector::VectorPlaneProject(Velocity, GroundNormal).SizeSquared() <= FMath::Square(ContactDriving.JamMaxSpeed))
 		{
 			RequestedContactYaw = InputCommand.Steering * (bReverse ? -1.f : 1.f) * ContactDriving.JamYawRate;
@@ -1387,6 +1387,13 @@ void UArcadeVehicleMovementComponent::ApplyLateralGrip(
 		RightDirection * GripAcceleration, false, true, true);
 }
 
+float UArcadeVehicleMovementComponent::SteeringTravelSign(float ForwardSpeedCmS, bool bHandbrake) const
+{
+	// A small wall rebound should not invert a stationary handbrake pivot.
+	const float Threshold = bHandbrake ? -FMath::Max(0.f, HandbrakeReverseSteeringSpeed) : 0.f;
+	return ForwardSpeedCmS < Threshold ? -1.f : 1.f;
+}
+
 void UArcadeVehicleMovementComponent::ApplySteering(
 	FBodyInstance& Body,
 	const FVector& GroundNormal,
@@ -1423,11 +1430,7 @@ void UArcadeVehicleMovementComponent::ApplySteering(
 		SteeringAuthority *= FMath::Lerp(1.0f, HAL_DRIVE_VALUE(HighSpeedSteeringScale), HighSpeedAlpha);
 	}
 
-	// A small wall rebound should not invert a stationary handbrake pivot.
-	const float ReverseSteeringThreshold = InputCommand.bHandbrake
-		? -FMath::Max(0.0f, HandbrakeReverseSteeringSpeed)
-		: 0.0f;
-	const float TravelDirection = CurrentForwardSpeed < ReverseSteeringThreshold ? -1.0f : 1.0f;
+	const float TravelDirection = SteeringTravelSign(CurrentForwardSpeed, InputCommand.bHandbrake);
 	const float SteeringMultiplier = InputCommand.bHandbrake ? HandbrakeSteeringMultiplier : 1.0f;
 	const float OverdriveSteering = CurrentMovement.Overdrive.SteeringAt(CurrentMovementServerFrame);
 	const float DampingRate = InputCommand.bHandbrake ? HAL_DRIVE_VALUE(HandbrakeYawDampingRate) : HAL_DRIVE_VALUE(YawDampingRate);

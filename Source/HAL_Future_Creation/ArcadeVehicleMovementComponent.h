@@ -81,6 +81,8 @@ public:
 	bool QueueMovementParameters(const FHALMovementSnapshot& Value);
 	void ReceiveAnnouncedSideShift(const FHALMovementSnapshot& Definition);
 	FHALMovementStatus GetMovementEffectStatus() const;
+	bool BrakeEngagesReverse(float ForwardSpeedCmS) const { return ForwardSpeedCmS <= ReverseEngageSpeed; }
+	float SteeringTravelSign(float ForwardSpeedCmS, bool bHandbrake) const;
 	/** Thread-safe copy of the last actually consumed input; for cosmetic observers only. */
 	FHALVehiclePresentationInput GetPresentationInput() const;
 	/** Authority gameplay query: last physics-consumed driving demand after control permission gates. */

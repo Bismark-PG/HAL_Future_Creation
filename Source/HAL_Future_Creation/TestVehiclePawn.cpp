@@ -453,6 +453,10 @@ void ATestVehiclePawn::SetupPlayerInputComponent(UInputComponent* PlayerInputCom
 		return;
 	}
 
+	PrepareScreenDriveMapping();
+	EnhancedInput->BindAction(ScreenDriveAction,ETriggerEvent::Triggered,this,&ThisClass::OnScreenStick);
+	EnhancedInput->BindAction(ScreenDriveAction,ETriggerEvent::Completed,this,&ThisClass::OnScreenStickReleased);
+	EnhancedInput->BindAction(ScreenDriveAction,ETriggerEvent::Canceled,this,&ThisClass::OnScreenStickReleased);
 	if (SteeringAction)
 	{
 		EnhancedInput->BindAction(SteeringAction, ETriggerEvent::Triggered, this, &ThisClass::OnSteeringInput);
@@ -529,6 +533,8 @@ void ATestVehiclePawn::AddDefaultInputContext()
 		FModifyContextOptions Options;
 		Options.bIgnoreAllPressedKeysUntilRelease=true;
 		InputSubsystem->AddMappingContext(DefaultMappingContext, 0, Options);
+		DrivingInputSubsystem = InputSubsystem;
+		RefreshDrivingControls();
 	}
 }
 
@@ -594,6 +600,12 @@ bool ATestVehiclePawn::ApplyDefinition(bool bPreview)
 
 void ATestVehiclePawn::RemoveDefaultInputContext()
 {
+	if (auto* Subsystem = DrivingInputSubsystem.Get(); Subsystem && bScreenContextActive)
+	{
+		Subsystem->RemoveMappingContext(ScreenDriveContext);
+	}
+	bScreenContextActive = false;
+	DrivingInputSubsystem.Reset();
 	APlayerController* PlayerController = Cast<APlayerController>(GetController());
 	ULocalPlayer* LocalPlayer = PlayerController ? PlayerController->GetLocalPlayer() : nullptr;
 	if (!LocalPlayer)
@@ -624,9 +636,14 @@ void ATestVehiclePawn::OnCameraStickCompleted(const FInputActionValue& Value) { 
 
 void ATestVehiclePawn::PushInputCommand()
 {
-	if (!HALGameFlow::Permissions(GetWorld(),this).bDrive) { CurrentInputCommand.Reset(); }
+	if (bScreenContextActive) { ComposeScreenDrive(); }
+	if (!HALGameFlow::Permissions(GetWorld(),this).bDrive)
+	{
+		CurrentInputCommand.Reset();
+		ManualThrottle = ManualSteering = 0.f;
+	}
 	CurrentInputCommand.Sanitize();
-	HookThrow->ObserveSteering(CurrentInputCommand.Steering);
+	PollHookSelection();
 	SideShift->ObserveHandbrake(CurrentInputCommand.bHandbrake);
 	if ((HasAuthority() || bNetworkPhysicsHistoryActive) && ArcadeMovement)
 	{
@@ -782,6 +799,9 @@ void ATestVehiclePawn::ClientLaunchResult_Implementation(
 void ATestVehiclePawn::ResetInputCommand()
 {
 	CurrentInputCommand.Reset();
+	ManualSteering = ManualThrottle = 0.f;
+	ScreenStick = FVector2D::ZeroVector;
+	LastScreenTurnSide = 1.f;
 	SideShift->ObserveHandbrake(false);
 	if (ArcadeMovement)
 	{
@@ -791,25 +811,25 @@ void ATestVehiclePawn::ResetInputCommand()
 
 void ATestVehiclePawn::OnSteeringInput(const FInputActionValue& Value)
 {
-	CurrentInputCommand.Steering = Value.Get<float>();
+	ManualSteering = CurrentInputCommand.Steering = Value.Get<float>();
 	PushInputCommand();
 }
 
 void ATestVehiclePawn::OnSteeringCompleted(const FInputActionValue& Value)
 {
-	CurrentInputCommand.Steering = 0.0f;
+	ManualSteering = CurrentInputCommand.Steering = 0.0f;
 	PushInputCommand();
 }
 
 void ATestVehiclePawn::OnThrottleStarted(const FInputActionValue& Value)
 {
-	CurrentInputCommand.Throttle = 1.0f;
+	ManualThrottle = CurrentInputCommand.Throttle = 1.0f;
 	PushInputCommand();
 }
 
 void ATestVehiclePawn::OnThrottleCompleted(const FInputActionValue& Value)
 {
-	CurrentInputCommand.Throttle = 0.0f;
+	ManualThrottle = CurrentInputCommand.Throttle = 0.0f;
 	PushInputCommand();
 }
 
@@ -909,11 +929,11 @@ bool ATestVehiclePawn::DispatchAbilityInput(const FVehicleInputCmd& Request)
 	// Discrete gameplay is dispatched once on the GT; it never enters the Chaos history/RPC payload.
 	const auto* State=GetPlayerState<AHALPlayerState>();
 	if(!ASC||!State||!State->AreVehicleAbilitiesReady(this)) { return false; }
-	if(SideShift->UsesPrimary()) { return SideShift->Request(Request.Steering,Request.bHandbrake); }
+	if(SideShift->UsesPrimary()) { return SideShift->Request(SkillSide(Request),Request.bHandbrake); }
 	if (UHALBatarangAbility::ConfigFor(this))
 	{
 		if (ActiveBatarang && ActiveBatarang->GetState().Phase != EHALDartPhase::Pinned) { return false; }
-		const int8 Mirror = Request.Steering < -.15f ? -1 : 1;
+		const int8 Mirror = SkillSide(Request) < -.15f ? -1 : 1;
 		if (HasAuthority()) { ServerBatarangInput_Implementation(Mirror,ActiveBatarang != nullptr,ActiveBatarang); }
 		else { ServerBatarangInput(Mirror,ActiveBatarang != nullptr,ActiveBatarang); }
 		return true;

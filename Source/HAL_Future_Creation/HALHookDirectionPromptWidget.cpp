@@ -112,7 +112,15 @@ int32 UHALHookDirectionPromptWidget::NativePaint(const FPaintArgs& Args, const F
 	if (!PC || !PC->GetLocalPlayer() || !Body || !Input || !Car->GetSteeringAction() || G.GetLocalSize().GetMin()<100) { return Base; }
 	const auto* Hints=PC->GetLocalPlayer()->GetSubsystem<UHALInputHintSubsystem>();
 	const bool Gamepad=Hints && Hints->GetCurrentInputDevice()==EHALInputHintDevice::Gamepad;
-	const auto Glyphs=MappedSteering(*Input,*Car->GetSteeringAction(),Gamepad);
+	FVector2D SideAxis(1,0);
+	auto Glyphs=MappedSteering(*Input,*Car->GetSteeringAction(),Gamepad);
+	FVector2D StickAxis;
+	if (Gamepad && Car->GetScreenHookAxis(StickAxis))
+	{
+		Glyphs.Stick=EKeys::Gamepad_LeftX;
+		Glyphs.StickSign=1;
+		SideAxis=FVector2D(StickAxis.X,-StickAxis.Y);
+	}
 	if (!Glyphs.Stick.IsValid() && !Glyphs.Left.IsValid() && !Glyphs.Right.IsValid()) { return Base; }
 	FVector2D Center;
 	if (!PromptCenter(*PC,*Body,G.GetLocalSize(),Center)) { return Base; }
@@ -143,13 +151,15 @@ int32 UHALHookDirectionPromptWidget::NativePaint(const FPaintArgs& Args, const F
 			Rim.Emplace(Center.X+19.*FMath::Cos(A),Center.Y+4.+9.*FMath::Sin(A));
 		}
 		FSlateDrawElement::MakeLines(E,Base,G.ToPaintGeometry(),Rim,ESlateDrawEffect::None,Ivory,true,1.4f);
-		const FVector2D Cap=Center+FVector2D(AcceptedSide*Glyphs.StickSign*2.,-3.);
+		const FVector2D Cap=Center+SideAxis*(AcceptedSide*Glyphs.StickSign*2.)+FVector2D(0,-3.);
 		Box(Cap,FVector2D(13,12),StickCap);
 		Label(Cap,FText::FromString(Glyphs.Stick==EKeys::Gamepad_LeftX ? TEXT("L") : TEXT("R")),Ivory);
 		for (int8 Side : {-1,1})
 		{
-			const FVector2f Tip(Center.X+Side*32.,Center.Y+1.);
-			TArray<FVector2f> Chevron{Tip+FVector2f(-Side*4,-4),Tip,Tip+FVector2f(-Side*4,4)};
+			const FVector2f Direction(SideAxis*Side);
+			const FVector2f Across(-Direction.Y,Direction.X);
+			const FVector2f Tip=FVector2f(Center)+Direction*27.f;
+			TArray<FVector2f> Chevron{Tip-Direction*4.f-Across*4.f,Tip,Tip-Direction*4.f+Across*4.f};
 			FSlateDrawElement::MakeLines(E,Base+2,G.ToPaintGeometry(),Chevron,ESlateDrawEffect::None,
 				AcceptedSide==Side*Glyphs.StickSign ? Amber : Ivory,true,2.f);
 		}

@@ -294,7 +294,7 @@ void AHALHookThrow::Tick(float Delta)
 		if(Rules.bDrawBounds) { DrawDebugSphere(GetWorld(),TipAt(Now),Rules.HitRadius,12,FColor::Cyan,false,0); }
 	}
 	if(State.Phase==EHALHookPhase::Choosing)
-	{ if(auto* V=Cast<ATestVehiclePawn>(GetOwner())) { V->FindComponentByClass<UHALHookComponent>()->ObserveSteering(V->GetVehicleInputIntent().Steering); } }
+	{ if(auto* V=Cast<ATestVehiclePawn>(GetOwner())) { V->PollHookSelection(); } }
 	if(State.Phase==EHALHookPhase::Choosing || DirectionPrompt) { RefreshDirectionPrompt(Now); }
 	UpdateVisual();
 }

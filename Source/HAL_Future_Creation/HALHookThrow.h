@@ -45,6 +45,8 @@ public:
 	void TargetLost();
 	bool LocksCaster() const;
 	EHALHookPhase GetPhase() const { return State.Phase; }
+	const FVector& GetChoiceRight() const { return State.Right; }
+	float GetChoiceThreshold() const { return Rules.DirectionThreshold; }
 	FGuid GetActivation() const { return State.Activation; }
 	double ServerTime() const;
 	FVector TipAt(double Now) const;

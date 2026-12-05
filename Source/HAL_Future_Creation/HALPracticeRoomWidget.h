@@ -11,6 +11,7 @@ class HAL_FUTURE_CREATION_API UHALPracticeRoomWidget : public UHALMenuWidgetBase
 	GENERATED_BODY()
 public:
 	virtual TSharedRef<SWidget> RebuildWidget() override;
+	virtual void NativeOnInitialized() override;
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
 	virtual void BackMenu() override;
@@ -20,6 +21,8 @@ public:
 	virtual bool HorizontalMenu(int32 Direction) override;
 	/** GameInstance calls this on replicated room changes; the timer still handles late assets/input binding. */
 	void RefreshFromRoomState();
+	FText DrivingOptionLabel() const;
+	UFUNCTION() void ToggleDrivingOption();
 	UFUNCTION(BlueprintPure, Category="UI|Room") FHALRoomView GetRoomView() const;
 	UFUNCTION(BlueprintPure, Category="UI|Room") static FHALRoomPresentation ResolvePresentation(const FHALRoomView& View);
 	/** Register existing Designer children once in Construct. Re-registering the same child is idempotent. */
@@ -50,6 +53,8 @@ private:
 	void RestoreResultsSiblings();
 	void ClearRoomScreens();
 	void RegisterDesignerScreens();
+	void AddDrivingOptionToMenu();
+	UPROPERTY(Transient) TObjectPtr<class UTextBlock> DrivingOptionText;
 	UPROPERTY(Transient) TMap<EHALRoomScreen, TObjectPtr<UUserWidget>> RoomScreens;
 	UPROPERTY(Transient) TObjectPtr<UUserWidget> LocalMenuScreen;
 	UPROPERTY(Transient) TObjectPtr<UUserWidget> ActiveRoomScreen;

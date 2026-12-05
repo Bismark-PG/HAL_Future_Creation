@@ -12,6 +12,6 @@ void UArcadeVehicleMovementComponent::ResolveDragDriveFrame(
 	auto Handle = Body.GetBodyInstanceAsyncPhysicsTickHandle();
 	if (!Handle.IsValid()) { return; }
 	InOutForwardDirection = CurrentMovement.GravityDrive.Bend(
-		Handle->X(), InOutForwardDirection, InputCommand.Steering, CurrentMovementServerFrame);
+		Handle->X(), InOutForwardDirection, InputCommand.LateralIntent(), CurrentMovementServerFrame);
 	InOutForwardSpeed = FVector::DotProduct(Handle->V(), InOutForwardDirection);
 }

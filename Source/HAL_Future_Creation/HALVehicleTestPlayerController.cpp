@@ -1,4 +1,5 @@
 #include "HALVehicleTestPlayerController.h"
+#include "HALDrivingControls.h"
 
 #include "HALVehicleTestGameMode.h"
 #include "HALDynamicCameraComponent.h"
@@ -91,6 +92,10 @@ namespace
 							[SNew(SButton).Tag(TEXT("HALVehicleTest.Camera")).IsFocusable(false)
 								.Text_Lambda([this]{ const auto* PC=Controller.Get(); return FText::FromString(PC && PC->IsObservationCameraActive()?TEXT("Switch to vehicle camera [F2]"):TEXT("Switch to observation camera [F2]")); })
 								.OnClicked_Lambda([this]{ if (auto* PC=Controller.Get()) { PC->ToggleTestCamera(); } return FReply::Handled(); })]
+							+SVerticalBox::Slot().AutoHeight().Padding(0,0,0,8)
+							[SNew(SButton).Tag(TEXT("HALVehicleTest.DrivingMode")).IsFocusable(false)
+								.Text_Lambda([this]{ auto* Options=UHALDrivingControls::For(Controller.Get()); return Options ? Options->OptionLabel() : FText::GetEmpty(); })
+								.OnClicked_Lambda([this]{ if (auto* Options=UHALDrivingControls::For(Controller.Get())) { Options->Toggle(); } return FReply::Handled(); })]
 							+SVerticalBox::Slot().AutoHeight().Padding(0,0,0,8)
 							[SNew(SButton).Tag(TEXT("HALVehicleTest.Focus")).IsFocusable(false).Text(FText::FromString(TEXT("Focus vehicle from the side")))
 								.OnClicked_Lambda([this]{ if (auto* PC=Controller.Get()) { if (!PC->IsObservationCameraActive()) { PC->ToggleTestCamera(); } else { PC->FocusObservationCamera(); } } return FReply::Handled(); })]
