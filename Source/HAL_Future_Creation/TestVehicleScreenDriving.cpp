@@ -84,22 +84,32 @@ void ATestVehiclePawn::ComposeScreenDrive()
 	Cmd.ScreenStickSide = 0.f;
 	Cmd.Steering = ManualSteering;
 	Cmd.Throttle = ManualThrottle;
-	if (!Cmd.bScreenStick) { return; }
+	Cmd.Brake = ManualBrake;
+	if (!Cmd.bScreenStick)
+	{
+		bStickRequestsReverse = false;
+		return;
+	}
 	const FVector Target = HALScreenDrive::GroundDirection(ScreenStick,DrivingView());
 	const FVector Nose = CollisionRoot->GetForwardVector().GetSafeNormal2D();
 	Cmd.ScreenStickSide = FVector::CrossProduct(Nose,Target).Z;
 	if (HookThrow->BlocksActions()) { bRequireStickCenter = true; }
 	if (bRequireStickCenter)
 	{
+		bStickRequestsReverse = false;
 		Cmd.Steering = Cmd.Throttle = Cmd.ScreenStickSide = 0.f;
 		return;
 	}
+	bStickRequestsReverse = HALScreenDrive::WantsStickReverse(Nose, Target, bStickRequestsReverse);
+	const float StickStrength = float(ScreenStick.Size());
+	if (bStickRequestsReverse) { Cmd.Brake = FMath::Max(ManualBrake, StickStrength); }
+	Cmd.Throttle = Cmd.Brake > 0.f ? 0.f : FMath::Max(ManualThrottle, StickStrength);
+
 	const float Speed = CollisionRoot->GetPhysicsLinearVelocity().Dot(Nose);
-	const bool bBrake = Cmd.Brake > 0.f;
-	const bool bReverse = bBrake && ArcadeMovement->BrakeEngagesReverse(Speed);
-	Cmd.Throttle = bBrake ? 0.f : FMath::Max(ManualThrottle, float(ScreenStick.Size()));
+	// Aim the tail from the first braking frame. The movement component selects braking or reverse thrust by speed.
+	const bool bAimWithTail = bStickRequestsReverse || (ManualBrake > 0.f && ArcadeMovement->BrakeEngagesReverse(Speed));
 	const float YawRate = CollisionRoot->GetPhysicsAngularVelocityInDegrees().Z;
-	const float DesiredTurn = HALScreenDrive::Steering(Nose,bReverse ? -Target : Target,YawRate,Cmd.bHandbrake,LastScreenTurnSide);
+	const float DesiredTurn = HALScreenDrive::Steering(Nose,bAimWithTail ? -Target : Target,YawRate,Cmd.bHandbrake,LastScreenTurnSide);
 	Cmd.Steering = DesiredTurn * ArcadeMovement->SteeringTravelSign(Speed,Cmd.bHandbrake);
 }
 

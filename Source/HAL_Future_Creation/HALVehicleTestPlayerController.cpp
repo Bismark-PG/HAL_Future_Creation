@@ -154,8 +154,9 @@ void AHALVehicleTestPlayerController::BeginPlay()
 
 void AHALVehicleTestPlayerController::SetupInputComponent()
 {
-	// The local test panel owns UI input; do not register HAL's room-menu bindings.
+	// Fred uses its own camera and test tools, plus the same local menu keys as the arena.
 	APlayerController::SetupInputComponent();
+	BindLocalMenuKeys();
 #if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
 	InputComponent->BindKey(EKeys::F6,IE_Pressed,this,&ThisClass::HALDriveTuner);
 	InputComponent->BindKey(EKeys::F5,IE_Pressed,this,&ThisClass::HALDriveCompare);

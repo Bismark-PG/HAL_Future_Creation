@@ -640,7 +640,8 @@ void ATestVehiclePawn::PushInputCommand()
 	if (!HALGameFlow::Permissions(GetWorld(),this).bDrive)
 	{
 		CurrentInputCommand.Reset();
-		ManualThrottle = ManualSteering = 0.f;
+		ManualThrottle = ManualSteering = ManualBrake = 0.f;
+		bStickRequestsReverse = false;
 	}
 	CurrentInputCommand.Sanitize();
 	PollHookSelection();
@@ -799,8 +800,9 @@ void ATestVehiclePawn::ClientLaunchResult_Implementation(
 void ATestVehiclePawn::ResetInputCommand()
 {
 	CurrentInputCommand.Reset();
-	ManualSteering = ManualThrottle = 0.f;
+	ManualSteering = ManualThrottle = ManualBrake = 0.f;
 	ScreenStick = FVector2D::ZeroVector;
+	bStickRequestsReverse = false;
 	LastScreenTurnSide = 1.f;
 	SideShift->ObserveHandbrake(false);
 	if (ArcadeMovement)
@@ -835,13 +837,13 @@ void ATestVehiclePawn::OnThrottleCompleted(const FInputActionValue& Value)
 
 void ATestVehiclePawn::OnBrakeStarted(const FInputActionValue& Value)
 {
-	CurrentInputCommand.Brake = 1.0f;
+	ManualBrake = CurrentInputCommand.Brake = 1.0f;
 	PushInputCommand();
 }
 
 void ATestVehiclePawn::OnBrakeCompleted(const FInputActionValue& Value)
 {
-	CurrentInputCommand.Brake = 0.0f;
+	ManualBrake = CurrentInputCommand.Brake = 0.0f;
 	PushInputCommand();
 }
 

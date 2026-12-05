@@ -305,7 +305,8 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UInputMappingContext> ScreenDriveContext;
 	TWeakObjectPtr<class UEnhancedInputLocalPlayerSubsystem> DrivingInputSubsystem;
 	FVector2D ScreenStick = FVector2D::ZeroVector;
-	float ManualSteering = 0.f, ManualThrottle = 0.f, LastScreenTurnSide = 1.f;
+	float ManualSteering = 0.f, ManualThrottle = 0.f, ManualBrake = 0.f, LastScreenTurnSide = 1.f;
+	bool bStickRequestsReverse = false;
 	bool bScreenContextActive = false, bRequireStickCenter = false;
 	void OnThrottleStarted(const FInputActionValue& Value);
 	void OnThrottleCompleted(const FInputActionValue& Value);

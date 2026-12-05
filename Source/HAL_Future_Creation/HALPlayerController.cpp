@@ -1,6 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "HALPlayerController.h"
+#include "HALDrivingMenuWidget.h"
+#include "HALVehicleTestPlayerController.h"
+#include "Engine/LocalPlayer.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Framework/Application/SlateUser.h"
 #include "HALSpecialBall.h"
 #include "HALBlackHoleBall.h"
 #include "HALMeteorBall.h"
@@ -91,6 +96,10 @@ void AHALPlayerController::SetupInputComponent()
 #if WITH_EDITOR
 	InputComponent->BindKey(EKeys::F7,IE_Pressed,this,&ThisClass::HALCameraTuner);
 #endif
+	BindLocalMenuKeys();
+}
+void AHALPlayerController::BindLocalMenuKeys()
+{
 	InputComponent->BindKey(EKeys::Tab,IE_Pressed,this,&ThisClass::HandleRoomMenuTab);
 	InputComponent->BindKey(EKeys::Escape,IE_Pressed,this,&ThisClass::ToggleRoomMenu);
 	InputComponent->BindKey(EKeys::Gamepad_Special_Right,IE_Pressed,this,&ThisClass::ToggleRoomMenu);
@@ -107,13 +116,63 @@ bool AHALPlayerController::WantsRoomMenu() const
 }
 void AHALPlayerController::ToggleRoomMenu()
 {
+	if (!IsLocalController() || !GetLocalPlayer()) { return; }
+	if (LocalDrivingMenu) { CloseLocalDrivingMenu(true); return; }
 	const auto* S = GetWorld() ? GetWorld()->GetGameState<AHALMatchGameState>() : nullptr;
+	if (!S) { return; }
+	if (!S->GetRoom()->GetData().bPracticeRoom)
+	{
+		OpenLocalDrivingMenu();
+		return;
+	}
 	const auto* PS = GetPlayerState<AHALPlayerState>();
-	if (IsLocalController() && S && S->GetRoom()->GetData().bPracticeRoom && PS && PS->GetRoomData().Phase == EHALRoomPlayerPhase::Ready)
+	if (PS && PS->GetRoomData().Phase == EHALRoomPlayerPhase::Ready)
 	{
 		const auto Phase=S->GetRoom()->GetData().Phase;
-		if (Phase==EHALRoomPhase::Open || Phase==EHALRoomPhase::Playing) { bRoomMenuOpen = !bRoomMenuOpen; }
+		if (Phase==EHALRoomPhase::Open || Phase==EHALRoomPhase::Playing)
+		{
+			bRoomMenuOpen = !bRoomMenuOpen;
+			RefreshRoomUI();
+		}
 	}
+}
+
+void AHALPlayerController::OpenLocalDrivingMenu()
+{
+	auto* Menu = CreateWidget<UHALDrivingMenuWidget>(this, UHALDrivingMenuWidget::StaticClass());
+	if (!Menu || !Menu->AddToPlayerScreen(300)) { return; }
+	LocalDrivingMenu = Menu;
+	if (auto* TestPC = Cast<AHALVehicleTestPlayerController>(this)) { TestPC->FinishCameraNavigation(); }
+	bCursorBeforeDrivingMenu = bShowMouseCursor;
+	if (const auto User = GetLocalPlayer()->GetSlateUser()) { FocusBeforeDrivingMenu = User->GetFocusedWidget(); }
+	if (auto* Vehicle = GetPawn<ATestVehiclePawn>()) { Vehicle->SetMenuInputActive(true); }
+	bShowMouseCursor = true;
+	FInputModeUIOnly Mode;
+	Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock).SetWidgetToFocus(Menu->InitialFocus());
+	SetInputMode(Mode);
+	Menu->FocusMenu();
+}
+
+void AHALPlayerController::CloseLocalDrivingMenu(bool bRestoreInput)
+{
+	if (!LocalDrivingMenu) { return; }
+	LocalDrivingMenu->RemoveFromParent();
+	LocalDrivingMenu = nullptr;
+	if (bRestoreInput && GetLocalPlayer())
+	{
+		bShowMouseCursor = bCursorBeforeDrivingMenu;
+		if (bShowMouseCursor)
+		{
+			FInputModeGameAndUI Mode;
+			Mode.SetHideCursorDuringCapture(false).SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock)
+				.SetWidgetToFocus(FocusBeforeDrivingMenu.Pin());
+			SetInputMode(Mode);
+		}
+		else { SetInputMode(FInputModeGameOnly()); }
+		FlushPressedKeys();
+		if (auto* Vehicle = GetPawn<ATestVehiclePawn>()) { Vehicle->SetMenuInputActive(false); }
+	}
+	FocusBeforeDrivingMenu.Reset();
 }
 
 void AHALPlayerController::BeginPlay()
@@ -159,6 +218,7 @@ void AHALPlayerController::CreateLocalDebugWidgets()
 
 void AHALPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	CloseLocalDrivingMenu(false);
 #if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
 	EndDriveTuning(false);
 #endif
@@ -261,7 +321,10 @@ void AHALPlayerController::RefreshRoomUI()
 {
 	const auto* S = GetWorld() ? GetWorld()->GetGameState<AHALMatchGameState>() : nullptr;
 	if (IsLocalController() && !IsActorBeingDestroyed() && !GetWorld()->bIsTearingDown && S && S->GetRoom()->GetData().bPracticeRoom)
-	{ if (auto* GI = GetGameInstance<UHALNetworkGameInstance>()) { GI->ShowPracticeRoom(this); EnsureMatchHUD(); } }
+	{
+		CloseLocalDrivingMenu(true);
+		if (auto* GI = GetGameInstance<UHALNetworkGameInstance>()) { GI->ShowPracticeRoom(this); EnsureMatchHUD(); }
+	}
 }
 
 void AHALPlayerController::EnsureMatchHUD()

@@ -60,6 +60,7 @@ public:
 	bool IsRoomRequestPending() const;
 	bool WantsRoomMenu() const;
 	void ToggleRoomMenu();
+	bool IsLocalDrivingMenuOpen() const { return LocalDrivingMenu != nullptr; }
 	UFUNCTION(BlueprintPure, Category="Match|Spectator") bool IsRoundSpectating() const;
 	UFUNCTION(BlueprintPure, Category="Match|Spectator") int32 GetSpectatedPlayerNumber() const { return SpectatedNumber; }
 	UFUNCTION(BlueprintCallable, Category="Match|Spectator") void CycleSpectatedPlayer(int32 Direction);
@@ -135,6 +136,7 @@ public:
 	void HALClearMovementBoost();
 
 protected:
+	void BindLocalMenuKeys();
 	/** Optional Designer subclass. None uses the native countdown-only HUD. */
 	UPROPERTY(EditDefaultsOnly, Category="Match|UI") TSubclassOf<UHALMatchHUDWidget> MatchHUDClass;
 private:
@@ -161,6 +163,11 @@ private:
 	bool bUIOnlyBeforeTuner = false;
 #endif
 	void HandleRoomMenuTab();
+	void OpenLocalDrivingMenu();
+	void CloseLocalDrivingMenu(bool bRestoreInput);
+	UPROPERTY(Transient) TObjectPtr<class UHALDrivingMenuWidget> LocalDrivingMenu;
+	TWeakPtr<SWidget> FocusBeforeDrivingMenu;
+	bool bCursorBeforeDrivingMenu = false;
 	void EnsureMatchHUD();
 	void RemoveMatchHUD();
 	UPROPERTY(Transient) TObjectPtr<UHALMatchHUDWidget> MatchHUD;

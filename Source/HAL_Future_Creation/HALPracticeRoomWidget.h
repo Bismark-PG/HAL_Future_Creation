@@ -54,6 +54,8 @@ private:
 	void ClearRoomScreens();
 	void RegisterDesignerScreens();
 	void AddDrivingOptionToMenu();
+	UPROPERTY(Transient) TObjectPtr<UUserWidget> DrivingOptionMenu;
+	UPROPERTY(Transient) TObjectPtr<class UButton> DrivingOptionButton;
 	UPROPERTY(Transient) TObjectPtr<class UTextBlock> DrivingOptionText;
 	UPROPERTY(Transient) TMap<EHALRoomScreen, TObjectPtr<UUserWidget>> RoomScreens;
 	UPROPERTY(Transient) TObjectPtr<UUserWidget> LocalMenuScreen;

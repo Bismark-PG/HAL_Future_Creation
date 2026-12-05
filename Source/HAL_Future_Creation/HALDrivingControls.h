@@ -36,6 +36,7 @@ namespace HALScreenDrive
 	/** Positive X is screen right, positive Y is screen up. */
 	FVector GroundDirection(FVector2D Stick, const FQuat& View);
 	FVector2D ScreenAxes(const FVector& WorldDirection, const FQuat& View);
+	bool WantsStickReverse(const FVector& UnitNose, const FVector& StickTarget, bool bWasReversing);
 	float Steering(const FVector& Nose, const FVector& Target, float YawRateDegrees,
 		bool bHandbrake, float& InOutTurnSide);
 }

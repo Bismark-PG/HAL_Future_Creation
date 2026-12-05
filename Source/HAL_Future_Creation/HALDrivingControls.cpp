@@ -46,7 +46,7 @@ void UHALDrivingControls::SetScreenDriving(bool bEnabled)
 FText UHALDrivingControls::OptionLabel()
 {
 	return UsesScreenDriving()
-		? NSLOCTEXT("HALDrivingControls", "Screen", "パッド操作　画面方向（スティックで加速）")
+		? NSLOCTEXT("HALDrivingControls", "Screen", "パッド操作　画面方向")
 		: NSLOCTEXT("HALDrivingControls", "Classic", "パッド操作　ハンドル");
 }
 
@@ -71,6 +71,14 @@ FVector2D HALScreenDrive::ScreenAxes(const FVector& WorldDirection, const FQuat&
 	FVector Right, Up;
 	ViewAxes(View, Right, Up);
 	return FVector2D(WorldDirection.Dot(Right), WorldDirection.Dot(Up)).GetSafeNormal();
+}
+
+bool HALScreenDrive::WantsStickReverse(const FVector& UnitNose, const FVector& StickTarget, bool bWasReversing)
+{
+	// Enter within 45 degrees of the tail. Keep reversing out to 60 degrees so small corrections stay in gear.
+	const double TailAlignment = -UnitNose.Dot(StickTarget.GetSafeNormal2D());
+	const double MinAlignment = bWasReversing ? 0.5 : UE_DOUBLE_INV_SQRT_2;
+	return TailAlignment + UE_DOUBLE_SMALL_NUMBER >= MinAlignment;
 }
 
 float HALScreenDrive::Steering(const FVector& Nose, const FVector& Target, float YawRateDegrees,

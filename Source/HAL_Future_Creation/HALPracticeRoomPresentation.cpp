@@ -124,6 +124,13 @@ void UHALPracticeRoomWidget::AddDrivingOptionToMenu()
 	auto* Stack = Cast<UVerticalBox>(Menu->GetWidgetFromName(TEXT("MenuContents")));
 	if (!Stack) { Stack = Cast<UVerticalBox>(Resume->GetParent()); }
 	if (!Stack) { return; }
+	if (auto* Hint = Cast<UTextBlock>(Menu->GetWidgetFromName(TEXT("練習に戻るテキスト"))))
+	{
+		// Both practice and the live round resume in place.
+		if (auto* Label = Cast<UTextBlock>(Resume->GetContent()))
+		{ Label->SetText(NSLOCTEXT("HALDrivingControls","ResumeGame","ゲームに戻る")); }
+		Hint->SetText(NSLOCTEXT("HALDrivingControls","ResumeHint","Esc / Bボタン：ゲームに戻る"));
+	}
 	auto* Button = Cast<UButton>(Menu->GetWidgetFromName(TEXT("DrivingModeButton")));
 	if (!Button)
 	{
@@ -144,6 +151,8 @@ void UHALPracticeRoomWidget::AddDrivingOptionToMenu()
 		OptionSlot->SetPadding(Spacing);
 	}
 	else { DrivingOptionText = Cast<UTextBlock>(Button->GetContent()); }
+	DrivingOptionMenu = Menu;
+	DrivingOptionButton = Button;
 	Button->OnClicked.AddUniqueDynamic(this,&ThisClass::ToggleDrivingOption);
 	if (DrivingOptionText) { DrivingOptionText->SetText(DrivingOptionLabel()); }
 }
