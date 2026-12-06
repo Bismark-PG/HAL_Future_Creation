@@ -36,7 +36,7 @@ void UHALRoomComponent::OnRep_Data()
 		if (Fever && State)
 		{
 			HALSound::Loop(GetOwner(),EHALMatchSound::CrowdLoop,1.f,1.f,true);
-			AHALStageSparkFountain::Celebrate(GetWorld(),Data.Match.FeverStartedAt,true);
+			AHALStageSparkFountain::Celebrate(GetWorld(),Data.Match.FeverStartedAt,AHALStageSparkFountain::ECue::Fever);
 		}
 		if (Fever && State && Fever->CrowdCheer && GetNetMode() != NM_DedicatedServer
 			&& Data.Match.IsFeverBannerVisible(State->GetServerWorldTimeSeconds()))

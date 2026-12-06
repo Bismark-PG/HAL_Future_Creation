@@ -5,6 +5,7 @@
 #include "Misc/FileHelper.h"
 #include "Components/AudioComponent.h"
 #include "Components/DynamicMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Engine/Engine.h"
 #include "EngineUtils.h"
 #include "HAL/FileManager.h"
@@ -49,7 +50,20 @@ namespace
 			{
 				if (!Test.TestNotNull(TEXT("Live audio device"), World->GetAudioDeviceRaw())) { return true; }
 				for (TActorIterator<AHALStageSparkFountain> It(World); It; ++It) { Points.Add(*It); }
-				if (!Test.TestEqual(TEXT("Formal map has four stage points"),Points.Num(),4)) { return true; }
+				if (!Test.TestEqual(TEXT("Formal map has eight fixed stage points"),Points.Num(),8)) { return true; }
+				int32 InfieldCount = 0;
+				for (const auto& Point : Points)
+				{
+					if (!Point->bInfield) { continue; }
+					++InfieldCount;
+					if (InfieldPair == INDEX_NONE) { InfieldPair = Point->Pair; }
+					Test.TestEqual(TEXT("All infield nozzles share one Fever beat"), Point->Pair, InfieldPair);
+					const auto* Nozzle = Point->FindComponentByClass<UStaticMeshComponent>();
+					Test.TestTrue(TEXT("Infield has a visible, non-blocking nozzle"),
+						Nozzle && Nozzle->GetStaticMesh() && Nozzle->GetCollisionEnabled() == ECollisionEnabled::NoCollision);
+				}
+				Test.TestEqual(TEXT("Formal map has four infield nozzles"), InfieldCount, 4);
+				Test.TestTrue(TEXT("The shared infield Fever beat is valid"), InfieldPair == 0 || InfieldPair == 1);
 				FHALRoundTravel Seed;
 				Seed.Config=LoadObject<UHALRoomConfig>(nullptr,TEXT("/Game/Data/Gameflow/DA_Room_Development.DA_Room_Development"));
 				Seed.RoundId=1;
@@ -76,14 +90,16 @@ namespace
 			else if (Step==1 && Now-Started>=.58)
 			{
 				Test.TestEqual(TEXT("Opening volley has four visible jets"),ActiveJets(),4);
+				Test.TestEqual(TEXT("Opening uses grandstand jets only"),ActiveJets(true),0);
 				FScreenshotRequest::RequestScreenshot(Directory/TEXT("Opening.png"),false,false);
 				++Step;
 			}
 			else if (Step==2 && Now-Started>=2.5)
 			{
 				Test.TestEqual(TEXT("Opening jets have finished"),ActiveJets(),0);
-				auto* Seat=Points[0].Get();
-				auto Pos=Seat->GetActorLocation()+Seat->GetActorForwardVector()*1080.;
+				auto* Seat=AHALStageSparkFountain::NearestInfield(World, Original.GetLocation());
+				if (!Test.TestNotNull(TEXT("Knockout fixture"), Seat)) { return true; }
+				auto Pos=Seat->GetActorLocation()+FVector(350.,480.,0.);
 				Pos.Z=Original.GetLocation().Z;
 				Car->SetActorLocation(Pos,false,nullptr,ETeleportType::TeleportPhysics);
 				PC->SetViewTarget(Car);
@@ -101,14 +117,16 @@ namespace
 				FeverAt=Now;
 				++Step;
 			}
-			else if (Step==4 && Now-FeverAt>=.15)
+			else if (Step==4 && Now-FeverAt>=.30)
 			{
-				Test.TestEqual(TEXT("Only the first pair leads Fever"),ActiveJets(),2);
+				const int32 ExpectedInfield = InfieldPair == 0 ? 4 : 0;
+				Test.TestEqual(TEXT("The early Fever beat plays exactly the selected infield group"), ActiveJets(true), ExpectedInfield);
+				Test.TestEqual(TEXT("The first grandstand pair opens Fever"), ActiveJets(), ExpectedInfield + 2);
 				++Step;
 			}
-			else if (Step==5 && Now-FeverAt>=.83)
+			else if (Step==5 && Now-FeverAt>=.76)
 			{
-				Test.TestEqual(TEXT("Second Fever pair has joined"),ActiveJets(),4);
+				Test.TestEqual(TEXT("Both grandstand pairs and all infield nozzles are visible"),ActiveJets(),8);
 				FScreenshotRequest::RequestScreenshot(Directory/TEXT("Fever.png"),false,false);
 				Game->GetRoom()->SetMatchData(Game->GetRoom()->GetData().Match);
 				++Step;
@@ -127,11 +145,27 @@ namespace
 					Test.TestFalse(TEXT("Crowd loop ended with the match"),
 						Voice->IsPlaying() && Voice->Sound && Voice->Sound->GetName()==TEXT("SW_CrowdLoop"));
 				}
-				UAudioMixerBlueprintLibrary::StopRecordingOutput(World,EAudioRecordingExportType::WavFile,TEXT("StageMix"),Directory);
-				Car->SetActorTransform(Original,false,nullptr,ETeleportType::TeleportPhysics);
+				const double ServerTime = Game->GetServerWorldTimeSeconds();
+				Game->MulticastEliminationFireworks(ServerTime - 5.);
+				for (const auto& Point : Points) { Test.TestFalse(TEXT("Stale knockout cue is ignored"), Point->IsActorTickEnabled()); }
+				Game->MulticastEliminationFireworks(ServerTime);
+				Game->MulticastEliminationFireworks(ServerTime);
+				PreviewAt = Now;
 				++Step;
 			}
-			else if (Step==8 && Now-FeverAt>=4.2)
+			else if (Step==8 && Now-PreviewAt>=.52)
+			{
+				Test.TestEqual(TEXT("A knockout fires all four infield nozzles"),ActiveJets(true),4);
+				Test.TestEqual(TEXT("Grandstands stay idle on a knockout"),ActiveJets(),4);
+				FScreenshotRequest::RequestScreenshot(Directory/TEXT("Knockout.png"),false,false);
+				++Step;
+			}
+			else if (Step==9 && Now-PreviewAt>=1.65)
+			{
+				UAudioMixerBlueprintLibrary::StopRecordingOutput(World,EAudioRecordingExportType::WavFile,TEXT("StageMix"),Directory);
+				++Step;
+			}
+			else if (Step==10 && Now-PreviewAt>=2.1)
 			{
 				const FString File=Directory/TEXT("StageMix.wav");
 				if (IFileManager::Get().GetTimeStamp(*File)<RecordingSince) { return false; }
@@ -150,6 +184,42 @@ namespace
 				}
 				Test.TestTrue(TEXT("Master mix contains audible signal; use au.DisableAppVolume 1 for a background window"),FMath::Sqrt(Energy/Count)>.001);
 				Test.TestEqual(TEXT("Master mix has headroom"),Clipped,0);
+				PC->ConsoleCommand(TEXT("hal.Fireworks"),false);
+				PC->ConsoleCommand(TEXT("hal.Fireworks here"),false);
+				PreviewAt = Now;
+				++Step;
+			}
+			else if (Step==11 && Now-PreviewAt>=.64)
+			{
+				int32 Live = 0;
+				for (TActorIterator<AHALStageSparkFountain> It(World); It; ++It) { ++Live; }
+				Test.TestEqual(TEXT("Repeated camera preview reuses one temporary fountain"),Live,9);
+				Test.TestEqual(TEXT("Camera preview leaves fixed points idle"),ActiveJets(),0);
+				FScreenshotRequest::RequestScreenshot(Directory/TEXT("Preview.png"),false,false);
+				++Step;
+			}
+			else if (Step==12 && Now-PreviewAt>=2.5)
+			{
+				int32 Live = 0;
+				for (TActorIterator<AHALStageSparkFountain> It(World); It; ++It) { ++Live; }
+				Test.TestEqual(TEXT("Camera preview has cleaned up"),Live,8);
+				PC->ConsoleCommand(TEXT("hal.Fireworks ko"),false);
+				PreviewAt = Now;
+				++Step;
+			}
+			else if (Step==13 && Now-PreviewAt>=.45)
+			{
+				Test.TestEqual(TEXT("Console knockout previews all four fixed infield nozzles"), ActiveJets(true), 4);
+				Test.TestEqual(TEXT("Console knockout uses infield nozzles only"), ActiveJets(), 4);
+				PC->ConsoleCommand(TEXT("hal.Fireworks fever"),false);
+				PreviewAt = Now;
+				++Step;
+			}
+			else if (Step==14 && Now-PreviewAt>=.76)
+			{
+				Test.TestEqual(TEXT("Console Fever previews all eight installed points"), ActiveJets(), 8);
+				Test.TestTrue(TEXT("Preview preserves actual match phase"), Game->GetMatchPhase()==EHALMatchPhase::Finished);
+				Car->SetActorTransform(Original,false,nullptr,ETeleportType::TeleportPhysics);
 				CheckCastCleanup(*Car);
 				return true;
 			}
@@ -205,22 +275,24 @@ namespace
 			}
 			else { Test.AddError(TEXT("Missing official smoke skill")); }
 		}
-		int32 ActiveJets() const
+		int32 ActiveJets(bool bInfieldOnly = false) const
 		{
 			int32 Count=0;
 			for (const auto& Point : Points)
 			{
-				auto* Jet=Point.IsValid() ? Point->FindComponentByClass<UDynamicMeshComponent>() : nullptr;
+				if (!Point.IsValid() || (bInfieldOnly && !Point->bInfield)) { continue; }
+				auto* Jet=Point->FindComponentByClass<UDynamicMeshComponent>();
 				if (Jet && Jet->GetDynamicMesh()->GetTriangleCount()>0) { ++Count; }
 			}
 			return Count;
 		}
 		FAutomationTestBase& Test;
-		const FString Directory=FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir()/TEXT("MatchAudio/StagePlayback"));
+		const FString Directory=FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir()/TEXT("Diagnostics/InfieldFireworks/Playback"));
 		TArray<TWeakObjectPtr<AHALStageSparkFountain>> Points;
+		int32 InfieldPair = INDEX_NONE;
 		FTransform Original;
 		FDateTime RecordingSince;
-		double Deadline=FPlatformTime::Seconds()+85., Started=0., FeverAt=0.;
+		double Deadline=FPlatformTime::Seconds()+85., Started=0., FeverAt=0., PreviewAt=0.;
 		int32 Step=0;
 	};
 }

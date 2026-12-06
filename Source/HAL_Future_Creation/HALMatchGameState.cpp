@@ -63,7 +63,12 @@ void AHALMatchGameState::OnRep_MatchPhase()
 	OnMatchPhaseChanged.Broadcast(MatchPhase);
 }
 
+void AHALMatchGameState::MulticastEliminationFireworks_Implementation(double ServerStart)
+{
+	AHALStageSparkFountain::Celebrate(GetWorld(),ServerStart,AHALStageSparkFountain::ECue::Elimination);
+}
+
 void AHALMatchGameState::OnRep_PlayingStartedAt()
 {
-	if (MatchPhase==EHALMatchPhase::Playing) { AHALStageSparkFountain::Celebrate(GetWorld(),PlayingStartedAt,false); }
+	if (MatchPhase==EHALMatchPhase::Playing) { AHALStageSparkFountain::Celebrate(GetWorld(),PlayingStartedAt,AHALStageSparkFountain::ECue::Kickoff); }
 }

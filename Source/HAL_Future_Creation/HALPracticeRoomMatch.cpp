@@ -112,6 +112,7 @@ void AHALPracticeRoomGameMode::PollMatchRules()
 	if (R->GetData().Phase!=EHALRoomPhase::Playing) { return; }
 	TGuardValue<bool> Guard(bEvaluatingMatch,true);
 	TArray<TWeakObjectPtr<ATestVehiclePawn>> Retiring;
+	bool bPlayEliminationFireworks = false;
 	int32 DeathBatch=0;
 	for (auto& P:ActiveMatch.Players)
 	{
@@ -124,6 +125,7 @@ void AHALPracticeRoomGameMode::PollMatchRules()
 		P.Life=EHALRoundLife::Eliminated;
 		if (PS)
 		{ auto I=PS->GetRoomData(); I.RoundLife=P.Life; I.ReadyAvatar=nullptr; PS->SetRoomData(I); }
+		bPlayEliminationFireworks |= P.HP <= 0.f;
 		if (Pawn) { Retiring.Add(Pawn); }
 		UE_LOG(LogTemp,Display,TEXT("GF7 eliminated Round=%lld P%d HP=%.3f Batch=%d"),ActiveMatch.RoundId,P.Number,P.HP,P.EliminationBatch);
 	}
@@ -132,10 +134,12 @@ void AHALPracticeRoomGameMode::PollMatchRules()
 	else if (FeverDebugOverride.IsSet() && !FeverDebugOverride.GetValue()) { ActiveMatch.FeverStartedAt = -1.; }
 	else if (ActiveMatch.TryStartFever(Now, FeverDebugOverride.Get(false)))
 	{
+		bPlayEliminationFireworks = false;
 		UE_LOG(LogTemp, Display, TEXT("Match Fever started Round=%lld ServerTime=%.3f Remaining=%.2f"), ActiveMatch.RoundId, Now, ActiveMatch.EndServerTime-Now);
 	}
 	// A single publication covers the entire damage batch, including simultaneous last-player deaths.
 	if (!FHALRoundMatchData::StaticStruct()->CompareScriptStruct(&ActiveMatch,&R->GetData().Match,0)) { R->SetMatchData(ActiveMatch); }
+	if (bPlayEliminationFireworks) { S->MulticastEliminationFireworks(Now); }
 	if (Reason!=EHALMatchEndReason::None)
 	{
 		R->AdvanceRound(uint32(ActiveMatch.RoundId),EHALRoomPhase::Results); S->SetMatchPhase(EHALMatchPhase::Finished);

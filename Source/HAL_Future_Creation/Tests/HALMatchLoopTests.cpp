@@ -6,6 +6,10 @@
 #include "../HALMatchGameState.h"
 #include "../HALMatchHUDWidget.h"
 #include "../HALMatchFeverDefinition.h"
+#include "../HALStageSparkFountain.h"
+#include "Components/DynamicMeshComponent.h"
+#include "UDynamicMesh.h"
+#include "UObject/Script.h"
 #include "../SpringPunchGimmick.h"
 #include "../HALPracticeRoomWidget.h"
 #include "../HALPlayerController.h"
@@ -102,10 +106,48 @@ bool FHALMatchFeverRuleTest::RunTest(const FString&)
 	Duel.HP(1,0); FHALMatchLoopTestAccess::Evaluate(Duel.Mode);
 	TestNull(TEXT("Results retire the active phase"), Duel.R->GetActiveFever());
 	FMatchWorld Four(4, 0.f, Fever);
-	Four.HP(1,0); FHALMatchLoopTestAccess::Evaluate(Four.Mode);
+	auto Eliminate = [&Four](int32 Seat)
+	{
+		Four.HP(Seat,0);
+		// This fixture initializes actors individually. Allow the multicast UFunction to dispatch in its editor test world.
+		FEditorScriptExecutionGuard AllowEvents;
+		FHALMatchLoopTestAccess::Evaluate(Four.Mode);
+	};
+	TArray<AHALStageSparkFountain*> Nozzles;
+	for (int32 Seat = 0; Seat < Four.PCs.Num(); ++Seat)
+	{
+		auto* Point = Four.W->SpawnActor<AHALStageSparkFountain>(
+			Four.Player(Seat)->GetPawn()->GetActorLocation(), FRotator::ZeroRotator);
+		Point->bInfield = true;
+		Nozzles.Add(Point);
+	}
+	auto VisibleNozzles = [&Nozzles]()
+	{
+		int32 Count = 0;
+		for (auto* Point : Nozzles)
+		{
+			if (!Point->IsActorTickEnabled()) { continue; }
+			Point->Tick(0.f);
+			if (Point->FindComponentByClass<UDynamicMeshComponent>()->GetDynamicMesh()->GetTriangleCount() > 0) { ++Count; }
+		}
+		return Count;
+	};
+	Eliminate(1);
 	TestNull(TEXT("Three remaining keep the normal pace"), Four.R->GetActiveFever());
-	Four.HP(2,0); FHALMatchLoopTestAccess::Evaluate(Four.Mode);
+	Four.W->TimeSeconds += .09;
+	TestEqual(TEXT("One eliminated driver lights all four infield nozzles"), VisibleNozzles(), 4);
+	Eliminate(2);
 	TestTrue(TEXT("Two finalists enter Fever ahead of the clock"), Four.R->GetData().Match.IsFeverActive());
+	AHALStageSparkFountain::Celebrate(Four.W, Four.R->GetData().Match.FeverStartedAt - .04, AHALStageSparkFountain::ECue::Elimination);
+	Four.W->TimeSeconds += .09;
+	TestEqual(TEXT("Finalists batch waits for Fever instead of playing a second knockout"), VisibleNozzles(), 0);
+	Four.W->TimeSeconds += .25;
+	TestEqual(TEXT("All four infield nozzles join on the first infield Fever beat"), VisibleNozzles(), 4);
+	Four.W->TimeSeconds += 3.;
+	TestEqual(TEXT("Fever volley finished"), VisibleNozzles(), 0);
+	Eliminate(3);
+	Four.W->TimeSeconds += .09;
+	TestEqual(TEXT("The final knockout in Fever lights all four infield nozzles"), VisibleNozzles(), 4);
 	FMatchWorld Batch(3, 0.f, Fever);
 	Batch.HP(1,0); Batch.HP(2,0); FHALMatchLoopTestAccess::SetRemaining(Batch.Mode, 1.);
 	FHALMatchLoopTestAccess::Evaluate(Batch.Mode);

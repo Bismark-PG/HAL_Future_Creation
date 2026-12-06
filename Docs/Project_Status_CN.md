@@ -1,5 +1,11 @@
 # HAL Future Creation：项目状态与接续入口
 
+**2026-12-06　正式赛场的四个场内烟花喷口在淘汰和 Fever 时齐喷。** 每批淘汰即时齐喷一次。如果这批淘汰触发 Fever，四口统一在 Fever 开始后第 0.20 秒喷发。四口沿用地图中的 0.20 秒喷时，淘汰取 70%。Development 控制台的 `hal.Fireworks ko` 与 `hal.Fireworks fever` 分别预览正式淘汰与 Fever 编排，`hal.Fireworks` 可在镜头内预览一个喷口。[演出节奏与调试命令](Presentation/Match_Sound_Interfaces_CN.md#5-观众fever-与烟花)
+
+- Win64 Editor 与 Game 编译通过。正式图读回确认四口同组、无碰撞，场景摆放及喷口手调值核对一致。
+- 正式赛场验证了淘汰与 Fever 四口齐喷。普通淘汰、决胜淘汰、同批进入 Fever 的单轮演出和本地预览均通过。
+- 一主三客模拟 80 ms 延迟，四端收到同一淘汰起始时刻，留场三端的四个场内喷口也在同一 Fever 时刻启动。
+
 **2026-12-06　五款正式车型以 Car01 重调驾驶。** Car05 降低极速，强化转向和制动。Car06 强化加速与极速，收敛手刹甩尾。Car08 强调肌肉车起步与较宽的弯线。Car11 接近 Car05，侧滑后更快恢复抓地。Car12 保留 Car01 的直线表现，强化转向、制动和抓地。当前 12 款车的质量均为 800 kg，Car06 的撞击截停属于待讨论设计。[正式参数与驾驶差异](MVP_A_Rounded_Vehicle_Setup_CN.md#vehicle-balance-small-r2)
 
 - 已核对 12 款正式车型，五份驾驶 DA 通过验证。驾驶调参、移动与碰撞 31 项回归通过。

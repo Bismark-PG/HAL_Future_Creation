@@ -141,7 +141,7 @@ namespace
 			if (Now>Deadline) { Test->AddError(FString::Printf(TEXT("GF7 timeout Four=%d Host=%d Action=%u Result=%u Departed=%d"),Four,Host,ActionRound,ObservedResult,Departed)); return true; }
 			UWorld* W=nullptr; for (const auto& C:GEngine->GetWorldContexts()) { if (C.World() && C.World()->IsGameWorld()) { W=C.World(); break; } }
 			if (!W) { return false; }
-			if ((Final || Departed) && W->GetMapName().Contains(TEXT("MVPB_NetEntry")))
+			if ((Final || Departed) && FHALWidgetExtensionTestAccess::IsEntryWorld(W))
 			{ UE_LOG(LogTemp,Display,TEXT("GF7 probe complete Four=%d Host=%d Results=%u Forfeit=%d"),Four,Host,ObservedResult,Departed); FinishAt=Now+1; return false; }
 			auto* S=W->GetGameState<AHALMatchGameState>(); auto* R=S?S->GetRoom():nullptr;
 			if (!R || !R->GetData().bPracticeRoom) { return false; }
@@ -167,11 +167,12 @@ namespace
 				FindFProperty<FObjectProperty>(Mode->GetClass(),TEXT("RoomConfig"))->SetObjectPropertyValue_InContainer(Mode,C); Configured=true;
 			}
 			const auto OthersNamed=[&](const FString& Name)
-			{ for (const auto& M:D.Members) { if (M && M!=PS && M->GetPlayerName()!=Name) { return false; } } return true; };
+			{ for (const auto& M:D.Members) { if (!M || (M!=PS && M->GetPlayerName()!=Name)) { return false; } } return true; };
 			if (Final)
 			{
 				if (!Host) { SetProbeName(PC,TEXT("GF7_DONE")); }
-				else if (OthersNamed(TEXT("GF7_DONE"))) { if (DoneAt<0) { DoneAt=Now+.5; } if (Now>=DoneAt) { PC->LeaveRoom(); } }
+				else if (D.Members.Num()==(Four?3:2) && OthersNamed(TEXT("GF7_DONE")))
+				{ if (DoneAt<0) { DoneAt=Now+.5; } if (Now>=DoneAt) { PC->LeaveRoom(); } }
 				return false;
 			}
 			if (D.Phase==EHALRoomPhase::Open)

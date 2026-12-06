@@ -36,6 +36,8 @@ public:
 	EHALMatchPhase GetMatchPhase() const { return MatchPhase; }
 	void SetMatchPhase(EHALMatchPhase NewPhase);
 	UFUNCTION(NetMulticast, Unreliable) void MulticastMatchSound(EHALMatchSound Id, FVector_NetQuantize Point, float Volume, AActor* Source, const TSoftObjectPtr<UHALSoundProfile>& OverrideProfile);
+	/** All fixed infield nozzles play once at the authoritative elimination batch time. */
+	UFUNCTION(NetMulticast, Reliable) void MulticastEliminationFireworks(double ServerStart);
 
 	UPROPERTY(BlueprintAssignable, Category = "Match")
 	FHALMatchPhaseChanged OnMatchPhaseChanged;
