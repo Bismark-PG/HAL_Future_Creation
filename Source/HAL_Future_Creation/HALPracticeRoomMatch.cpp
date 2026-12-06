@@ -8,6 +8,7 @@
 #include "HALAbilitySystemComponent.h"
 #include "HALHealthAttributeSet.h"
 #include "TestVehiclePawn.h"
+#include "ArcadeVehicleMovementComponent.h"
 #include "Engine/World.h"
 #include "TimerManager.h"
 #include "HAL/IConsoleManager.h"
@@ -92,7 +93,14 @@ void AHALPracticeRoomGameMode::MatchHealthChanged(FGuid Key)
 		const auto* ASC=W?W->ASC.Get():nullptr; const auto* H=ASC?ASC->GetSet<UHALHealthAttributeSet>():nullptr;
 		// Latch lethal HP while waiting for the batch: a later heal cannot revive this round's driver.
 		if (P && P->Life==EHALRoundLife::Alive && P->HP>0 && H && FMath::IsFinite(H->GetCurrentHP()) && FMath::IsFinite(H->GetMaxHP()))
-		{ P->HP=FMath::Clamp(H->GetCurrentHP(),0.f,H->GetMaxHP()); P->MaxHP=H->GetMaxHP(); }
+		{
+			P->HP=FMath::Clamp(H->GetCurrentHP(),0.f,H->GetMaxHP()); P->MaxHP=H->GetMaxHP();
+			if (P->HP <= 0.f && W->Pawn.IsValid())
+			{
+				if (auto* Movement = W->Pawn->FindComponentByClass<UArcadeVehicleMovementComponent>())
+				{ Movement->ArmEliminationPresentation(); }
+			}
+		}
 	}
 	ScheduleMatchEvaluation();
 }
@@ -123,6 +131,10 @@ void AHALPracticeRoomGameMode::PollMatchRules()
 		if (!DeathBatch) { DeathBatch=++ActiveMatch.LastEliminationBatch; }
 		P.EliminationBatch=DeathBatch;
 		P.Life=EHALRoundLife::Eliminated;
+		if (Pawn && P.HP <= 0.f)
+		{
+			P.RecallEndsAt = S->StartVehicleRecall(*Pawn, P.PlayerKey, ActiveMatch.RoundId);
+		}
 		if (PS)
 		{ auto I=PS->GetRoomData(); I.RoundLife=P.Life; I.ReadyAvatar=nullptr; PS->SetRoomData(I); }
 		bPlayEliminationFireworks |= P.HP <= 0.f;

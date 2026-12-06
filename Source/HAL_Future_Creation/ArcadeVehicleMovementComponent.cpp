@@ -970,7 +970,20 @@ bool UArcadeVehicleMovementComponent::QueueImpact(FVehicleImpactAction& Action, 
 		}
 #endif
 	}
+	if (bObserveEliminationImpact)
+	{
+		GetEliminationVelocity(EliminationLinear, EliminationAngular);
+		EliminationLinear += Action.ResolveLinearDelta(EliminationLinear);
+		if (Action.bSetPlanarAngularVelocity) { EliminationAngular = Action.ResolveAngularVelocity(EliminationAngular); }
+		bHasEliminationImpact = true;
+	}
 	return true;
+}
+
+void UArcadeVehicleMovementComponent::GetEliminationVelocity(FVector& Linear, FVector& Angular) const
+{
+	Linear = bHasEliminationImpact ? EliminationLinear : UpdatedPrimitive->GetPhysicsLinearVelocity();
+	Angular = bHasEliminationImpact ? EliminationAngular : UpdatedPrimitive->GetPhysicsAngularVelocityInRadians();
 }
 
 void UArcadeVehicleMovementComponent::ConsumeNonHistoryImpacts_Internal(int32 PhysicsFrame)

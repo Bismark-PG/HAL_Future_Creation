@@ -164,6 +164,7 @@ void UHALNetworkGameInstance::BeginMatchResources(const FString& DestinationURL)
 	MatchResourceMap=UWorld::RemovePIEPrefix(FURL(nullptr,*DestinationURL,TRAVEL_Absolute).Map);
 	const auto& Room=State->GetRoom()->GetData(); MatchCatalogPath=Room.Catalog.ToSoftObjectPath();
 	AddMatchResourcePath(MatchCatalogPath);
+	AddMatchResourcePath(State->GetRecallStylePath());
 	for (const auto& Player:Room.Members)
 	{
 		if (!Player) { continue; }

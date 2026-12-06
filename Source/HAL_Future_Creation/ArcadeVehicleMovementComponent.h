@@ -65,6 +65,9 @@ public:
 	void ResetInputCommand();
 	void QueueRecoil(const FVector& DeltaVelocity);
 	bool QueueImpact(FVehicleImpactAction& Action, const FGuid& AttackId = FGuid(), uint32 PulseSequence = 0);
+	/** Capture an accepted killing impulse even if the pawn retires before Chaos publishes its next step. Game thread only. */
+	void ArmEliminationPresentation() { bObserveEliminationImpact = true; }
+	void GetEliminationVelocity(FVector& Linear, FVector& Angular) const;
 	bool QueueBounceBack(const FVector& Direction, float Distance, float Duration, uint32 SourceId = 0, const FVector* EntryOrigin = nullptr);
 	bool PredictBounceBack(const FVector& Direction, float Distance, float Duration, uint32 SourceId, const FVector* EntryOrigin = nullptr);
 	void ObserveBounceAuthority(int32 LocalFrame, uint32 Sequence);
@@ -217,6 +220,10 @@ private:
 	// Authority-only transfer to the existing physics tick, not owner input/history.
 	static constexpr int32 MaximumPendingImpacts = 128;
 	TArray<FQueuedVehicleImpact> PendingImpacts; // Protected by PendingPhysicsDataLock.
+	bool bObserveEliminationImpact = false;
+	bool bHasEliminationImpact = false;
+	FVector EliminationLinear = FVector::ZeroVector;
+	FVector EliminationAngular = FVector::ZeroVector;
 	TAtomic<bool> bHasPendingImpacts{false};
 	UPROPERTY(Transient) TObjectPtr<UNetworkPhysicsComponent> MovementHistory;
 	FGuid MovementEpochExternal;

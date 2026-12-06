@@ -25,6 +25,9 @@ public:
 	TArray<TSubclassOf<ATestVehiclePawn>> GetTestVehicleClasses() const;
 	bool ChangeTestVehicle(AHALVehicleTestPlayerController* Controller, TSubclassOf<ATestVehiclePawn> VehicleClass);
 	const FString& GetTestStatus() const { return TestStatus; }
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+	void PreviewAirKnockout();
+#endif
 	/** Second, undriven car for collision tests: a skill dummy built from the chosen car's own Definition.
 	 * Spawned ahead of the player's car, replacing the previous opponent. The player's car is never touched. */
 	bool ChangeOpponentVehicle(AHALVehicleTestPlayerController* Controller, TSubclassOf<ATestVehiclePawn> VehicleClass);
@@ -49,6 +52,10 @@ protected:
 private:
 	friend struct FHALVehicleTestAccess;
 	TWeakObjectPtr<AHALVehicleTestPlayerController> TestController;
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+	void RecallAirborneTestCar(TWeakObjectPtr<ATestVehiclePawn> LaunchedCar);
+	FTimerHandle AirKnockoutTimer;
+#endif
 	FString TestStatus;
 	UPROPERTY(Transient) TObjectPtr<AHALSkillTestDummy> Opponent;
 	FString OpponentStatus = TEXT("none");

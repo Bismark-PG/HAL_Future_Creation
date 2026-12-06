@@ -62,6 +62,8 @@ public:
 	void ToggleRoomMenu();
 	bool IsLocalDrivingMenuOpen() const { return LocalDrivingMenu != nullptr; }
 	UFUNCTION(BlueprintPure, Category="Match|Spectator") bool IsRoundSpectating() const;
+	bool IsWatchingElimination() const;
+	void BeginEliminationView(const struct FHALVehicleRecallCue& Cue);
 	UFUNCTION(BlueprintPure, Category="Match|Spectator") int32 GetSpectatedPlayerNumber() const { return SpectatedNumber; }
 	UFUNCTION(BlueprintCallable, Category="Match|Spectator") void CycleSpectatedPlayer(int32 Direction);
 	UFUNCTION(BlueprintPure, Category="Room") EHALRoomResult GetLastRoomResult() const { return LastRoomResult; }
@@ -137,6 +139,8 @@ public:
 
 protected:
 	void BindLocalMenuKeys();
+	void UpdateRoundSpectator(float DeltaSeconds);
+	void ClearRoundSpectator();
 	/** Optional Designer subclass. None uses the native countdown-only HUD. */
 	UPROPERTY(EditDefaultsOnly, Category="Match|UI") TSubclassOf<UHALMatchHUDWidget> MatchHUDClass;
 private:
@@ -171,13 +175,21 @@ private:
 	void EnsureMatchHUD();
 	void RemoveMatchHUD();
 	UPROPERTY(Transient) TObjectPtr<UHALMatchHUDWidget> MatchHUD;
-	void UpdateRoundSpectator(float DeltaSeconds);
-	void ClearRoundSpectator();
 	UPROPERTY(Transient) TObjectPtr<class ACameraActor> RoundSpectatorCamera;
 	FGuid SpectatedKey;
 	int32 SpectatedNumber=0;
 	FVector LastSpectatorFocus=FVector::ZeroVector;
 	bool bHasSpectatorFocus=false;
+	bool EnsureRoundCamera(const FVector& Location, const FRotator& Rotation, float FOV);
+	bool bHasDrivingView=false;
+	FVector DrivingEye=FVector::ZeroVector;
+	FRotator DrivingViewRotation=FRotator::ZeroRotator;
+	float DrivingFOV=90.f;
+	int64 RecallRound=INDEX_NONE;
+	double RecallStart=-1., RecallEnd=-1.;
+	FVector RecallDrift=FVector::ZeroVector;
+	FVector HandoffEye=FVector::ZeroVector;
+	bool bBlendingFromRecall=false, bDistantHandoff=false;
 	void PollRoundReadiness();
 	void CreateLocalDebugWidgets();
 	UFUNCTION(Server,Reliable) void ServerRoundLoaded(FGuid Flow,uint32 Round,FGuid Token,APawn* ExpectedAvatar);

@@ -16,6 +16,7 @@
 #include "../HALHealthAttributeSet.h"
 #include "../HALGameFlowPermissions.h"
 #include "../TestVehiclePawn.h"
+#include "../ArcadeVehicleMovementComponent.h"
 #include "Blueprint/WidgetBlueprintLibrary.h"
 #include "Components/Button.h"
 #include "Camera/CameraActor.h"
@@ -82,6 +83,8 @@ namespace
 		FString SentName;
 		double LastNameAttempt=-1;
 		double NextResultDiagnostic=0;
+		const bool bCheckRecall=FParse::Param(FCommandLine::Get(),TEXT("HALRecallProbe"));
+		uint32 SawRecall=0, SawVictimCamera=0;
 		void SetProbeName(AHALPlayerController* PC,const FString& Value)
 		{ const double Now=FPlatformTime::Seconds(); if (SentName!=Value || Now-LastNameAttempt>.5) { SentName=Value; LastNameAttempt=Now; PC->SetName(Value); } }
 		void Shot(const FString& Name)
@@ -153,6 +156,15 @@ namespace
 			if (!Contract && FParse::Param(FCommandLine::Get(),TEXT("HALContractUI")))
 			{ FHALWidgetExtensionTestAccess::Configure(W->GetGameInstance<UHALNetworkGameInstance>(),true); W->GetGameInstance<UHALNetworkGameInstance>()->ShowPracticeRoom(PC); Contract=true; }
 			const auto D=R->GetData(); const auto Identity=PS->GetRoomData();
+			if (bCheckRecall && (D.Phase==EHALRoomPhase::Playing || D.Phase==EHALRoomPhase::Results))
+			{
+				if (TActorIterator<AHALVehicleRecall> It(W); It && SawRecall!=D.RoundId)
+				{
+					Test->TestFalse(TEXT("Retired car is presentation-only on this peer"),It->GetActorEnableCollision() || It->GetIsReplicated());
+					SawRecall=D.RoundId;
+				}
+				if (PC->IsWatchingElimination() && !PC->GetPawn() && Cast<ACameraActor>(PC->GetViewTarget())) { SawVictimCamera=D.RoundId; }
+			}
 			if (Host && !Configured)
 			{
 				// Only the spawned GameMode instance receives a transient copy; no BP/CDO/DA is changed.
@@ -217,6 +229,14 @@ namespace
 						const int32 N=Member->GetRoomData().Number;
 						const float HP=Four?(N==1?0:N==4?20:80):D.RoundId==1?(Member==PS?0:100):D.RoundId==2?50:0;
 						Member->GetHALAbilitySystemComponent()->SetNumericAttributeBase(UHALHealthAttributeSet::GetCurrentHPAttribute(),HP);
+						if (bCheckRecall && HP==0 && Member->GetPawn())
+						{
+							FVehicleImpactAction Launch; Launch.EventSequence=100+N;
+							Launch.DeltaVelocity=FVector(380,90,0); Launch.bMinimumUpwardSpeed=true; Launch.MinimumUpwardSpeed=470;
+							Launch.bSetPlanarAngularVelocity=true; Launch.PlanarAngularVelocity=FVector(2.4,-1.6,0);
+							auto* Move=Member->GetPawn()->FindComponentByClass<UArcadeVehicleMovementComponent>();
+							Test->TestTrue(TEXT("Real killing launch accepted before the retirement batch"),Move && Move->QueueImpact(Launch));
+						}
 					}
 				}
 				if (Four && Host && PC->IsRoundSpectating())
@@ -281,6 +301,12 @@ namespace
 					Test->TestTrue(TEXT("Designer event receives structured result without native layout"),Screen->UsesDesignerLayout() && Custom->LastMatch.bComplete); }
 				const auto Expected=Four?EHALMatchEndReason::TimeExpired:D.RoundId==1?EHALMatchEndReason::LastSurvivor:D.RoundId==2?EHALMatchEndReason::TimeExpired:EHALMatchEndReason::SharedVictory;
 				Test->TestEqual(TEXT("Expected authoritative end reason"),D.Match.Reason,Expected);
+				if (bCheckRecall && (Four || D.RoundId!=2))
+				{
+					Test->TestEqual(TEXT("Peer saw the recall before results"),SawRecall,D.RoundId);
+					if (Mine->Life==EHALRoundLife::Eliminated)
+					{ Test->TestEqual(TEXT("Victim camera held after gameplay retirement"),SawVictimCamera,D.RoundId); }
+				}
 				int32 Winners=0; for (const auto& P:D.Match.Players) { if (P.bWinner) { ++Winners; } }
 				Test->TestEqual(TEXT("Correct winner count including shared final deaths"),Winners,Four?2:D.RoundId==1?1:2);
 				Test->TestEqual(TEXT("Full ranked snapshot replicates with the result"),D.Match.RankedPlayers.Num(),D.Match.Players.Num());

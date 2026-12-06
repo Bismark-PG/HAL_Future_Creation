@@ -196,8 +196,11 @@ bool AHALVehicleTestPlayerController::AllowsVehicleCameraMouseInput(const AContr
 
 void AHALVehicleTestPlayerController::TickActor(float Dt,ELevelTick TickType,FActorTickFunction& ThisTickFunction)
 {
-	// Engine ticking still dispatches PlayerTick/input; the match-spectator update is intentionally excluded.
+	// A solo test has no match roster. Only run the camera handoff while its own car is being recalled.
 	APlayerController::TickActor(Dt,TickType,ThisTickFunction);
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+	if (!GetPawn() && IsWatchingElimination()) { UpdateRoundSpectator(Dt); }
+#endif
 }
 
 void AHALVehicleTestPlayerController::PostSeamlessTravel()
@@ -298,7 +301,14 @@ void AHALVehicleTestPlayerController::FocusObservationCamera()
 }
 
 void AHALVehicleTestPlayerController::OnPossess(APawn* NewPawn)
-{ Super::OnPossess(NewPawn); RefreshTestView(); }
+{
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+	ClearRoundSpectator();
+	bAutoManageActiveCameraTarget = false;
+#endif
+	Super::OnPossess(NewPawn);
+	RefreshTestView();
+}
 
 void AHALVehicleTestPlayerController::RefreshTestView()
 {

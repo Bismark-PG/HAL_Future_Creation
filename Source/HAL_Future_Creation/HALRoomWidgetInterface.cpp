@@ -108,6 +108,11 @@ FHALRoomView UHALPracticeRoomWidget::GetRoomView() const
 		}
 	}
 	View.LoadedCatalog=LoadedCatalog;
+	if (PC && PC->IsWatchingElimination())
+	{
+		View.bSpectating=false; View.bCanCycleSpectator=false; View.bCanReturnToRoom=false; View.bMenuVisible=false;
+		if (View.Phase==EHALRoomPhase::Results) { View.Phase=EHALRoomPhase::Playing; View.bShowResults=false; }
+	}
 	if (LoadedCatalog)
 	{
 		for (const auto& E:LoadedCatalog->Vehicles)
