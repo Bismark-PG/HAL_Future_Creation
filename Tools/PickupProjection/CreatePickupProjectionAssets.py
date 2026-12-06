@@ -2,10 +2,10 @@
 
 Run inside the Unreal Editor (Python). Creates/updates:
   /Game/Assets/FX/PickupProjection/T_PickupProjection_{Heal,Energy,Guard,Boost}  placeholder icons
-  /Game/Assets/FX/PickupProjection/M_PickupProjection_Panel                      camera facing hologram quad
+  /Game/Assets/FX/PickupProjection/M_PickupProjection_Panel                      camera facing holographic ball
   /Game/Assets/FX/PickupProjection/M_PickupProjection_Ground                     flat ring under it
   /Game/Assets/FX/PickupProjection/M_PickupPad_Orbit                             pad's floating ring, spun in the shader
-UHALPickupProjectionComponent sets Icon / Shape / colours / Phase / Blink / layout once per instance; nothing is animated from C++.
+UHALPickupProjectionComponent sets Icon / Kind / colours / Phase / Blink / layout once per instance; nothing is animated from C++.
 """
 from pathlib import Path
 import unreal as u
@@ -16,42 +16,93 @@ assets = u.EditorAssetLibrary
 tools = u.AssetToolsHelpers.get_asset_tools()
 edit = u.MaterialEditingLibrary
 
-# UV is the quad's 0..1 space with V down; P is world cm from the quad centre, which is the beam's tip on the pad.
-# The frame floats above the tip (up-screen), so the lower half of the quad stays empty at any camera pitch.
-# Same hologram vocabulary as M_ArenaForecast_Hologram: tinted see-through plate, thin lit rim, light cone, scanlines, flicker.
-# Everything is drawn in the pickup's own accent colour; FrameColor only lifts the icon towards white so it reads on the plate.
+# UV is the quad's 0..1 space with V down; P is world cm from the quad centre, which is the ball's centre.
+# The component holds the quad at the ball's real height over the pad, so the ball stays over the pad from any camera.
+# Every pickup is a see-through holographic ball around its icon: bright rim, dim body, a highlight and an equator line.
+# A ball looks the same from every side, so one camera facing quad draws it; the icon inside always faces the player.
+# Each kind adds one extra of its own (Kind follows EHALPickupProjectionKind): 0 heal, small crosses rising beside the ball;
+# 1 energy, a tilted orbit with a satellite; 2 ram guard, hexagon plating on the ball; 3 speed boost, streaks down both sides.
+# When the pickup is taken the component sets BurstStart to the world clock: the ball fades while a ring and eight shards fly out.
+# Everything is drawn in the pickup's own accent colour; FrameColor only lifts the icon and the highlight towards white.
 PANEL = """
 float2 P=(UV-.5)*PanelSize.xy;
 float S=IconSize;
 float px=max(length(ddx(P)),length(ddy(P)));
 float bob=sin(Clock*2.4+Phase)*S*.05;
-float2 q=P-float2(0,-S*1.3+bob);
+float2 q=P-float2(0,bob);
+float R=S*.5;
 
-float dc=length(q)-S*.5;
-float2 r=abs(float2(q.x+q.y,q.x-q.y))*.7071;
-float2 rb=r-S*.36;
-float dd=length(max(rb,0.))+min(max(rb.x,rb.y),0.)-S*.1;
-float fd=lerp(dc,dd,Shape);
+float d=length(q);
+float fd=d-R;
 float inside=1.-smoothstep(-px,px,fd);
+float nz=sqrt(saturate(1.-d*d/(R*R)));
+float fres=pow(1.-nz,1.5);
 float rim=1.-smoothstep(S*.02,S*.02+px*1.5,abs(fd+S*.02));
 float halo=exp(-max(fd,0.)/(S*.07))*.4*(1.-inside);
+float2 hq=(q-float2(-R*.4,-R*.44))/R;
+float spec=exp(-dot(hq,hq)*11.)*inside;
+float eq=(1.-smoothstep(.03,.06,abs(length(float2(q.x,q.y*3.5))/R-1.)))*inside*.35;
 
-float3 col=AccentColor*.18; float a=inside*.38;
+float3 col=AccentColor*.42; float a=inside*(.74+.24*fres);
+col=lerp(col,AccentColor,inside*saturate(fres*1.2+eq)); a=max(a,eq*.5);
 col=lerp(col,AccentColor,saturate(halo*2.5)); a=max(a,halo);
 
-float y0=-S*.74;
-float bt=saturate((P.y-y0)/(-y0));
-float bw=lerp(S*.5,S*.04,bt);
-float beam=step(y0,P.y)*step(P.y,0.)*(1.-smoothstep(bw*.55,bw,abs(P.x)))*(.14+.36*bt)*(1.-inside);
-col=lerp(col,AccentColor*1.2,saturate(beam*3.)); a=max(a,beam);
+float heal=0.;
+for(int i=0;i<3;i++)
+{
+float t=frac(Clock*.3+Phase*.159+i*.3333);
+float2 c=float2((i==1?-1.:1.)*R*(1.18+.06*i),lerp(R*.7,-R*1.05,t));
+float2 p=abs(q-c);
+float l=S*.06; float th=S*.018;
+float cross=max((1.-smoothstep(l,l+px,p.x))*(1.-smoothstep(th,th+px,p.y)),(1.-smoothstep(l,l+px,p.y))*(1.-smoothstep(th,th+px,p.x)));
+heal=max(heal,cross*sin(t*3.14159));
+}
 
-float iw=S*lerp(.62,.56,Shape);
+float2 qr=float2(q.x*.951-q.y*.309,q.x*.309+q.y*.951);
+float2 ea=float2(R*1.38,R*.34);
+float e=length(qr/ea);
+float orbit=1.-smoothstep(S*.012,S*.012+px*1.5,abs(e-1.)*e/max(length(qr/(ea*ea)),1e-4));
+orbit*=1.-inside*step(qr.y,0.);
+float an=Clock*1.8+Phase;
+float sat=(1.-smoothstep(S*.035,S*.035+px*1.5,length(qr-float2(cos(an),sin(an))*ea)))*(1.-inside*step(sin(an),0.));
+float energy=max(orbit*.8,sat);
+
+float2 hs=float2(1.,1.7320508);
+float2 hp=q/R/(.6+.4*nz)*3.2;
+float2 ha=hp-hs*floor(hp/hs)-hs*.5;
+float2 hb=hp-hs*.5-hs*floor((hp-hs*.5)/hs)-hs*.5;
+float2 hg=abs(dot(ha,ha)<dot(hb,hb)?ha:hb);
+float hex=smoothstep(.42,.48,max(dot(hg,hs*.5),hg.x))*inside;
+
+float ax=abs(q.x);
+float l1=1.-smoothstep(S*.012,S*.012+px,abs(ax-R*1.2));
+float l2=1.-smoothstep(S*.012,S*.012+px,abs(ax-R*1.4));
+float st=q.y/(R*1.5)-Clock*1.1+Phase*.159;
+float boost=max(l1*step(frac(st),.5),l2*step(frac(st+.5),.4)*.7)*(1.-smoothstep(R*.6,R,abs(q.y)));
+
+float deco=heal*(1.-saturate(abs(Kind)))+energy*(1.-saturate(abs(Kind-1.)))+boost*(1.-saturate(abs(Kind-3.)));
+deco=max(deco,hex*.3*(1.-saturate(abs(Kind-2.))));
+col=lerp(col,AccentColor*1.2,deco); a=max(a,deco*.9);
+
+float iw=S*.54;
 float2 iq=q/iw+.5;
 float box=step(0.,iq.x)*step(iq.x,1.)*step(0.,iq.y)*step(iq.y,1.);
 float ia=Texture2DSample(Icon,IconSampler,saturate(iq)).a*box;
 col=lerp(col,lerp(AccentColor,FrameColor,.35)*1.35,ia); a=max(a,ia);
 
+col=lerp(col,FrameColor*1.4,spec*.85); a=max(a,spec*.8);
 col=lerp(col,AccentColor*1.25,rim); a=max(a,rim);
+
+float on=step(-100.,BurstStart);
+float b=saturate((Clock-BurstStart)/max(BurstSeconds,.01))*on;
+float rr=lerp(R,R*1.42,1.-(1.-b)*(1.-b));
+float pop=(1.-smoothstep(S*.03,S*.03+px*1.5,abs(d-rr)))*(1.-b);
+float ang=atan2(q.y,q.x);
+float shard=smoothstep(.9,.97,cos(ang*8.+.4))*step(rr*.5,d)*step(d,rr*.88)*(1.-b);
+float core=exp(-b*6.)*inside*.8;
+a*=lerp(1.,1.-smoothstep(0.,.5,b),on);
+col=lerp(col,AccentColor*1.4,max(pop,shard)*on); a=max(a,max(pop,shard)*on);
+col=lerp(col,FrameColor*1.5,core*on); a=max(a,core*on);
 
 float scan=.80+.20*sin(P.y/S*95.-Clock*5.);
 float flick=.96+.04*sin(Clock*41.+Phase);
@@ -89,8 +140,8 @@ ICONS = ['T_PickupProjection_Heal', 'T_PickupProjection_Energy', 'T_PickupProjec
 COLOURS = [('FrameColor', (.87, .86, .80)), ('AccentColor', (.479, .791, .027))]
 MATERIALS = [
     ('M_PickupProjection_Panel', PANEL,
-     [('IconSize', 110.), ('Shape', 0.), ('Phase', 0.), ('Blink', 0.), ('Glow', 1.6), ('Opacity', .92)],
-     COLOURS + [('PanelSize', (165., 440., 0.))], True),
+     [('IconSize', 110.), ('Kind', 0.), ('Phase', 0.), ('Blink', 0.), ('BurstStart', -1000.), ('BurstSeconds', .4), ('Glow', 1.6), ('Opacity', .92)],
+     COLOURS + [('PanelSize', (165., 165., 0.))], True),
     ('M_PickupProjection_Ground', GROUND,
      [('Phase', 0.), ('Blink', 0.), ('Glow', 1.6), ('Opacity', .92)], COLOURS, False),
 ]

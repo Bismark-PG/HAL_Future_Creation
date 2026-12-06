@@ -1,0 +1,59 @@
+{
+  "about": "How the four pickup particle systems were built in the editor through Monolith's niagara actions. A record to rebuild from, not something a script applies. CreatePickupVehicleTintAssets.py attaches the finished systems to the recipes.",
+  "rebuild_notes": [
+    "create_system_from_spec with only user_parameters, then create_emitter (name Motes, cpu). The new emitter already holds EmitterState, InitializeParticle, ParticleState and one sprite renderer: do not add those again.",
+    "Never delete a system and recreate it under the same name in one editor session, and never empty a stack: both leave it unusable.",
+    "The editor's own preview stays black for a freshly built system. Judge the result with HAL.RenderSmoke.PickupStatusParticles in a separate process."
+  ],
+  "user_parameters": {
+    "FX_Intensity": "float", "FX_Age": "float", "FX_Residue": "float", "FX_SpawnRate": "float",
+    "FX_MaxParticles": "int32", "FX_BoundsCenter": "vector", "FX_BoundsExtent": "vector"
+  },
+  "emitter": {
+    "name": "Motes", "sim_target": "cpu", "bLocalSpace": true,
+    "added_modules": {
+      "emitter_update": ["/Niagara/Modules/Emitter/SpawnRate.SpawnRate"],
+      "particle_spawn": ["/Niagara/Modules/Spawn/Location/V2/ShapeLocation.ShapeLocation", "/Niagara/Modules/Spawn/Velocity/AddVelocity.AddVelocity"],
+      "particle_update": ["/Niagara/Modules/Update/Color/ScaleColor.ScaleColor", "/Niagara/Modules/Solvers/SolveForcesAndVelocity.SolveForcesAndVelocity"]
+    },
+    "EmitterState": {"Life Cycle Mode": "Self", "Loop Behavior": "Infinite"},
+    "SpawnRate": {"SpawnRate": "bound to User.FX_SpawnRate"},
+    "ShapeLocation": {
+      "Shape Primitive": "Box / Plane", "Box / Plane Mode": "Box", "Scale Mode": "None", "Offset Mode": "Default", "UseOwnerScale": false,
+      "Box Size": "dynamic input Multiply_VectorByFloat: Vector bound to User.FX_BoundsExtent, Float 2",
+      "Offset": "bound to User.FX_BoundsCenter"
+    },
+    "InitializeParticle": {"Lifetime Mode": "Random", "Color Mode": "Direct Set"},
+    "ScaleColor": {"Scale Alpha": "dynamic input FloatFromCurve: CurveIndex bound to Particles.NormalizedAge, keys (0,0) (0.15,1) (0.6,1) (1,0)"}
+  },
+  "systems": {
+    "/Game/Assets/FX/NS_StatusFX_PickupHeal": {
+      "material": "/Game/Assets/FX/Materials/MI_FX_PickupMote_Cross",
+      "lifetime_s": [0.6, 0.9], "sprite_size_mode": "Random Uniform", "sprite_size_cm": [26, 40],
+      "color": [0.3, 1.0, 0.25, 1.0], "velocity_cm_s": [0, 0, 110], "surface_only": false
+    },
+    "/Game/Assets/FX/NS_StatusFX_PickupEnergy": {
+      "material": "/Game/Assets/FX/Materials/MI_FX_PickupMote_Arc",
+      "lifetime_s": [0.12, 0.25], "sprite_size_mode": "Random Uniform", "sprite_size_cm": [55, 95],
+      "color": [1.0, 0.85, 0.05, 1.0], "velocity_cm_s": [0, 0, 0], "surface_only": true, "sprite_rotation_mode": "Random"
+    },
+    "/Game/Assets/FX/NS_StatusFX_PickupGuard": {
+      "material": "/Game/Assets/FX/Materials/MI_FX_PickupMote_Hex",
+      "note": "Not attached to any recipe: the ram guard's particles were dropped and the asset is kept only as a record. It was a few hexagon chips drifting slowly away behind the car. The shield itself is the recipe's overlay material M_FX_PickupCrystal_Overlay, not particles.",
+      "lifetime_s": [2.0, 3.2], "sprite_size_mode": "Random Uniform", "sprite_size_cm": [22, 40],
+      "color": [0.85, 0.92, 1.0, 1.0], "surface_only": true,
+      "ShapeLocation": {
+        "Box Size": "dynamic input Multiply_Vector: A bound to User.FX_BoundsExtent, B (0.08, 1.6, 0.8): a thin slab across the tail",
+        "Offset": "dynamic input Add_Vector: A bound to User.FX_BoundsCenter, B = Multiply_Vector(A bound to User.FX_BoundsExtent, B (-1, 0, 0))"
+      },
+      "AddVelocity": {"Velocity": "dynamic input RandomRangeVector: Minimum (-45, -10, -2), Maximum (-20, 10, 8) cm/s, in the car's own space"}
+    },
+    "/Game/Assets/FX/NS_StatusFX_PickupBoost": {
+      "material": "/Game/Assets/FX/Materials/MI_FX_PickupMote_Streak",
+      "lifetime_s": [0.2, 0.35], "sprite_size_mode": "Non-Uniform", "sprite_size_cm": [24, 160],
+      "color": [0.62, 0.35, 1.0, 1.0], "velocity_cm_s": [-450, 0, 0], "surface_only": false,
+      "renderer": {"Alignment": "VelocityAligned"},
+      "assumes": "the mesh's +X is the car's nose, as the tint overlay's stripes already do"
+    }
+  }
+}

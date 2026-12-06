@@ -7,6 +7,7 @@
 #include "HALImpactReceiverComponent.h"
 #include "HALPickupEffects.h"
 #include "HALPickupProjectionComponent.h"
+#include "HALVehicleStatusFXComponent.h"
 #include "TestVehiclePawn.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -254,10 +255,17 @@ void AHALVehiclePickup::OnRep_Collection()
 {
 	if (!IsCollected()) { return; }
 	Bounds->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	Visual->SetVisibility(false, true); Label->SetVisibility(false, true); Projection->SetProjectionShown(false);
+	Visual->SetVisibility(false, true); Label->SetVisibility(false, true);
 	GetWorldTimerManager().ClearTimer(RetryTimer); GetWorldTimerManager().ClearTimer(DebugTimer);
-	if (bFeedbackPlayed || GetNetMode() == NM_DedicatedServer) { return; }
+	if (bFeedbackPlayed || GetNetMode() == NM_DedicatedServer) { Projection->SetProjectionShown(false); return; }
 	bFeedbackPlayed = true;
+	Projection->PlayCollected();
+	// Healing and energy leave no lasting state, so the car flashes locally; ram guard and boost tint it through their own GE tags.
+	if (const bool bHeal = Settings.Kind == EHALVehiclePickupKind::Healing; bHeal || Settings.Kind == EHALVehiclePickupKind::Energy)
+	{
+		if (auto* StatusFX = Collection.Vehicle ? Collection.Vehicle->FindComponentByClass<UHALVehicleStatusFXComponent>() : nullptr)
+		{ StatusFX->PlayTimed(bHeal ? HALGameplayTags::State_Visual_Pickup_Heal : HALGameplayTags::State_Visual_Pickup_Energy, InstantFlashSeconds); }
+	}
 	if (PickupSound) { UGameplayStatics::PlaySoundAtLocation(this, PickupSound, GetActorLocation()); }
 	if (PickupFX) { UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, PickupFX, GetActorLocation()); }
 	ReceiveCollected(Collection.Vehicle, Collection.ActualAmount);

@@ -7,6 +7,7 @@
 #include "HALVehicleStatusFXDefinition.generated.h"
 
 class UMaterialInterface;
+class UStaticMesh;
 class UNiagaraSystem;
 class UHALStatusFXSurfaceLayout;
 
@@ -93,6 +94,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Surface") FName ResidueParameter = TEXT("FX_Residue");
 	UMaterialInterface* GetSurfaceMaterial() const;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Surface") TObjectPtr<UMaterialInterface> OverlayMaterial;
+	/** Optional. Draw the overlay material on this mesh, stretched over the target's bounds and attached to it, instead of on the vehicle's own surface.
+	 *  For hulls around the car: a body made of many nested parts would stack a translucent material into streaks. Use a closed convex mesh. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Surface") TObjectPtr<UStaticMesh> ShellMesh;
 	/** Higher wins when surface styles cannot coexist; ties will use the catalog tag ordering. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Surface", meta=(ClampMin="-1000", ClampMax="1000")) int32 SurfacePriority = 0;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Surface", meta=(TitleProperty="Parameter")) TArray<FHALStatusFXScalar> Scalars;

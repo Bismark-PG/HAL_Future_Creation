@@ -20,6 +20,8 @@ UCLASS()
 class HAL_FUTURE_CREATION_API UHALPickupImpactImmunityEffect : public UHALImpactImmunityEffect
 {
 	GENERATED_BODY()
+public:
+	UHALPickupImpactImmunityEffect();
 };
 
 /** Same movement pipeline, separate stacking family from skill boost. */

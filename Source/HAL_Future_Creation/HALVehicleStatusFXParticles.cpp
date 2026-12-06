@@ -53,6 +53,14 @@ void UHALVehicleStatusFXComponent::RenderParticles()
 		P.Component->SetVariableFloat(TEXT("User.FX_SpawnRate"), FMath::Min(2000.f, L->SpawnRate * Scale) * Weight);
 		P.Component->SetVariableInt(TEXT("User.FX_MaxParticles"), Allowed);
 		if (!FApp::CanEverRender() || !GetWorld() || !GetWorld()->FXSystem.IsValid()) { P.RenderState = TEXT("PreparedHeadless"); continue; }
+#if WITH_EDITOR
+		// The component stays unregistered until the system is ready, so nothing else advances its compile in the editor.
+		if (auto* Asset = P.Component->GetAsset(); !Asset->IsReadyToRun())
+		{
+			if (Asset->HasOutstandingCompilationRequests()) { Asset->PollForCompilationComplete(); }
+			else if (P.RenderState != TEXT("WaitingSystemCompile")) { Asset->RequestCompile(false); }
+		}
+#endif
 		if (!P.Component->GetAsset()->IsReadyToRun()) { P.RenderState = TEXT("WaitingSystemCompile"); continue; }
 		if (!P.Component->IsRegistered()) { P.Component->RegisterComponent(); }
 		if (Weight > KINDA_SMALL_NUMBER && !P.Component->IsActive()) { P.Component->Activate(false); }

@@ -15,6 +15,8 @@
 #include "Engine/World.h"
 #include "HAL/FileManager.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Components/MaterialBillboardComponent.h"
 #include "Misc/App.h"
 #include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
@@ -89,6 +91,14 @@ bool FHALPickupProjectionRenderTest::RunTest(const FString&)
 	for (auto* P : Projections) { P->SetProjectionShown(false); }
 	const auto Hidden = Pixels(TEXT("PickupProjection_Hidden.bmp"));
 	TestTrue(TEXT("Hiding removes the projection from the picture"),Difference(Close,Hidden) > 2000);
+	// Part way through the burst: the ball has faded while the ring and shards fly out.
+	for (auto* P : Projections)
+	{
+		P->SetProjectionShown(true); P->PlayCollected();
+		if (auto* M = Cast<UMaterialInstanceDynamic>(P->GetPanel()->GetMaterial(0))) { M->SetScalarParameterValue(TEXT("BurstStart"),W->GetTimeSeconds()-.15f); }
+	}
+	TestTrue(TEXT("Burst draws once the pickup is taken"),Difference(Pixels(TEXT("PickupProjection_Burst.bmp")),Hidden) > 1500);
+	for (auto* P : Projections) { P->SetProjectionShown(false); }
 	// The pad itself: plate, floating ring and the blinking announcement of the next pickup.
 	auto* Pad = W->SpawnActor<AHALPickupPad>(AHALPickupPad::StaticClass(),FTransform(FVector(0,0,0)));
 	if (TestNotNull(TEXT("Pad spawns"),Pad) && TestNotNull(TEXT("Pad plate has a mesh"),Pad->FindComponentByClass<UStaticMeshComponent>()->GetStaticMesh().Get()))

@@ -537,4 +537,47 @@ bool FHALFXParticleBudgetTest::RunTest(const FString&)
 	TestTrue(TEXT("Last tail expiry drops real particle objects"),Car.Requests().IsEmpty() && !Requests[0].Particles[0].Component.IsValid());
 	return true;
 }
+/** A recipe with a shell mesh draws on that mesh, fitted over the target, and leaves the car's own overlay alone. */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALStatusFXShellMeshTest, "HAL.FutureCreation.StatusFX.Component.ShellMeshLeavesBodyOverlayAlone",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FHALStatusFXShellMeshTest::RunTest(const FString&)
+{
+	FStatusFXWorld F;
+	auto* Recipe = F.Catalog->Effects[0].Definition.Get();
+	F.Catalog->Effects.SetNum(1); F.Catalog->Effects[0].Tag = TAG_StatusFXComponentSecond;
+	Recipe->OverlayMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Assets/FX/Materials/M_FX_PickupCrystal_Overlay.M_FX_PickupCrystal_Overlay"));
+	Recipe->ShellMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+	Recipe->Scalars.Reset(); Recipe->NiagaraLayers.Reset(); Recipe->bEnableRendering = true; Recipe->ResidueSeconds = 0;
+	if (!TestNotNull(TEXT("Crystal material loads"), Recipe->OverlayMaterial.Get())) { return false; }
+	FStatusFXCar Car(F);
+	Car.Visual->SetRelativeScale3D(FVector(3, 1.5, .6));
+	auto* Original = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/EngineMaterials/DefaultMaterial.DefaultMaterial"));
+	Car.Visual->SetOverlayMaterial(Original);
+	const auto Shells = [&]()
+	{
+		TArray<UStaticMeshComponent*> Found;
+		for (auto* C : Car.Owner->GetComponentsByTag(UStaticMeshComponent::StaticClass(), TEXT("HALStatusFXShell"))) { Found.Add(CastChecked<UStaticMeshComponent>(C)); }
+		return Found;
+	};
+	const auto Source = Car.Start(TAG_StatusFXComponentSecond);
+	const auto Requests = Car.Requests();
+	if (!TestEqual(TEXT("One request"), Requests.Num(), 1)) { return false; }
+	auto Found = Shells();
+	if (!TestEqual(TEXT("One shell per target"), Found.Num(), 1)) { return false; }
+	auto* Target = Requests[0].Target.Mesh.Get();
+	TestTrue(TEXT("The car's own overlay is untouched"), Target->GetOverlayMaterial() == (Target == Car.Visual ? Original : nullptr));
+	TestTrue(TEXT("Shell rides on the target mesh"), Found[0]->GetAttachParent() == Target && Found[0]->IsRegistered());
+	TestTrue(TEXT("Shell carries the request's material"), Found[0]->GetMaterial(0) == Requests[0].Surface.Get());
+	TestTrue(TEXT("Shell has no collision and no shadow"), Found[0]->GetCollisionEnabled() == ECollisionEnabled::NoCollision && !Found[0]->CastShadow);
+	// Bounds scale is for culling only; compare the mesh's own box carried to the world.
+	const FBox Shell = Found[0]->GetStaticMesh()->GetBoundingBox().TransformBy(Found[0]->GetComponentTransform());
+	const FBox Body = Requests[0].Target.LocalBounds.TransformBy(Target->GetComponentTransform());
+	TestTrue(TEXT("Shell is stretched over the target's bounds"), Shell.Min.Equals(Body.Min, .5) && Shell.Max.Equals(Body.Max, .5));
+	Car.Requests();
+	TestEqual(TEXT("Refresh reuses the shell"), Shells().Num(), 1);
+	Car.FX->RemoveSource(Source); FHALStatusFXComponentTestAccess::Age(Car.FX, 1);
+	TestTrue(TEXT("Shell leaves with the effect"), Car.Requests().IsEmpty() && Shells().IsEmpty());
+	TestTrue(TEXT("Overlay is still the car's own"), Car.Visual->GetOverlayMaterial() == Original);
+	return true;
+}
 #endif

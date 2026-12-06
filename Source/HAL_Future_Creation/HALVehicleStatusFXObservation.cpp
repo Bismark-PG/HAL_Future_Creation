@@ -4,6 +4,8 @@
 #include "HALVehicleStatusFXDefinition.h"
 #include "HALVehicleStatusFXRenderer.h"
 #include "NiagaraComponent.h"
+#include "TimerManager.h"
+#include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerState.h"
 #include "HAL/IConsoleManager.h"
@@ -214,4 +216,17 @@ void UHALVehicleStatusFXComponent::LogDiagnostics()
 			*I.Tag.ToString(), I.InstanceId, PhaseName(I.Phase), I.SourceCount, I.ClockSeconds, I.Intensity, I.bAvailable,
 			*GetPathNameSafe(Recipes.FindRef(I.Tag)));
 	}
+}
+
+bool UHALVehicleStatusFXComponent::PlayTimed(FGameplayTag Tag, float Seconds)
+{
+	check(IsInGameThread());
+	const UWorld* World = GetWorld();
+	if (!World || !FMath::IsFinite(Seconds) || Seconds <= 0) { return false; }
+	const auto Source = AcquireSource();
+	if (!Submit(Source, Tag)) { RemoveSource(Source); return false; }
+	// The lease is revoked with the binding; a late timer then finds nothing to remove.
+	FTimerHandle Handle;
+	World->GetTimerManager().SetTimer(Handle, FTimerDelegate::CreateWeakLambda(this, [this, Source] { RemoveSource(Source); }), Seconds, false);
+	LogStateChange(TEXT("Timed add")); return true;
 }

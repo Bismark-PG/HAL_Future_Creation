@@ -88,6 +88,8 @@ private:
 	UPROPERTY(EditAnywhere, ReplicatedUsing=OnRep_Settings, Category="Pickup") FHALVehiclePickupConfig Settings;
 	UPROPERTY(EditDefaultsOnly, Category="Pickup|Presentation") TObjectPtr<USoundBase> PickupSound;
 	UPROPERTY(EditDefaultsOnly, Category="Pickup|Presentation") TObjectPtr<UNiagaraSystem> PickupFX;
+	/** How long the car that took a healing or energy pickup keeps its colour flash before it fades. */
+	UPROPERTY(EditDefaultsOnly, Category="Pickup|Presentation", meta=(ClampMin="0.05", ClampMax="5", Units="s")) float InstantFlashSeconds = .6f;
 	/** Optional runtime sphere and accepted-result text; selected sphere is always available in Editor. */
 	UPROPERTY(EditAnywhere, ReplicatedUsing=OnRep_DebugDraw, Category="Pickup|Debug") bool bDebugDraw = false;
 	UPROPERTY(ReplicatedUsing=OnRep_Collection) FHALPickupCollection Collection;

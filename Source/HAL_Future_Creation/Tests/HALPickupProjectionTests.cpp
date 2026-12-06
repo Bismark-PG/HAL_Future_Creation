@@ -29,8 +29,8 @@ bool FHALPickupProjectionTest::RunTest(const FString& Parameters)
 	using EKind = EHALPickupProjectionKind;
 	TestTrue(TEXT("Heal and energy are recovery"),UHALPickupProjectionComponent::IsRecovery(EKind::Heal) && UHALPickupProjectionComponent::IsRecovery(EKind::Energy));
 	TestTrue(TEXT("Guard and boost are boosts"),!UHALPickupProjectionComponent::IsRecovery(EKind::Guard) && !UHALPickupProjectionComponent::IsRecovery(EKind::Boost));
-	TestEqual(TEXT("Panel is sized from the icon"),UHALPickupProjectionComponent::PanelSize(100),FVector2D(150,400));
-	TestEqual(TEXT("Unusable icon size falls back"),UHALPickupProjectionComponent::PanelSize(NAN),FVector2D(165,440));
+	TestEqual(TEXT("Panel is sized from the icon"),UHALPickupProjectionComponent::PanelSize(100),FVector2D(150,150));
+	TestEqual(TEXT("Unusable icon size falls back"),UHALPickupProjectionComponent::PanelSize(NAN),FVector2D(165,165));
 
 	// Pad meshes are laid on their thinnest axis, whichever it is, with the +axis face on top at the asked height.
 	const auto Fits = [this](const FBox& Box, double Diameter, double Thickness, double Top, double ExpectedHeight)
