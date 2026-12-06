@@ -6,6 +6,7 @@ bool FHALMovementAreaConfig::IsValid() const
 	return (Kind == EHALMovementAreaKind::Slow || Kind == EHALMovementAreaKind::Slippery || Kind == EHALMovementAreaKind::Drag)
 		&& ValidMultiplier(AccelerationMultiplier) && ValidMultiplier(SpeedLimitMultiplier) && ValidMultiplier(LateralGripMultiplier)
 		&& FMath::IsFinite(RecoverySeconds) && RecoverySeconds >= 0 && RecoverySeconds <= 10 && Sway.IsValid()
+		&& (!bTriggersOilSpin || Kind == EHALMovementAreaKind::Slippery)
 		&& DragDrive.IsValid(false) && (Kind == EHALMovementAreaKind::Drag || !DragDrive.Source.IsValid());
 }
 FVector FHALMovementAreaConfig::GetScales() const

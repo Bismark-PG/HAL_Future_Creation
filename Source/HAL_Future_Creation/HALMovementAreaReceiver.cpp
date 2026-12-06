@@ -1,4 +1,7 @@
 #include "HALMovementAreaReceiver.h"
+#include "ArcadeVehicleMovementComponent.h"
+#include "HALOilSpinSettings.h"
+#include "TestVehiclePawn.h"
 #include "HALMatchAudio.h"
 #include "HALAbilitySystemComponent.h"
 #include "HALGameplayTags.h"
@@ -26,17 +29,59 @@ void UHALMovementAreaReceiver::Unbind()
 		ASC->RemoveActiveGameplayEffect(SlowHandle); ASC->RemoveActiveGameplayEffect(SlipperyHandle);
 	}
 	ASC = nullptr; SlowHandle = {}; SlipperyHandle = {}; AppliedScales = FVector::OneVector;
-	if (auto* Bridge = GetOwner()->FindComponentByClass<UHALMovementEffectBridge>()) { Bridge->SetAreaSway({}); Bridge->SetDragDrive({}); }
+	if (auto* Bridge = GetOwner()->FindComponentByClass<UHALMovementEffectBridge>())
+	{
+		Bridge->SetAreaSway({});
+		Bridge->SetDragDrive({});
+		Bridge->SetOilSpin({});
+	}
 	Selection = {};
+	NextOilSpinTime = 0;
 	bAppliedDrag = bAppliedSlippery = false;
 }
 bool UHALMovementAreaReceiver::RegisterArea(AActor* Source, const FHALMovementAreaConfig& Config)
 {
 	if (!GetOwner()->HasAuthority() || !IsValid(Source) || Source->GetWorld() != GetWorld() || !Config.IsValid()) { return false; }
-	if (const auto* Existing = Sources.Find(Source); Existing && *Existing == Config) { return true; }
-	Sources.Add(Source, Config);
-	Source->OnEndPlay.AddUniqueDynamic(this, &ThisClass::SourceEnded);
-	Rebuild(); return true;
+	if (const auto* Existing = Sources.Find(Source); !Existing || *Existing != Config)
+	{
+		Sources.Add(Source, Config);
+		Source->OnEndPlay.AddUniqueDynamic(this, &ThisClass::SourceEnded);
+		Rebuild();
+	}
+	if (Config.bTriggersOilSpin) { TryOilSpin(); }
+	return true;
+}
+void UHALMovementAreaReceiver::TryOilSpin()
+{
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (Now < NextOilSpinTime || !ASC || ASC->IsStunned()) { return; }
+	auto* Vehicle = Cast<ATestVehiclePawn>(GetOwner());
+	if (!Vehicle || !Vehicle->CanReceiveSkillEffects()) { return; }
+	const auto* Movement = Vehicle->FindComponentByClass<UArcadeVehicleMovementComponent>();
+	auto* Bridge = Vehicle->FindComponentByClass<UHALMovementEffectBridge>();
+	if (!Movement || !Bridge || !Bridge->GetBindingEpoch().IsValid()) { return; }
+	const auto Pose = Movement->GetStabilityObservation();
+	const auto Contact = Movement->GetContactObservation();
+	const auto* Rules = GetDefault<UHALOilSpinSettings>();
+	if (!Pose.bValid || !Pose.bGrounded || !Pose.bDrivingAllowed || Pose.Recovery.bActive || !Contact.bValid
+		|| FVector::VectorPlaneProject(Contact.Velocity, Pose.GroundNormal).SizeSquared() < FMath::Square(Rules->MinimumSpeed)) { return; }
+	const auto State = Movement->GetMovementEffectStatus();
+	if (!State.bReady || State.Definition.bControlsBlocked) { return; }
+	const float Yaw = FVector::DotProduct(Contact.AngularVelocity, Pose.GroundNormal);
+	const float Intent = Movement->GetAcceptedDrivingInput().Steering;
+	FHALOilSpinMotion Motion;
+	if (++OilSpinSequence == 0) { ++OilSpinSequence; }
+	Motion.Sequence = OilSpinSequence;
+	Motion.Seconds = FMath::Clamp(Rules->SpinSeconds, .25f, 2.f);
+	Motion.HandbackSeconds = FMath::Clamp(Rules->HandbackSeconds, .02f, Motion.Seconds);
+	Motion.SignedDegrees = FMath::Clamp(Rules->TurnDegrees, 90.f, 540.f) * ((FMath::Abs(Yaw) > .25f ? Yaw : Intent) < 0 ? -1.f : 1.f);
+	Bridge->SetOilSpin(Motion);
+	NextOilSpinTime = Now + FMath::Max(Rules->RetriggerInterval, Motion.Seconds);
+	if (CVarHALMovementAreaLog.GetValueOnGameThread())
+	{
+		UE_LOG(LogTemp, Log, TEXT("Oil spin: Vehicle=%s Sequence=%u Start=%.3f Next=%.3f Turn=%.0f"),
+			*GetNameSafe(Vehicle), Motion.Sequence, Now, NextOilSpinTime, Motion.SignedDegrees);
+	}
 }
 void UHALMovementAreaReceiver::UnregisterArea(AActor* Source)
 {

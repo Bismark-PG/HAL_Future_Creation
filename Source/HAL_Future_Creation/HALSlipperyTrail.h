@@ -53,7 +53,8 @@ struct FHALSlipperyTrailHandling
 	GENERATED_BODY()
 	UPROPERTY(EditAnywhere, Category="Grip", meta=(ClampMin="0", ClampMax="1")) float LateralGripMultiplier = .30f;
 	UPROPERTY(EditAnywhere, Category="Grip", meta=(ClampMin="0", ClampMax="10", Units="s")) float RecoverySeconds = .35f;
-	UPROPERTY(EditAnywhere, Category="Sway") FHALMovementAreaSway Sway;
+	/** Moving cars spin on contact. Timing is shared across oil sources in Project Settings > Game > Oil Spin. */
+	UPROPERTY(EditAnywhere, Category="Oil Spin") bool bTriggersOilSpin = true;
 };
 
 USTRUCT(BlueprintType)

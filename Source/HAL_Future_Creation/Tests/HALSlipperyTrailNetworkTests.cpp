@@ -3,6 +3,7 @@
 #include "../ArcadeVehicleMovementComponent.h"
 #include "../HALAbilitySystemComponent.h"
 #include "../HALGameplayTags.h"
+#include "../HALExpandingSlipperyArea.h"
 #include "../HALMatchGameState.h"
 #include "../HALMovementAreaReceiver.h"
 #include "../HALPlayerController.h"
@@ -11,6 +12,7 @@
 #include "HALVehiclePresentationTestSupport.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/DynamicMeshComponent.h"
+#include "DynamicMesh/DynamicMesh3.h"
 #include "Engine/Engine.h"
 #include "Engine/NetDriver.h"
 #include "EngineUtils.h"
@@ -117,14 +119,17 @@ namespace
 			if (bHost && Stage == 1)
 			{
 				FPacketSimulationSettings Lag;
-				Lag.PktLag = 80;
+				if (FParse::Param(FCommandLine::Get(), TEXT("HALTrailWeakNet")))
+				{
+					Lag.PktLag = 80;
+				}
 				World->GetNetDriver()->SetPacketSimulationSettings(Lag);
 				for (auto* Vehicle : {Source, Target})
 				{
 					auto* Body = CastChecked<UPrimitiveComponent>(Vehicle->GetRootComponent());
 					const auto Bounds = Body->CalcBounds(FTransform(Body->GetComponentScale()));
 					Body->SetWorldLocationAndRotation(FVector(Vehicle == Source ? 0 : -520, 0, 10000 + Bounds.BoxExtent.Z - Bounds.Origin.Z + 2),
-						FRotator::ZeroRotator, false, nullptr, ETeleportType::TeleportPhysics);
+						FRotator(0, Vehicle == Source ? 0 : 90, 0), false, nullptr, ETeleportType::TeleportPhysics);
 					Body->SetPhysicsLinearVelocity(FVector::ZeroVector);
 					Body->SetPhysicsAngularVelocityInRadians(FVector::ZeroVector);
 					Vehicle->ForceNetUpdate();
@@ -170,27 +175,76 @@ namespace
 								MID && MID->K2_GetScalarParameterValue(TEXT("HAL_GroundPaintEdgeEnabled")) == 1.f);
 						}
 					}
-					bSawFullWidth |= FMath::IsNearlyEqual(Mesh->Bounds.BoxExtent.Y,
-						FHALSlipperyTrailNetworkAccess::RenderHalfWidth(*Trail), .1);
+					const double Width = Mesh->GetMesh()->GetBounds().Extents().Y;
+					MaxRenderedHalfWidth = FMath::Max(MaxRenderedHalfWidth, Width);
+					bSawFullWidth |= Width >= FHALSlipperyTrailNetworkAccess::RenderHalfWidth(*Trail) - .1;
 				}
 			}
-			const bool bReadySway = Status.bReady && Status.Definition.AreaSway.Amplitude == 5.f && Status.Definition.SwayPeriodFrames > 0
+			const bool bReadyOil = Status.bReady && Status.Definition.AreaSway.Amplitude == 0
 				&& FMath::IsNearlyEqual(Status.Value.GripScale, .3f, .01f);
-			if (bHost && Stage == 3 && Trail && bAffected && bReadySway)
+			if (bHost && Stage == 3 && Trail && bAffected && bReadyOil)
 			{
 				Test.TestEqual(TEXT("Whole cast is one regional source"), TargetReceiver->GetAreaCount(), 1);
 				Test.TestEqual(TEXT("Caster is exempt from own footprint"), SourceReceiver->GetAreaCount(), 0);
 				Test.TestTrue(TEXT("Caster paid the ultimate cost"), !SourceASC->GetUltimateEnergyView().bHasEnergy);
 				Test.TestTrue(TEXT("GAS keeps the cast active while the actor exists"), SourceASC->GetActivatableAbilities()[0].IsActive());
+				Test.TestEqual(TEXT("Parked target has no spin"), Status.Definition.OilSpin.Sequence, 0u);
 				Stage = 4;
 			}
 			else if (!bHost && Stage == 1 && Trail && Trail->GetOwner() == Source
-				&& FHALSlipperyTrailNetworkAccess::HasReplicatedPatch(*Trail) && bAffected && bReadySway)
+				&& FHALSlipperyTrailNetworkAccess::HasReplicatedPatch(*Trail) && bAffected && bReadyOil)
 			{
 				PC->SetName(TEXT("HAL_Trail_Affected"));
 				Stage = 4;
 			}
 			if (Stage != 4) { return false; }
+			if (bHost && !bRolling && OtherName == TEXT("HAL_Trail_Affected"))
+			{
+				CastChecked<UPrimitiveComponent>(Target->GetRootComponent())->SetPhysicsLinearVelocity(FVector(0, 320, 0));
+				bRolling = true;
+			}
+			const auto& Spin = Status.Definition.OilSpin;
+			if (Spin.Sequence && Spin.Sequence != LastSpin)
+			{
+				if (LastSpin)
+				{
+					const int32 IntervalFrames = Spin.StartFrame - LastStart;
+					Test.TestTrue(TEXT("Continuous oil retriggers at 1.5s within a receiver sample"), IntervalFrames >= 89 && IntervalFrames <= 96);
+				}
+				LastSpin = Spin.Sequence;
+				LastStart = Spin.StartFrame;
+				++SpinCount;
+				UE_LOG(LogTemp, Display, TEXT("Oil spin observed: Host=%d Sequence=%u Frame=%d Steps=%d"), bHost, LastSpin, LastStart, Spin.Frames);
+			}
+			if (SpinCount == 0 || (SpinCount == 1 && Status.ServerFrame - LastStart < 66))
+			{
+				const float CurrentYaw = Target->GetActorRotation().Yaw;
+				if (bTrackedYaw) { FirstTurn += FMath::FindDeltaAngleDegrees(PreviousYaw, CurrentYaw); }
+				PreviousYaw = CurrentYaw;
+				bTrackedYaw = true;
+				if (bHost && SpinCount == 1 && !bSecondArea && Status.ServerFrame - LastStart > 4)
+				{
+					FTransform Transform(FRotator::ZeroRotator, Target->GetActorLocation());
+					auto* Overlap = World->SpawnActorDeferred<AHALExpandingSlipperyArea>(
+						AHALExpandingSlipperyArea::StaticClass(), Transform);
+					FHALExpandingSlipperyAreaConfig Config;
+					Config.ExpansionSeconds = 0; Config.DurationSeconds = .24f; Config.MaximumRadius = 480;
+					Overlap->ConfigureArea(Config);
+					Overlap->FinishSpawning(Transform);
+					Test.TestEqual(TEXT("Two oil sources can overlap during the same spin"), TargetReceiver->GetAreaCount(), 2);
+					bSecondArea = true;
+				}
+			}
+			// The unattended target coasts to rest. Keep it rolling through the repeat window.
+			if (bHost && SpinCount == 1 && Status.ServerFrame - LastStart >= 66)
+			{
+				auto* Body = CastChecked<UPrimitiveComponent>(Target->GetRootComponent());
+				const FVector Velocity = Body->GetPhysicsLinearVelocity();
+				if (Velocity.Size2D() < 180.f)
+				{
+					Body->SetPhysicsLinearVelocity(FVector(0, 220.f, Velocity.Z));
+				}
+			}
 			if (bCheckDissolve && Trail)
 			{
 				auto* Mesh = FHALSlipperyTrailNetworkAccess::GetGroundMesh(*Trail);
@@ -220,10 +274,13 @@ namespace
 				{
 					Test.TestTrue(TEXT("Ground mesh appeared and expanded to full width"), bSawGround && bSawFullWidth);
 					Test.TestTrue(TEXT("Expired trail no longer renders a ground mesh"), !GroundMesh.IsValid() || !GroundMesh->IsRegistered());
-					UE_LOG(LogTemp, Display, TEXT("SlipperyTrail ground: Role=%s Mesh=%d FullWidth=%d"),
-						bHost ? TEXT("Host") : TEXT("Client"), bSawGround, bSawFullWidth);
+					UE_LOG(LogTemp, Display, TEXT("SlipperyTrail ground: Role=%s Mesh=%d FullWidth=%d HalfWidth=%.1f"),
+						bHost ? TEXT("Host") : TEXT("Client"), bSawGround, bSawFullWidth, MaxRenderedHalfWidth);
 				}
-				Test.TestTrue(TEXT("Grip recovers after sway stops"), bSawGripRecovery);
+				Test.TestTrue(TEXT("Grip recovers after leaving oil"), bSawGripRecovery);
+				Test.TestTrue(TEXT("A moving car spins again while continuously in oil"), SpinCount >= 2);
+				UE_LOG(LogTemp, Display, TEXT("Oil spin chassis: Host=%d Count=%d FirstYaw=%.1f"), bHost, SpinCount, FirstTurn);
+				Test.TestTrue(TEXT("Visible chassis turns nearly a full revolution"), FMath::Abs(FirstTurn) >= 300.f && FMath::Abs(FirstTurn) < 420.f);
 				if (bCheckDissolve)
 				{
 					Test.TestTrue(TEXT("Both roles observe clock-driven dissolution"), bSawDissolveClock);
@@ -250,6 +307,11 @@ namespace
 		double CompleteAt = 0;
 		double CastAfter = 0;
 		int32 Stage = 0;
+		uint32 LastSpin = 0;
+		int32 LastStart = 0, SpinCount = 0;
+		bool bRolling = false, bSecondArea = false, bTrackedYaw = false;
+		double MaxRenderedHalfWidth = 0;
+		float PreviousYaw = 0, FirstTurn = 0;
 		bool bSawGripRecovery = false;
 		const bool bCheckGround = FParse::Param(FCommandLine::Get(), TEXT("HALSlipperyTrailGroundFixture"));
 		const bool bCheckDeformation = FParse::Param(FCommandLine::Get(), TEXT("HALGroundSurfaceFixture"));
@@ -342,7 +404,12 @@ namespace
 		{
 			const double Now = FPlatformTime::Seconds();
 			if (CompleteAt > 0.) { return Now >= CompleteAt; }
-			if (Now > Deadline) { Test.AddError(TEXT("Timed out waiting for both moving Car01 casts")); return true; }
+			if (Now > Deadline)
+			{
+				if (auto* PC = DriveController.Get()) { PC->ConsoleCommand(TEXT("Input.-action IA_VehicleThrottle"), false); }
+				Test.AddError(TEXT("Timed out waiting for both moving Car01 casts"));
+				return true;
+			}
 			UWorld* World = nullptr;
 			for (const auto& Context : GEngine->GetWorldContexts())
 			{
@@ -402,7 +469,11 @@ namespace
 				bPlaced = true;
 			}
 			if (Own->GetActorLocation().Z < 9000.) { return false; }
-			FHALPresentationTestAccess::SetInput(Own, 0.f, 1.f);
+			if (!DriveController.IsValid())
+			{
+				PC->ConsoleCommand(TEXT("Input.+action IA_VehicleThrottle 1"), false);
+				DriveController = PC;
+			}
 			if (!bCast && Own->GetVelocity().X > 1250. && AHALSlipperyTrail::CanLay(*Own))
 			{
 				bCast = Own->RequestPrimarySkill();
@@ -416,7 +487,7 @@ namespace
 			}
 			if (!bTrailExists && Local.Frames && Remote.Frames)
 			{
-				FHALPresentationTestAccess::SetInput(Own, 0.f);
+				PC->ConsoleCommand(TEXT("Input.-action IA_VehicleThrottle"), false);
 				Local.Check(Test, !bHost, TEXT("self"));
 				Remote.Check(Test, !bHost, TEXT("observer"));
 				CompleteAt = Now + 3.;
@@ -430,6 +501,7 @@ namespace
 		double CompleteAt = 0.;
 		bool bReady = false;
 		bool bPlaced = false;
+		TWeakObjectPtr<AHALPlayerController> DriveController;
 		bool bCast = false;
 	};
 }

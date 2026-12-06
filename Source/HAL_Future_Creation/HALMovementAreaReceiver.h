@@ -24,6 +24,9 @@ public:
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 private:
 	void Rebuild();
+	void TryOilSpin();
+	double NextOilSpinTime = 0;
+	uint32 OilSpinSequence = 0;
 	void UpdateEffects();
 	UFUNCTION() void SourceEnded(AActor* Actor, EEndPlayReason::Type Reason);
 	UPROPERTY(Transient) TObjectPtr<UHALAbilitySystemComponent> ASC;

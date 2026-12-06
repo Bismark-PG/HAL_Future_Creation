@@ -178,12 +178,12 @@ private:
 	void UpdateWallEscape(const FTransform& BodyTransform, const FVector& GroundNormal, const FVector& ForwardDirection,
 		const FVector& Velocity, float DeltaTime);
 	void ResetWallEscape();
-	void ApplyLongitudinalForces(FBodyInstance& Body, const FVector& ForwardDirection, float CurrentForwardSpeed, float DeltaTime = 1.f / 60.f);
+	void ApplyLongitudinalForces(FBodyInstance& Body, const FVector& ForwardDirection, float CurrentForwardSpeed, float DeltaTime = 1.f / 60.f, float DriverWeight = 1.f);
 	/** Optional Drag-only adapter. Leaves the caller's original driving frame untouched without active Drag propulsion. */
 	void ResolveDragDriveFrame(FBodyInstance& Body, FVector& InOutForwardDirection, float& InOutForwardSpeed) const;
-	void ApplyLateralGrip(FBodyInstance& Body, const FVector& RightDirection, float CurrentLateralSpeed);
+	void ApplyLateralGrip(FBodyInstance& Body, const FVector& RightDirection, float CurrentLateralSpeed, float DriverWeight = 1.f);
 	void ApplySteering(FBodyInstance& Body, const FVector& GroundNormal, float CurrentForwardSpeed,
-		float CurrentYawRate, float DeltaTime, float AreaSwayAcceleration);
+		float CurrentYawRate, float DeltaTime, float AreaSwayAcceleration, float DriverWeight, float OilAcceleration);
 
 	UPROPERTY(Transient)
 	TObjectPtr<UPrimitiveComponent> UpdatedPrimitive;

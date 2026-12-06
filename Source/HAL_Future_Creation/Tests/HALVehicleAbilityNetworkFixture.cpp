@@ -65,7 +65,7 @@ namespace
 					{
 						Config->Presentation.DissolveSeconds = 1.2f;
 						Config->Presentation.GroundMaterial = LoadObject<UMaterialInterface>(nullptr,
-							TEXT("/Game/Assets/FX/Materials/MI_SlipperyTrail_Graffiti.MI_SlipperyTrail_Graffiti"));
+							TEXT("/Game/Assets/FX/Materials/MI_SlipperyTrail_GreenOil.MI_SlipperyTrail_GreenOil"));
 					}
 					Property->SetObjectPropertyValue_InContainer(Ability, Config);
 				}

@@ -233,4 +233,42 @@ bool FHALSlipperyTrailSwayTest::RunTest(const FString&)
 		Received.Query(135, Replay) && Replay.Equals(Leave));
 	return true;
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALOilSpinReplayTest, "HAL.FutureCreation.SlipperyTrail.OilSpinReplay",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FHALOilSpinReplayTest::RunTest(const FString&)
+{
+	constexpr float Step = 1.f / 60.f;
+	for (const float Angle : {-360.f, 360.f})
+	{
+		FHALMovementSnapshot Enter;
+		Enter.Epoch = FGuid::NewGuid(); Enter.Revision = 1;
+		Enter.bHasAreaState = true; Enter.AreaGrip.Target = .3f;
+		Enter.OilSpin.Sequence = 1; Enter.OilSpin.SignedDegrees = Angle;
+		Enter.OilSpin.Seconds = .75f; Enter.OilSpin.HandbackSeconds = .15f;
+		Enter.Stamp(nullptr, 100, Step);
+		auto Exit = Enter;
+		Exit.Revision++; Exit.AreaGrip.Target = 1;
+		Exit.Stamp(&Enter, 102, Step);
+		TestEqual(TEXT("A narrow strip cannot truncate or restart a turn"), Exit.OilSpin.StartFrame, 100);
+		TestEqual(TEXT("Driver control is fully suppressed initially"), Exit.OilSpin.DriverWeight(120), 0.f);
+		TestTrue(TEXT("Steering progressively returns in the last 150 ms"), Exit.OilSpin.DriverWeight(141) > 0.f && Exit.OilSpin.DriverWeight(141) < 1.f);
+		TestEqual(TEXT("Full control returns at expiry"), Exit.OilSpin.DriverWeight(145), 1.f);
+		float Turn = 0;
+		for (int32 Frame = 100; Frame < 145; ++Frame) { Turn += FMath::RadiansToDegrees(Exit.OilSpin.TargetYawRate(Frame, Step) * Step); }
+		TestTrue(TEXT("Yaw curve integrates to one signed revolution"), FMath::IsNearlyEqual(Turn, Angle, .01f));
+		auto Next = Exit; Next.Revision++; Next.OilSpin.Sequence++;
+		Next.Stamp(&Exit, 190, Step);
+		TestEqual(TEXT("Second event starts on its own frame"), Next.OilSpin.StartFrame, 190);
+		FHALMovementTimeline Timeline;
+		Timeline.Append(Enter, 150); Timeline.Append(Exit, 150); Timeline.Append(Next, 150);
+		TArray<uint8> Bytes;
+		{ FMemoryWriter Writer(Bytes); TestTrue(TEXT("Write oil spin timeline"), Timeline.Serialize(Writer)); }
+		FHALMovementTimeline Received;
+		{ FMemoryReader Reader(Bytes); TestTrue(TEXT("Read oil spin timeline"), Received.Serialize(Reader)); }
+		FHALMovementSnapshot Replay;
+		TestTrue(TEXT("Late receipt reconstructs the turn through the oil exit"), Received.Query(121, Replay) && Replay.Equals(Exit));
+	}
+	return true;
+}
 #endif

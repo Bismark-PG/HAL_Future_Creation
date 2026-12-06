@@ -12,7 +12,6 @@ class HAL_FUTURE_CREATION_API UHALSlipperyTrailConfig : public UHALSoundProfile
 {
 	GENERATED_BODY()
 public:
-	UHALSlipperyTrailConfig();
 	/** Legacy serialized value; recharge is authored on the vehicle. */
 	UPROPERTY() float CooldownSeconds = 18.f;
 	UPROPERTY(EditAnywhere, Category="Slippery Trail") FHALSlipperyTrailEmission Emission;

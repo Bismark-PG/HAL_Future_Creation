@@ -25,8 +25,7 @@ bool FHALExpandingSlipperyAreaConfig::IsValid() const
 	const auto Range = [](float V, float Min, float Max) { return FMath::IsFinite(V) && V >= Min && V <= Max; };
 	return Range(ExpansionSeconds, 0, 60) && Range(DurationSeconds, .01f, 120)
 		&& Range(MaximumRadius, 1, 10000) && Range(HalfHeight, 1, 1000)
-		&& Range(Handling.LateralGripMultiplier, 0, 1) && Range(Handling.RecoverySeconds, 0, 10)
-		&& Handling.Sway.IsValid();
+		&& Range(Handling.LateralGripMultiplier, 0, 1) && Range(Handling.RecoverySeconds, 0, 10);
 }
 
 float FHALExpandingSlipperyAreaConfig::RadiusAt(double Age) const
@@ -94,7 +93,7 @@ void AHALExpandingSlipperyArea::UpdateArea()
 	Effect.Kind = EHALMovementAreaKind::Slippery;
 	Effect.LateralGripMultiplier = Settings.Handling.LateralGripMultiplier;
 	Effect.RecoverySeconds = Settings.Handling.RecoverySeconds;
-	Effect.Sway = Settings.Handling.Sway;
+	Effect.bTriggersOilSpin = Settings.Handling.bTriggersOilSpin;
 	const double RadiusSquared = FMath::Square(double(Settings.RadiusAt(Elapsed)));
 	TSet<TWeakObjectPtr<UHALMovementAreaReceiver>> Inside;
 	for (TActorIterator<ATestVehiclePawn> It(GetWorld()); It; ++It)
@@ -102,7 +101,7 @@ void AHALExpandingSlipperyArea::UpdateArea()
 		const FVector Offset = It->GetActorLocation() - GetActorLocation();
 		if (FMath::Abs(Offset.Z) > Settings.HalfHeight || Offset.SizeSquared2D() > RadiusSquared) { continue; }
 		auto* Receiver = It->FindComponentByClass<UHALMovementAreaReceiver>();
-		if (Receiver && (Occupants.Contains(Receiver) || Receiver->RegisterArea(this, Effect))) { Inside.Add(Receiver); }
+		if (Receiver && Receiver->RegisterArea(this, Effect)) { Inside.Add(Receiver); }
 	}
 	for (const auto& Entry : Occupants)
 	{

@@ -169,7 +169,7 @@ bool AHALSlipperyTrail::Start(const FHALSlipperyTrailShape& InShape, const FHALS
 	Area.Kind = EHALMovementAreaKind::Slippery;
 	Area.LateralGripMultiplier = Handling.LateralGripMultiplier;
 	Area.RecoverySeconds = Handling.RecoverySeconds;
-	Area.Sway = Handling.Sway;
+	Area.bTriggersOilSpin = Handling.bTriggersOilSpin;
 	StartTime = ServerTime();
 	AddPoint(FirstPoint, FirstNormal, 0);
 	bPumpActive=true; OnRep_Pump();
@@ -309,7 +309,7 @@ void AHALSlipperyTrail::UpdateReceivers(float Age)
 			&& FMath::Abs(Last->Z - Ground.Z) <= Shape.GroundHeightTolerance;
 		NewGround.Add(Vehicle, Ground);
 		if (Intersects(Points, Shape, Age, bSweep ? *Last : Ground, Ground)
-			&& (Occupants.Contains(Receiver) || Receiver->RegisterArea(this, Area)))
+			&& Receiver->RegisterArea(this, Area))
 		{
 			Inside.Add(Receiver);
 		}

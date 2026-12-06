@@ -74,6 +74,10 @@ void UHALMovementEffectBridge::SetOverdriveMotion(const FHALOverdriveMotion& Mot
 	Overdrive = Motion;
 	bDirty = true;
 }
+void UHALMovementEffectBridge::SetOilSpin(const FHALOilSpinMotion& Motion)
+{
+	if (GetOwner()->HasAuthority() && OilSpin != Motion && Motion.IsValid(false)) { OilSpin = Motion; bDirty = true; }
+}
 void UHALMovementEffectBridge::EndOverdriveMotion()
 {
 	Overdrive.bActive = false;
@@ -151,6 +155,7 @@ void UHALMovementEffectBridge::Unbind()
 	AwaitedOwnerShiftRevision = 0;
 	AreaRecoverySeconds = FVector::ZeroVector;
 	AreaSway = {};
+	OilSpin = {};
 	Overdrive = {};
 	SideShift = {};
 	DragDrive = {};
@@ -188,6 +193,17 @@ void UHALMovementEffectBridge::Flush(UWorld* World, ELevelTick TickType, float D
 		{ HookMotion={}; bDirty=true; }
 	}
 	// Tick-offset readiness belongs to the GT API; the physics thread only reads this atomic flag.
+	if (OilSpin.Sequence)
+	{
+		const auto Status = Movement->GetMovementEffectStatus();
+		const auto& Consumed = Status.Definition.OilSpin;
+		if (Status.bReady && Consumed.Sequence == OilSpin.Sequence
+			&& int64(Status.ServerFrame) >= int64(Consumed.StartFrame) + Consumed.Frames)
+		{
+			OilSpin = {};
+			bDirty = true;
+		}
+	}
 	Movement->SetMovementTickOffsetReady(GetOwner()->HasAuthority() || !History || History->IsNetworkPhysicsTickOffsetAssigned());
 	const bool bFlowBlocked = !HALGameFlow::Permissions(World,Cast<APawn>(GetOwner())).bDrive;
 	if (GetOwner()->HasAuthority() && bFlowBlocked != bLastFlowBlocked) { bDirty = true; bLastFlowBlocked = bFlowBlocked; }
@@ -214,6 +230,7 @@ void UHALMovementEffectBridge::Flush(UWorld* World, ELevelTick TickType, float D
 	if (!Values) { return; }
 	Snapshot.bHasAreaState = true;
 	Snapshot.AreaSway = AreaSway;
+	Snapshot.OilSpin = OilSpin;
 	Snapshot.AreaAcceleration.OrdinaryDelta = Values->GetAccelerationMultiplierDelta();
 	Snapshot.AreaSpeed.OrdinaryDelta = Values->GetSpeedLimitMultiplierDelta();
 	Snapshot.AreaGrip.OrdinaryDelta = Values->GetLateralGripMultiplierDelta();
@@ -239,6 +256,7 @@ void UHALMovementEffectBridge::Flush(UWorld* World, ELevelTick TickType, float D
 		&& LastPublished.DriveTuning == Snapshot.DriveTuning
 		&& LastPublished.GravityDrive == Snapshot.GravityDrive
 		&& LastPublished.AreaSway == Snapshot.AreaSway
+		&& LastPublished.OilSpin == Snapshot.OilSpin
 		&& SameTarget(LastPublished.AreaAcceleration, Snapshot.AreaAcceleration)
 		&& SameTarget(LastPublished.AreaSpeed, Snapshot.AreaSpeed) && SameTarget(LastPublished.AreaGrip, Snapshot.AreaGrip))
 	{ AreaRecoverySeconds = FVector::ZeroVector; return; }

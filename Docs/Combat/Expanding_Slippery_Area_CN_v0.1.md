@@ -28,11 +28,11 @@
 - `Duration Seconds`：默认 5 秒，**从扩张完成后起算**。总寿命是扩张时间加持续时间，到期销毁。
 - `Maximum Radius`：默认 500 cm，指半径。
 - `Half Height`：默认 200 cm，中心上下的高度容差，避免无限高度影响。
-- `Handling` 使用与 Slippery Trail 相同的结构和原生默认配方：抓地倍率 0.30、恢复 0.35 秒；Sway 幅值 5 rad/s²、周期 0.9 秒、700 cm/s 满幅、渐入 0.2 秒。
+- `Handling` 使用与 Slippery Trail 相同的结构。默认抓地倍率为 0.30，离开后 0.35 秒恢复，启用 **Triggers Oil Spin**。
 
-通过 `UHALMovementAreaReceiver::RegisterArea/UnregisterArea` 复用原生 `UHALSlipperyAreaEffect` 及运动桥接，和 Trail 一样有随车速缩放的左右摆动。静止时没有摆动力，离区停止摆动、抓地按既有曲线恢复。不降低加速度或速度上限，不造成伤害；**按用户明确要求，生成者也受影响，不添加免疫**。多来源取最低抓地倍率和单个最强摆动，不叠加摆动。
+接地行驶的车以至少 100 cm/s 压到区域后沿一个方向打转约一圈，持续 0.75 秒，最后 0.15 秒渐进恢复操控。生成者也会受到场地油膜影响。每辆车独立从上次开始打转起计 1.5 秒，连续压油可以再次触发，短暂驶出或跨越两种油面均共用间隔。已经触发的转圈可在驶出后完成。赛车停在油中时维持低抓地，达到触发速度后才开始打转。
 
-旧的平铺抓地／恢复字段改为共享 `Handling` 分组，使已有 BP 不继续沿用原来的 0.2／0.4 默认值。范围、时间与 Debug Draw 字段保持。团队无需修改 Event Graph；需要调参时在 BP 的 Settings → Handling 展开 Grip／Sway。默认值取原生 Trail Config；以后若单独改 Trail DA，圆形 BP 的 Handling 不会自动追随，须保持两份配方一致。
+在 **Project Settings → Game → Oil Spin** 调整场地油膜及两台技能车共用的打转参数。单个场地区域的抓地、恢复及打转开关在其 BP 的 **Settings → Handling** 内。
 
 权威 C++ 可以直接生成默认 Actor；自定义参数用 deferred spawn，在 `FinishSpawning` 前调用 `ConfigureArea`。客户端不自行生成权威区域。范围参数和开始时间复制，客户端用服务器时钟显示阶段。
 

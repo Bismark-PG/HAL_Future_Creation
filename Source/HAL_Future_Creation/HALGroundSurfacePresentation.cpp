@@ -34,6 +34,7 @@ namespace
 	{
 		FHALGroundSurfacePoint Point;
 		FVector Direction = FVector::ForwardVector;
+		double PathDistance = 0;
 		int32 FirstVertex = INDEX_NONE;
 		int32 OuterLeft = INDEX_NONE;
 		int32 OuterRight = INDEX_NONE;
@@ -80,11 +81,12 @@ UE::Geometry::FDynamicMesh3 HALGroundSurface::BuildRibbon(TConstArrayView<FHALGr
 	}
 
 	Mesh.EnableAttributes();
-	Mesh.Attributes()->SetNumUVLayers(3);
+	Mesh.Attributes()->SetNumUVLayers(4);
 	Mesh.Attributes()->EnablePrimaryColors();
 	auto* UVs = Mesh.Attributes()->PrimaryUV();
 	auto* Gradients = Mesh.Attributes()->GetUVLayer(1);
 	auto* Edges = Mesh.Attributes()->GetUVLayer(2);
+	auto* PathUVs = Mesh.Attributes()->GetUVLayer(3);
 	auto* Normals = Mesh.Attributes()->PrimaryNormals();
 	auto* Colors = Mesh.Attributes()->PrimaryColors();
 	const int32 Across = Deformation.bEnabled ? Deformation.WidthSubdivisions : 2;
@@ -100,12 +102,17 @@ UE::Geometry::FDynamicMesh3 HALGroundSurface::BuildRibbon(TConstArrayView<FHALGr
 			UVs->SetTriangle(Triangle, Vertices);
 			Gradients->SetTriangle(Triangle, Vertices);
 			Edges->SetTriangle(Triangle, Vertices);
+			PathUVs->SetTriangle(Triangle, Vertices);
 			Normals->SetTriangle(Triangle, Vertices);
 			Colors->SetTriangle(Triangle, Vertices);
 		}
 	};
-	const auto AddVertex = [&](const FHALGroundSurfacePoint& Point, FVector Offset, float Weight, FVector2f Gradient, float EdgeDistance)
+	const auto AddVertex = [&](const FSurfaceRow& Row, FVector Offset, float Weight, FVector2f Gradient, float EdgeDistance)
 	{
+		const auto& Point = Row.Point;
+		const FVector Side(-Row.Direction.Y, Row.Direction.X, 0);
+		PathUVs->AppendElement(FVector2f((Row.PathDistance + FVector::DotProduct(Offset, Row.Direction)) / TextureTileSize,
+			FVector::DotProduct(Offset, Side) / Point.HalfWidth));
 		const FVector Normal = Point.Normal.GetSafeNormal();
 		Offset.Z = -(Normal.X * Offset.X + Normal.Y * Offset.Y) / Normal.Z + GroundLift;
 		const FVector Position = Point.Ground - Origin + Offset;
@@ -130,11 +137,15 @@ UE::Geometry::FDynamicMesh3 HALGroundSurface::BuildRibbon(TConstArrayView<FHALGr
 		const FVector Incoming = LinkDirection(Index), Outgoing = LinkDirection(Index + 1);
 		const FVector Fallback = !Outgoing.IsZero() ? Outgoing : !Incoming.IsZero() ? Incoming : FVector::ForwardVector;
 		Row.Direction = (Incoming + Outgoing).GetSafeNormal(UE_SMALL_NUMBER, Fallback);
+		if (Index > 0 && Row.Point.bLinked)
+		{
+			Row.PathDistance = Rows[Index - 1].PathDistance + FVector::Dist2D(Rows[Index - 1].Point.Ground, Row.Point.Ground);
+		}
 		const FVector Side = FVector::CrossProduct(FVector::UpVector, Row.Direction);
 		for (int32 Column = 0; Column <= Across; ++Column)
 		{
 			const float Coordinate = 2.f * Column / Across - 1.f;
-			const int32 Vertex = AddVertex(Row.Point, Side * (Coordinate * Row.Point.HalfWidth), 1.f - Coordinate * Coordinate,
+			const int32 Vertex = AddVertex(Row, Side * (Coordinate * Row.Point.HalfWidth), 1.f - Coordinate * Coordinate,
 				FVector2f(Side.X, Side.Y) * (-2.f * Coordinate / Row.Point.HalfWidth),
 				(FMath::Abs(Coordinate) - 1.f) * Row.Point.HalfWidth);
 			if (Column == 0) { Row.FirstVertex = Vertex; }
@@ -142,8 +153,8 @@ UE::Geometry::FDynamicMesh3 HALGroundSurface::BuildRibbon(TConstArrayView<FHALGr
 		const float Padding = PaintEdge.Padding(Row.Point.HalfWidth);
 		if (Padding > 0)
 		{
-			Row.OuterLeft = AddVertex(Row.Point, -Side * (Row.Point.HalfWidth + Padding), 0, FVector2f(0, 0), Padding);
-			Row.OuterRight = AddVertex(Row.Point, Side * (Row.Point.HalfWidth + Padding), 0, FVector2f(0, 0), Padding);
+			Row.OuterLeft = AddVertex(Row, -Side * (Row.Point.HalfWidth + Padding), 0, FVector2f(0, 0), Padding);
+			Row.OuterRight = AddVertex(Row, Side * (Row.Point.HalfWidth + Padding), 0, FVector2f(0, 0), Padding);
 		}
 	}
 	for (int32 Index = 0; Index < Rows.Num(); ++Index)
@@ -186,7 +197,7 @@ UE::Geometry::FDynamicMesh3 HALGroundSurface::BuildRibbon(TConstArrayView<FHALGr
 				{
 					const double Angle = UE_DOUBLE_PI * Segment / Steps;
 					const FVector Radial = Side * FMath::Cos(Angle) + Along * FMath::Sin(Angle);
-					Outer.Add(AddVertex(Row.Point, Radial * (Row.Point.HalfWidth * Radius), 1.f - Radius * Radius,
+					Outer.Add(AddVertex(Row, Radial * (Row.Point.HalfWidth * Radius), 1.f - Radius * Radius,
 						FVector2f(Radial.X, Radial.Y) * (-2.f * Radius / Row.Point.HalfWidth),
 						(Radius - 1.f) * Row.Point.HalfWidth));
 				}
@@ -210,7 +221,7 @@ UE::Geometry::FDynamicMesh3 HALGroundSurface::BuildRibbon(TConstArrayView<FHALGr
 				{
 					const double Angle = UE_DOUBLE_PI * Segment / Steps;
 					const FVector Radial = Side * FMath::Cos(Angle) + Along * FMath::Sin(Angle);
-					Outer.Add(AddVertex(Row.Point, Radial * (Row.Point.HalfWidth + Padding), 0, FVector2f(0, 0), Padding));
+					Outer.Add(AddVertex(Row, Radial * (Row.Point.HalfWidth + Padding), 0, FVector2f(0, 0), Padding));
 				}
 				Outer.Add(Sign > 0 ? Row.OuterRight : Row.OuterLeft);
 				for (int32 Segment = 0; Segment < Steps; ++Segment)
