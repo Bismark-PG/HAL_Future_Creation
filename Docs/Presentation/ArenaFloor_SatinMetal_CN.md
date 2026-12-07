@@ -2,11 +2,19 @@
 
 正式比赛图 `/Game/Maps/MVPB_Match` 已采用六边形拉丝钢板、整边防滑条、外圈灯带和九盏嵌地灯。中场的第十盏灯嵌在与行车面齐平的金属圆盘中央。正式图使用独立的内场钢板网格、行车面、外环钢板配置和夜场灯光，与临时图 `MVPB_Match_Temp` 共用钢板材质和灯壳网格。[观众身体摇摆](#arena-crowd-sway) · [前五排欢呼与后仰角度](#arena-five-row-crowd) · [八段闪光与烟花](#arena-full-cheers) · [八段星际观众](#arena-full-crowd) · [外环与南侧看台](#arena-night-rim) · [行车碰撞](#arena-flat-drive-surface) · [比赛图灯光](#arena-match-lighting) · [六边形钢板与地灯调参](#arena-deck-inset-lights)
 
+<a id="two-lane-perimeter-20261207"></a>
+
+## 2026-12-07 正式比赛场外圈收为两圈
+
+`MVPB_Match` 移除了靠看台、带琥珀短灯的整圈钢板，环道由三圈变为两圈。保留的内圈带灯，中圈带通风槽，每圈宽 6.83 m。第二圈外缘距场心 62.47 m。正式图使用独立网格 `SM_ArenaDeck_TwoLanePerimeter`。
+
+近地青色护网 `Path`、30 m 高的 `Arena Upper Boundary` 和八段看台一起沿水平面内收。看台聚光灯、观众特效和四个看台烟花喷口随各自座区移动。护网下面的 `Floor` 延伸到半径 63.17 m，正式图的主球和特殊球也用这个半径判定出界。相机调参面板的贴边转弯预设使用新的环道和护网位置。
+
 <a id="upper-boundary-20261201"></a>
 
 ## 2026-12-01 看台侧的高空边界与地面预警
 
-正式图保留约 1.97 m 高的可见护网 `Path`。场边新增独立的 `Arena Upper Boundary`，使用 `SM_ArenaDeck_UpperBoundary` 的 128 段简单盒碰撞。内侧距场心 69.4 m，底部低于行车面 25 cm，顶部高出行车面 30 m。车辆和球会撞到侧壁，摄像机查询可穿过。场心上方开放。
+正式图保留约 1.97 m 高的可见护网 `Path`。场边新增独立的 `Arena Upper Boundary`，使用 `SM_ArenaDeck_UpperBoundary` 的 128 段简单盒碰撞。12 月 1 日布置时内侧距场心 69.4 m，底部低于行车面 25 cm，顶部高出行车面 30 m。车辆和球会撞到侧壁，摄像机查询可穿过。场心上方开放。[当前外圈和边界](#two-lane-perimeter-20261207)
 
 初次调整预警时，内场浮雕比行车面高 3.75 cm，部分灯壳高出 6.85 cm。Car06 的 `FX → Ground Lift` 和陨石球的 `Ground Warning Lift` 均设为 12 cm。两项参数控制渲染高度，技能半径与陨石伤害圆心由服务器计算。
 
@@ -295,7 +303,7 @@ Production texture source for an arcade sci-fi sport videogame. A transparent RG
 
 ## 2026-11-19 正式图全场平整圆形碰撞
 
-在正式图的 World Outliner 选择 `Floor`，其 Static Mesh 为 `/Game/Assets/Meshes/ArenaDeck/SM_ArenaDeck_FlatDriveSurface`。11 月 19 日建立的圆盘半径为 82.50 m、厚 1 m，顶面位于世界 Z −200.274 cm。整盘只有一个 256 边的简单凸包，简单查询和复杂查询都使用它。环纹、中央盘和十个灯壳由原有的可见网格表现，`Path` 的侧壁负责挡车和球。11 月 26 日正式图将该实例的半径调至 70 m。[当前正式图边界](#compact-rim-20261126)
+在正式图的 World Outliner 选择 `Floor`，其 Static Mesh 为 `/Game/Assets/Meshes/ArenaDeck/SM_ArenaDeck_FlatDriveSurface`。11 月 19 日建立的圆盘半径为 82.50 m、厚 1 m，顶面位于世界 Z −200.274 cm。整盘只有一个 256 边的简单凸包，简单查询和复杂查询都使用它。环纹、中央盘和十个灯壳由原有的可见网格表现，`Path` 的侧壁负责挡车和球。11 月 26 日正式图将该实例的半径调至 70 m，12 月 7 日随外环再次内收到 63.17 m。[当前正式图边界](#two-lane-perimeter-20261207)
 
 在本机 UE 5.8.2 中从磁盘重新加载正式图，核对了 151 个 Actor 的身份、变换、网格、材质、碰撞和灯光属性，唯一一处差异是 `Floor` 的网格引用。
 

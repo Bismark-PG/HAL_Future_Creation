@@ -6,10 +6,7 @@
 #include "HAL/FileManager.h"
 #include "../HALSpecialBallPad.h"
 #include "../HALIncomingBallWidget.h"
-#include "../HALBlackHoleBall.h"
-#include "../HALMeteorBall.h"
 #include "../HALTimedBombBall.h"
-#include "../HALHomingBall.h"
 #include "../HALPlayerController.h"
 #include "../TestVehiclePawn.h"
 #include "Camera/CameraActor.h"
@@ -65,6 +62,10 @@ namespace
 	{
 	public:
 		explicit FSupplyNetworkRun(FAutomationTestBase& InTest) : Test(InTest) {}
+		~FSupplyNetworkRun() override
+		{
+			if (auto* Fixture = HUDSupply.Get()) { Fixture->PadsPerWave = SavedPadsPerWave; }
+		}
 		bool Update() override;
 	private:
 		FAutomationTestBase& Test;
@@ -77,12 +78,14 @@ namespace
 		bool bPlacedCar = false;
 		bool bCrossed = false;
 		bool bWarnShot = false;
-		double LastWarningAt = -1.;
 		double DeliveryPhotoAt = -1.;
-		EHALPadBall Announced = EHALPadBall::None;
-		TWeakObjectPtr<AHALSpecialBallPad> Site;
+		TMap<TWeakObjectPtr<AHALSpecialBallPad>, FHALSpecialBallPadWarning> Warnings;
 		TWeakObjectPtr<AHALSpecialBallPad> PreviousSite;
 		TSet<FName> Deliveries;
+		TSet<TWeakObjectPtr<AHALSpecialBallPad>> DeliveredPads;
+		int32 ExpectedWaveSize = 0;
+		TWeakObjectPtr<UHALSpecialBallSupplyDefinition> HUDSupply;
+		int32 SavedPadsPerWave = 0;
 		TWeakObjectPtr<ACameraActor> Camera;
 		const bool bCheckHUD = FParse::Param(FCommandLine::Get(), TEXT("HALSupplyHUDFixture"));
 		bool bExpectEdge = false, bSawFirstView = false, bPlacedForPickup = false;
@@ -119,8 +122,11 @@ namespace
 		if (Match->GetMatchPhase() != EHALMatchPhase::Playing) { return false; }
 		TArray<AHALSpecialBallPad*> Pads;
 		for (TActorIterator<AHALSpecialBallPad> It(W); It; ++It) { Pads.Add(*It); }
-		if (!Test.TestEqual(TEXT("Two saved pad actors in the formal map"), Pads.Num(), 2)) { return true; }
-		Pads.Sort([](const AHALSpecialBallPad& A, const AHALSpecialBallPad& B) { return A.RotationOrder < B.RotationOrder; });
+		if (!Test.TestTrue(TEXT("The formal map contains supply pads"), !Pads.IsEmpty())) { return true; }
+		Pads.Sort([](const AHALSpecialBallPad& A, const AHALSpecialBallPad& B)
+		{
+			return A.RotationOrder == B.RotationOrder ? A.GetFName().LexicalLess(B.GetFName()) : A.RotationOrder < B.RotationOrder;
+		});
 		const FVector Anchor = Pads[0]->GetActorLocation();
 		const bool bPhotos = !bHost && FParse::Param(FCommandLine::Get(), TEXT("HALSupplyScreens"));
 		const auto Clock = W->GetTimeSeconds();
@@ -142,17 +148,28 @@ namespace
 			Camera->GetCameraComponent()->SetConstraintAspectRatio(false);
 			PC->SetViewTarget(Camera.Get());
 		};
-		const FVector Midfield=(Pads[0]->GetActorLocation()+Pads[1]->GetActorLocation())*.5;
+		FVector Midfield = FVector::ZeroVector;
+		for (auto* Pad : Pads) { Midfield += Pad->GetActorLocation(); }
+		Midfield /= Pads.Num();
 		if (Start < 0.)
 		{
 			Start = Clock;
+			auto* SupplyDA = GetDefault<UHALMatchBallSettings>()->SpecialBallSupply.LoadSynchronous();
+			if (!Test.TestTrue(TEXT("The formal supply has a positive wave size"), SupplyDA && SupplyDA->PadsPerWave > 0)) { return true; }
+			ExpectedWaveSize = FMath::Min(Pads.Num(), SupplyDA->PadsPerWave);
+			if (bHost && bCheckHUD)
+			{
+				// The optional HUD test follows one notification across camera changes and pickup.
+				HUDSupply = SupplyDA;
+				SavedPadsPerWave = SupplyDA->PadsPerWave;
+				SupplyDA->PadsPerWave = 1;
+			}
 			for (const auto* Pad : Pads)
 			{
 				auto* Mesh = Pad->FindComponentByClass<UStaticMeshComponent>();
 				if (!Test.TestTrue(TEXT("Formal pad has production mesh and no collision or overlaps"),
 					Mesh && Mesh->GetStaticMesh() && Mesh->GetCollisionEnabled() == ECollisionEnabled::NoCollision && !Mesh->GetGenerateOverlapEvents())) { return true; }
 				const FVector Extents = Mesh->GetStaticMesh()->GetBoundingBox().GetExtent() * Mesh->GetComponentScale().GetAbs();
-				const auto* SupplyDA = GetDefault<UHALMatchBallSettings>()->SpecialBallSupply.LoadSynchronous();
 				Test.TestTrue(TEXT("Visible casting spans its authored diameter on this peer"),
 					SupplyDA && FMath::IsNearlyEqual(2.*FMath::Max(Extents.Y,Extents.Z), double(SupplyDA->PadDiameter), 1.));
 				const double Rim = FMath::Max(Extents.Y,Extents.Z)*.9;
@@ -200,19 +217,19 @@ namespace
 		for (auto* Pad : Pads)
 		{
 			const auto& Warning = Pad->GetWarning();
-			if (Warning.Ball == EHALPadBall::None || (Pad == PreviousSite.Get() && Warning.StartedAt <= LastWarningAt)) { continue; }
-			if (!Site.IsValid())
+			if (Warning.Ball == EHALPadBall::None) { continue; }
+			const auto* Prior = Warnings.Find(Pad);
+			if (!Prior || Prior->StartedAt < Warning.StartedAt)
 			{
-				if (!Test.TestTrue(TEXT("Real warning alternates sites"), Pad != PreviousSite.Get())) { return true; }
-				Site = Pad; Announced = Warning.Ball; LastWarningAt = Warning.StartedAt;
+				Warnings.Add(Pad, Warning);
 				if (bCheckHUD)
 				{
+					if (Pads.Num() > 1 && !Test.TestTrue(TEXT("Single-pad fixture rotates to a different site"), Pad != PreviousSite.Get())) { return true; }
 					bExpectEdge = Deliveries.Num() == 2 || (Deliveries.IsEmpty() != bHost);
 					LookAt(bExpectEdge ? Midfield : Pad->GetActorLocation());
 					Test.TestFalse(TEXT("Pad warning does not announce a delivery"),HUD->GetSupplyIndicator().IsSet());
 				}
 			}
-			if (!Test.TestTrue(TEXT("Exactly the announced site charges"), Pad == Site.Get() && Warning.Ball == Announced)) { return true; }
 			if (bPhotos && Deliveries.IsEmpty() && !bWarnShot && Match->GetServerWorldTimeSeconds()-Warning.StartedAt > Warning.Duration*.6f)
 			{
 				FScreenshotRequest::RequestScreenshot(TEXT("SpecialBallPad_Warning.png"),false,false); bWarnShot = true;
@@ -221,21 +238,26 @@ namespace
 		for (TActorIterator<AHALSpecialBall> It(W); It; ++It)
 		{
 			if (Deliveries.Contains(It->GetFName())) { continue; }
-			const EHALPadBall Actual = It->IsA<AHALHomingBall>() ? EHALPadBall::Homing : It->IsA<AHALTimedBombBall>() ? EHALPadBall::TimedBomb :
-				It->IsA<AHALBlackHoleBall>() ? EHALPadBall::BlackHole : It->IsA<AHALMeteorBall>() ? EHALPadBall::Meteor : EHALPadBall::Explosive;
+			const EHALPadBall Actual = HALSpecialBall::KindOf(**It);
+			const double MaxDistance = Actual == EHALPadBall::TimedBomb
+				? 15. + CastChecked<UHALTimedBombBallDefinition>(It->GetTypeDefinition())->PatrolSpeed * .35 : 15.;
+			auto** Site = Pads.FindByPredicate([&](const auto* Pad)
+			{
+				return FVector::Dist2D(It->GetActorLocation(), Pad->GetActorLocation()) < MaxDistance;
+			});
+			const auto* Warning = Site ? Warnings.Find(*Site) : nullptr;
 			if (!Test.TestTrue(TEXT("Free replicated ball matches the warned type and pad"),
-				Site.IsValid() && Actual == Announced && It->GetBallState()==EBasicBallState::Free && !It->IsPrimaryMatchBall()
-				&& FVector::Dist2D(It->GetActorLocation(),Site->GetActorLocation()) <
-					(Actual == EHALPadBall::TimedBomb ? 15.f + CastChecked<UHALTimedBombBallDefinition>(It->GetTypeDefinition())->PatrolSpeed * .35f : 15.f))) { return true; }
+				Warning && Actual == Warning->Ball && It->GetBallState()==EBasicBallState::Free && !It->IsPrimaryMatchBall())) { return true; }
+			DeliveredPads.Add(*Site);
 			Deliveries.Add(It->GetFName());
 			if (bCheckHUD)
 			{
 				BadgeBall=*It; BadgeDropAt=Clock; bSawFirstView=false; ChangedViewAt=-1.;
 				LastEdgeAge=0.; MinBrightness=1.f; MaxBrightness=0.f;
 			}
-			Test.AddInfo(FString::Printf(TEXT("Drop %d saw %s at pad %d, %.2f seconds since Playing."),Deliveries.Num(),*It->GetClass()->GetName(),Site->RotationOrder,Clock-Start));
+			Test.AddInfo(FString::Printf(TEXT("Drop %d saw %s at %s, %.2f seconds since Playing."),Deliveries.Num(),*It->GetClass()->GetName(),*(*Site)->GetName(),Clock-Start));
 			if (bPhotos && Deliveries.Num()==1) { DeliveryPhotoAt = Clock+.28; }
-			PreviousSite=Site; Site.Reset(); Announced=EHALPadBall::None;
+			PreviousSite=*Site;
 		}
 		if (DeliveryPhotoAt > 0. && Clock >= DeliveryPhotoAt)
 		{
@@ -324,8 +346,18 @@ namespace
 				BadgeDropAt=-1.;
 			}
 		}
-		if (Deliveries.Num() >= (bCheckHUD ? 3 : 2) && BadgeDropAt < 0.)
+		if (Deliveries.Num() >= (bCheckHUD ? 3 : ExpectedWaveSize) && BadgeDropAt < 0.)
 		{
+			if (!bCheckHUD)
+			{
+				if (!Test.TestEqual(TEXT("One ball at each configured wave site"), DeliveredPads.Num(), ExpectedWaveSize)) { return true; }
+				const auto& First = Warnings.FindChecked(*DeliveredPads.CreateConstIterator());
+				for (const auto& Entry : Warnings)
+				{
+					Test.TestTrue(TEXT("All sites share the authoritative warning timestamp and duration"),
+						Entry.Value.StartedAt == First.StartedAt && Entry.Value.Duration == First.Duration);
+				}
+			}
 			int32 Primaries = 0;
 			for (TActorIterator<ABasicBallActor> It(W); It; ++It) { Primaries += It->IsPrimaryMatchBall(); }
 			Test.TestEqual(TEXT("Original primary remains unique on both peers"), Primaries,1);

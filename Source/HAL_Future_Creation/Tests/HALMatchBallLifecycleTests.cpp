@@ -109,8 +109,9 @@ bool FHALSpecialBallSupplyTest::RunTest(const FString&)
 	TestEqual(TEXT("Changing pace halfway through an unannounced wait preserves its fraction"),
 		World->GetTimerManager().GetTimerRemaining(Supply->Timer), (10.f - Stock->WarningSeconds) * .5f, .01f);
 	Supply->ApplyFever(nullptr);
-	// Exercise two complete bags even if a designer narrows the production pool.
+	// Exercise the original one-pad rotation and two full bags independently of the production tuning.
 	Supply->Settings = DuplicateObject<UHALSpecialBallSupplyDefinition>(Stock, Supply);
+	Supply->Settings->PadsPerWave = 1;
 	Supply->Settings->BallPool = {EHALPadBall::Explosive, EHALPadBall::BlackHole, EHALPadBall::Meteor, EHALPadBall::TimedBomb, EHALPadBall::Homing};
 	const int32 BagSize = Supply->Settings->BallPool.Num();
 	bool bCarried = false;
@@ -131,15 +132,16 @@ bool FHALSpecialBallSupplyTest::RunTest(const FString&)
 			const float AnnouncedTime = World->GetTimerManager().GetTimerRemaining(Supply->Timer);
 			Supply->ApplyFever(Fever);
 			TestEqual(TEXT("Fever keeps the entire warning after announcement"), World->GetTimerManager().GetTimerRemaining(Supply->Timer), AnnouncedTime);
-			TestTrue(TEXT("Announced ball and location are stable"), Supply->AnnouncedPad.Get()==Pad && Pad->GetWarning().Ball==Kind);
+			TestTrue(TEXT("Announced ball and location are stable"), Pad->GetWarning().Ball==Kind);
 			Supply->ApplyFever(nullptr);
 			auto* CarSizedBlock = Obstruct(Pad);
 			Supply->Deliver();
 			TestTrue(TEXT("Arriving after warning blocks the announced site; no hidden handoff"),
 				Balls().IsEmpty() && First->GetWarning().Ball == Kind && Second->GetWarning().Ball == EHALPadBall::None);
 			CarSizedBlock->Destroy();
+			Supply->RetryBlockedDrops();
 		}
-		Supply->Deliver();
+		else { Supply->Deliver(); }
 		const auto Current = Balls();
 		if (!TestEqual(TEXT("Every delivery adds a ball even when several remain alive"), Current.Num(), Drop+1)) { return false; }
 		TestEqual(TEXT("Shared next warning delay after success"), World->GetTimerManager().GetTimerRemaining(Supply->Timer),
@@ -152,7 +154,7 @@ bool FHALSpecialBallSupplyTest::RunTest(const FString&)
 			static_cast<double>((*NewBall)->GetPhysicsRoot()->GetScaledSphereRadius() + Stock->SpawnClearance), .1);
 		TestTrue(TEXT("Available Free without changing primary identity"), (*NewBall)->GetBallState() == EBasicBallState::Free && !(*NewBall)->IsPrimaryMatchBall());
 		FVector Center;
-		TestFalse(TEXT("A ball occupying the pad blocks a second spawn there"), Pad->FindSpawnCenter(Supply->SpawnRadius, Stock->SpawnClearance, Center));
+		TestFalse(TEXT("A ball occupying the pad blocks a second spawn there"), Pad->FindSpawnCenter((*NewBall)->GetConfiguredSphereRadius(), Stock->SpawnClearance, Center));
 		(*NewBall)->SetActorLocation(FVector(2000, 350.*Drop, 150), false, nullptr, ETeleportType::TeleportPhysics);
 		if (!bCarried && (*NewBall)->AllowsAutomaticPickup())
 		{ bCarried = (*NewBall)->BeginControl(World->SpawnActor<AActor>()); TestTrue(TEXT("Carrying an earlier delivery does not stop the next turns"), bCarried); }
@@ -160,34 +162,123 @@ bool FHALSpecialBallSupplyTest::RunTest(const FString&)
 	auto* BlockA = Obstruct(First);
 	auto* BlockB = Obstruct(Second);
 	Supply->BeginCycle();
-	TestTrue(TEXT("Two occupied pads stay quiet"), !Supply->AnnouncedPad.IsValid());
+	TestTrue(TEXT("Two occupied pads stay quiet in single-pad mode"), Supply->Wave.IsEmpty());
 	const auto Reserved = Supply->Bag;
 	World->TimeSeconds += Stock->BlockedGrace + 1.f;
 	Supply->Announce();
 	TestTrue(TEXT("Blocked turn consumes no ball or bag entry"), Balls().Num() == 2*BagSize && Supply->Bag == Reserved);
 	BlockA->Destroy();
 	Supply->BeginCycle();
-	TestTrue(TEXT("Clear alternate selected before warning"), Supply->AnnouncedPad.Get() == First);
+	TestTrue(TEXT("Clear alternate selected before warning"), First->GetWarning().Ball != EHALPadBall::None);
 	BlockB->Destroy();
 	Obstruct(First);
-	World->TimeSeconds += Stock->BlockedGrace + Stock->WarningSeconds + 1.f;
 	Supply->Deliver();
-	TestTrue(TEXT("Persistent obstruction after warning skips without consuming type"), Balls().Num() == 2*BagSize && Supply->Bag == Reserved && !Supply->AnnouncedPad.IsValid());
+	World->TimeSeconds += Stock->BlockedGrace + 1.f;
+	Supply->RetryBlockedDrops();
+	TestTrue(TEXT("Persistent obstruction after warning skips without consuming type"), Balls().Num() == 2*BagSize && Supply->Bag == Reserved && First->GetWarning().Ball == EHALPadBall::None);
 	Supply->BeginCycle();
 	State->SetMatchPhase(EHALMatchPhase::Finished);
 	TestTrue(TEXT("Round end cancels pending warning, timers and special balls"), First->GetWarning().Ball == EHALPadBall::None
 		&& Second->GetWarning().Ball == EHALPadBall::None && !World->GetTimerManager().TimerExists(Supply->Timer) && Balls().IsEmpty());
 	State->SetMatchPhase(EHALMatchPhase::Playing);
-	TestTrue(TEXT("Next round starts fresh"), Supply->Bag.IsEmpty() && Supply->NextPad == 0 && Supply->LastDelivered == EHALPadBall::None);
+	TestTrue(TEXT("Next round starts fresh"), Supply->Bag.IsEmpty() && Supply->NextPad == 0 && Supply->LastDrawn == EHALPadBall::None);
 	Supply->Settings = DuplicateObject<UHALSpecialBallSupplyDefinition>(Stock, Supply);
+	Supply->Settings->PadsPerWave = 1;
 	Supply->Settings->BallPool = {EHALPadBall::Meteor, EHALPadBall::Meteor};
 	for (int32 Drop=0; Drop<2; ++Drop)
 	{
 		Supply->BeginCycle();
-		if (!TestTrue(TEXT("A single distinct type can repeat, using the free pad"), Second->GetWarning().Ball == EHALPadBall::Meteor && Supply->Bag.Num()==1)) { return false; }
+		if (!TestTrue(TEXT("A single distinct type can repeat, using the free pad"), Second->GetWarning().Ball == EHALPadBall::Meteor && Supply->Bag.IsEmpty())) { return false; }
 		Supply->Deliver();
 		for (auto* Ball : Balls()) { Ball->Destroy(); }
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALSpecialBallWaveTest, "HAL.FutureCreation.SpecialBallSupply.SynchronizedWaveAndIndependentRetries",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FHALSpecialBallWaveTest::RunTest(const FString&)
+{
+	FMatchBallWorld F;
+	auto* World = F.World;
+	auto* State = World->SpawnActor<AHALMatchGameState>();
+	World->SetGameState(State);
+	F.Block(FVector(0,0,-20), FVector(4000,4000,20));
+	TArray<AHALSpecialBallPad*> Pads;
+	for (const FVector At : {FVector(-1400,-900,0), FVector(-1400,900,0), FVector(1400,-900,0), FVector(1400,900,0)})
+	{
+		auto* Pad = World->SpawnActor<AHALSpecialBallPad>(At, FRotator::ZeroRotator);
+		Pad->RotationOrder = Pads.Num()/2; // A copied pad can have the same priority as its original.
+		Pads.Add(Pad);
+	}
+	auto BallAt = [World](const AHALSpecialBallPad* Pad) -> AHALSpecialBall*
+	{
+		for (TActorIterator<AHALSpecialBall> It(World); It; ++It)
+		{
+			if (FVector::Dist2D(It->GetActorLocation(), Pad->GetActorLocation()) < 1.) { return *It; }
+		}
+		return nullptr;
+	};
+	auto* Supply = State->FindComponentByClass<UHALSpecialBallSupply>();
+	State->SetMatchPhase(EHALMatchPhase::Playing);
+	if (!TestNotNull(TEXT("Production supply loads"), Supply->Settings.Get())) { return false; }
+	TestEqual(TEXT("Single-pad default for other supply definitions"), GetDefault<UHALSpecialBallSupplyDefinition>()->PadsPerWave, 1);
+	Supply->Settings = DuplicateObject<UHALSpecialBallSupplyDefinition>(Supply->Settings, Supply);
+	Supply->Settings->PadsPerWave = 4;
+	Supply->Settings->BlockedGrace = 2.f;
+	Supply->BeginCycle();
+	TArray<EHALPadBall> Kinds;
+	for (const auto* Pad : Pads)
+	{
+		const auto& Warning = Pad->GetWarning();
+		TestTrue(TEXT("Each pad has the same charge start and duration"), Warning.Ball != EHALPadBall::None
+			&& Warning.StartedAt == Pads[0]->GetWarning().StartedAt && Warning.Duration == Supply->Settings->WarningSeconds);
+		Kinds.Add(Warning.Ball);
+	}
+	Supply->Deliver();
+	for (int32 Index = 0; Index < Pads.Num(); ++Index)
+	{
+		auto* Ball = BallAt(Pads[Index]);
+		if (!TestNotNull(TEXT("Each distinct pad delivers on the shared beat"), Ball)) { return false; }
+		TestEqual(TEXT("Delivered ball matches its own warning"), HALSpecialBall::KindOf(*Ball), Kinds[Index]);
+		if (Index < 3) { Ball->Destroy(); } // Leave an actual previous delivery sitting on the fourth pad.
+	}
+	Supply->BeginCycle();
+	const EHALPadBall Reserved = Pads[3]->GetWarning().Ball;
+	TestTrue(TEXT("An occupied pad still announces with the other three"), Reserved != EHALPadBall::None
+		&& Pads[3]->GetWarning().StartedAt == Pads[0]->GetWarning().StartedAt);
+	auto* Block = F.Block(Pads[2]->GetActorLocation() + FVector(0,0,95), FVector(99,80,55));
+	const EHALPadBall ThirdKind = Pads[2]->GetWarning().Ball;
+	Supply->Deliver();
+	TestTrue(TEXT("Both clear pads deliver immediately"), BallAt(Pads[0]) && BallAt(Pads[1]));
+	TestTrue(TEXT("The other two sites wait independently"), !BallAt(Pads[2]) && Supply->BlockedDrops.Num() == 2);
+	const float NextWarning = World->GetTimerManager().GetTimerRemaining(Supply->Timer);
+	Block->Destroy();
+	World->TimeSeconds += .5f;
+	Supply->RetryBlockedDrops();
+	auto* LateBall = BallAt(Pads[2]);
+	if (!TestNotNull(TEXT("A pad cleared during grace delivers its reserved ball"), LateBall)) { return false; }
+	TestEqual(TEXT("A delayed delivery keeps its warned kind"), HALSpecialBall::KindOf(*LateBall), ThirdKind);
+	TestEqual(TEXT("Only the occupied pad still waits"), Supply->BlockedDrops.Num(), 1);
+	World->TimeSeconds += Supply->Settings->BlockedGrace;
+	BallAt(Pads[3])->Destroy();
+	Supply->RetryBlockedDrops();
+	TestTrue(TEXT("Clearance after expiry cannot deliver; the skipped type returns to the pool"),
+		!BallAt(Pads[3]) && Pads[3]->GetWarning().Ball == EHALPadBall::None && Supply->Bag.Contains(Reserved));
+	TestEqual(TEXT("Retries never reschedule the shared wave timer"), World->GetTimerManager().GetTimerRemaining(Supply->Timer), NextWarning);
+
+	Supply->Settings->PadsPerWave = 9;
+	Supply->BeginCycle();
+	TestEqual(TEXT("Fewer placed pads than requested are selected only once"), Supply->Wave.Num(), 4);
+	Supply->Deliver();
+	TestEqual(TEXT("Three sites still occupied by previous balls"), Supply->BlockedDrops.Num(), 3);
+	// A very short interval can open a new wave while the other three sites are still retrying.
+	Supply->BeginCycle();
+	TestTrue(TEXT("Overlapping waves cannot double-book pads"), Supply->Wave.Num() == 1 && Supply->Wave[0].Pad.Get() == Pads[3]);
+	State->SetMatchPhase(EHALMatchPhase::Finished);
+	TestFalse(TEXT("Round end clears the wave timer"), World->GetTimerManager().TimerExists(Supply->Timer));
+	TestFalse(TEXT("Round end clears all retry work"), World->GetTimerManager().TimerExists(Supply->RetryTimer));
+	for (const auto* Pad : Pads) { TestEqual(TEXT("All warnings clear on round end"), Pad->GetWarning().Ball, EHALPadBall::None); }
 	return true;
 }
 

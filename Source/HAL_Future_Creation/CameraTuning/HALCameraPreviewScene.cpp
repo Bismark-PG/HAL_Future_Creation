@@ -45,7 +45,7 @@ FHALCameraPreviewScene::FHALCameraPreviewScene(const UVehicleDefinition* OwnVehi
 	const FTransform Rings(FQuat::Identity, FVector(0, 0, -1266.22), FVector(.5625));
 	MeshPart(TEXT("/Game/Imported/BattleStadium/Meshes/SM_0254_base_circle_inflatable_007"),
 		TEXT("/Game/Assets/Materials/ArenaDeck/MI_ArenaDeck_Center"), Rings);
-	MeshPart(TEXT("/Game/Imported/BattleStadium/Meshes/SM_0252_base_circle_inflatable_005"),
+	MeshPart(TEXT("/Game/Assets/Meshes/ArenaDeck/SM_ArenaDeck_TwoLanePerimeter"),
 		TEXT("/Game/Assets/Materials/ArenaNight/MI_ArenaNight_Perimeter"), Rings);
 	MeshPart(TEXT("/Game/Assets/Meshes/ArenaDeck/SM_ArenaDeck_CenterInlay"),
 		TEXT("/Game/Assets/Materials/ArenaDeck/MI_ArenaDeck_CenterInlay"), FTransform::Identity);
@@ -54,7 +54,7 @@ FHALCameraPreviewScene::FHALCameraPreviewScene(const UVehicleDefinition* OwnVehi
 		FTransform(FRotator(0, 15, 0), FVector(0, 0, .14), FVector(1.45, 1.45, .35)));
 	MeshPart(TEXT("/Game/Assets/Meshes/ArenaDeck/SM_ArenaDeck_ShieldBoundary"),
 		TEXT("/Game/Assets/Materials/ArenaNight/MI_ArenaNight_SidelineNet"),
-		FTransform(FQuat::Identity, FVector(0, 0, -1129.73), FVector(200.11458, 200.11458, 50.63319)));
+		FTransform(FQuat::Identity, FVector(0, 0, -1129.73), FVector(180.10312, 180.10312, 50.63319)));
 	Ball = MeshPart(TEXT("/Game/Assets/Balls/Primary/SM_PrimaryBall_Orbital"),
 		TEXT("/Game/Assets/Balls/Primary/MI_PrimaryBall_Orbital"), FTransform::Identity, true);
 	if (Ball)

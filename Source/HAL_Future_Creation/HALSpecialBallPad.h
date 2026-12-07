@@ -28,13 +28,15 @@ class HAL_FUTURE_CREATION_API UHALSpecialBallSupplyDefinition : public UHALSound
 public:
 	/** Time from entering Playing to the first ball, including its warning. */
 	UPROPERTY(EditAnywhere, Category="Supply", meta=(ClampMin=".1", ClampMax="600", Units="s")) float FirstDropSeconds = 15.f;
-	/** Game seconds between deliveries across the whole arena. */
+	/** Game seconds between scheduled waves across the whole arena. */
 	UPROPERTY(EditAnywhere, Category="Supply", meta=(ClampMin=".1", ClampMax="600", Units="s")) float DropInterval = 25.f;
-	/** Portion of the supply interval during which the chosen pad visibly charges before delivery. */
+	/** Number of distinct pads that charge together. Each can deliver one ball. Limited by the number placed. */
+	UPROPERTY(EditAnywhere, Category="Supply", meta=(ClampMin="1", UIMax="16")) int32 PadsPerWave = 1;
+	/** Portion of the supply interval during which the selected pads visibly charge before delivery. */
 	UPROPERTY(EditAnywhere, Category="Supply", meta=(ClampMin=".1", ClampMax="20", Units="s")) float WarningSeconds = 3.f;
-	/** Wait this long for an occupied site before skipping the turn. */
+	/** Game seconds an occupied pad may wait for clearance independently of the other pads. */
 	UPROPERTY(EditAnywhere, Category="Supply", meta=(ClampMin="0", ClampMax="10", Units="s")) float BlockedGrace = 2.f;
-	/** Each distinct enabled ball appears once per bag of successful drops. */
+	/** Each distinct enabled type occurs once per shuffled bag. Skipped reservations return to the bag. */
 	UPROPERTY(EditAnywhere, Category="Supply") TArray<EHALPadBall> BallPool = {EHALPadBall::Explosive, EHALPadBall::BlackHole, EHALPadBall::Meteor, EHALPadBall::TimedBomb, EHALPadBall::Homing};
 	/** Distance between the bottom of the spawned sphere and the traced drive surface. */
 	UPROPERTY(EditAnywhere, Category="Placement", meta=(ClampMin="3", ClampMax="50", Units="cm")) float SpawnClearance = 8.f;
@@ -91,24 +93,37 @@ private:
 	friend struct FHALFeverNetworkTestAccess;
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 	friend class FHALSpecialBallSupplyTest;
+	friend class FHALSpecialBallWaveTest;
 #endif
+	struct FPadDrop
+	{
+		TWeakObjectPtr<AHALSpecialBallPad> Pad;
+		EHALPadBall Kind;
+		float Radius;
+		double ExpiresAt = 0.;
+	};
 	void ScheduleCycle(float Interval, float MissedWarning = 0.f, float RemainingFraction = 1.f);
 	void ApplyFever(const class UHALMatchFeverDefinition* Fever);
 	void BeginCycle();
 	void Announce();
 	void Deliver();
-	void FinishCycle();
+	EHALPadBall PeekNextBall();
+	bool ResolveDrop(const FPadDrop& Drop, double Now);
+	void RetryBlockedDrops();
+	void ScheduleRetry();
+	void ClearDrops();
 	bool CanSupply() const;
 	float WarningDuration = 0.f;
 	float IntervalMultiplier = 1.f;
 	float PendingInterval = 0.f, PendingWarningCarry = 0.f, FullIdleSeconds = 0.f;
-	float SpawnRadius = 0.f;
-	double RetryUntil = 0.;
+	double SelectionDeadline = 0.;
 	int32 NextPad = 0;
-	EHALPadBall LastDelivered = EHALPadBall::None;
+	EHALPadBall LastDrawn = EHALPadBall::None;
 	TArray<EHALPadBall> Bag;
 	TArray<TWeakObjectPtr<AHALSpecialBallPad>> Pads;
-	TWeakObjectPtr<AHALSpecialBallPad> AnnouncedPad;
+	TArray<FPadDrop> Wave;
+	TArray<FPadDrop> BlockedDrops;
 	UPROPERTY(Transient) TObjectPtr<UHALSpecialBallSupplyDefinition> Settings;
 	FTimerHandle Timer;
+	FTimerHandle RetryTimer;
 };
