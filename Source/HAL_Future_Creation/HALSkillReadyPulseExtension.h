@@ -18,16 +18,25 @@ struct HAL_FUTURE_CREATION_API FHALSkillReadySpikesSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ready Spikes")
 	bool bEnabled = true;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ready Spikes", meta=(ClampMin="8", ClampMax="64"))
-	int32 Count = 24;
+	/** Alternating groups require an even count; odd inputs round up to the next even count. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ready Spikes", meta=(ClampMin="8", ClampMax="64", Delta="2"))
+	int32 Count = 16;
 
 	/** Shortest randomly selected reach at the bright peak. Clamped to MaxLength. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ready Spikes", meta=(ClampMin="0", ClampMax="64"))
-	float MinLength = 4.f;
+	float MinLength = 8.f;
 
 	/** Maximum outward reach at the bright peak. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ready Spikes", meta=(ClampMin="0", ClampMax="64"))
-	float MaxLength = 12.f;
+	float MaxLength = 20.f;
+
+	/** Minimum peak reach as a fraction of its random full length. Adjacent peaks use opposite pulse phases. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ready Spikes", meta=(ClampMin="0", ClampMax="1"))
+	float RetractedScale = 0.25f;
+
+	/** Additional outward path offset in pixels of the 512px reference artwork; 3 matches the expanded outline. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ready Spikes", meta=(ClampMin="0", ClampMax="32"))
+	float ContourOutsetPixels = 3.f;
 
 	/** Controls the rounded peak's width; neighbouring peaks are joined by continuous curves. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ready Spikes", meta=(ClampMin="1", ClampMax="32"))
@@ -39,12 +48,12 @@ struct HAL_FUTURE_CREATION_API FHALSkillReadySpikesSettings
 
 	/** Clockwise lap duration = PeriodSeconds * PulsesPerLap. Movement remains constant through pulse peaks/troughs. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ready Spikes", meta=(ClampMin="1", ClampMax="16"))
-	float PulsesPerLap = 1.f;
+	float PulsesPerLap = 4.f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ready Spikes", meta=(ClampMin="0", ClampMax="1"))
 	float MaxOpacity = 0.9f;
 
-	/** Higher values concentrate the glint around the existing pulse's bright peak. */
+	/** Higher values concentrate each group's extension and glint around its own bright peak. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ready Spikes", meta=(ClampMin="1", ClampMax="8"))
 	float PulseExponent = 3.f;
 
@@ -125,11 +134,12 @@ private:
 	void StopPulse();
 	void ClearPulseTimer();
 	void InvalidateSpikesPaint() const;
-	float GetSpikesEnvelope() const;
+	bool CanDrawReadySpikes() const;
+	float GetSpikeEnvelope(int32 SpikeIndex) const;
 	void RebuildSpikePattern();
 	FVector2D SampleSpikeProfile(int32 SpikeIndex, bool bFalling, double T, double HalfSpacing) const;
-	/** Alternating inner/outer pairs, including a duplicate closing pair. */
-	void BuildSpikeStrip(FVector2D ImageSize, TArray<FVector2D>& OutPoints) const;
+	/** Inner/outer pairs with smoothly joined group opacity, including a duplicate closing pair. */
+	void BuildSpikeStrip(FVector2D ImageSize, TArray<FVector2D>& OutPoints, TArray<float>& OutOpacities) const;
 
 	TWeakObjectPtr<UImage> ReadyOutline;
 	TWeakObjectPtr<UImage> EnergyFill;

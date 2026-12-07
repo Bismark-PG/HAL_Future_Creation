@@ -47,9 +47,11 @@ namespace
 		Result.OutlineMaxOpacity = FMath::Max(A, B);
 		Result.EnergyFlashStrength = FiniteClamp(Input.EnergyFlashStrength, Result.EnergyFlashStrength, 0.f, 1.f);
 		Result.Spikes.bEnabled = Input.Spikes.bEnabled;
-		Result.Spikes.Count = FMath::Clamp(Input.Spikes.Count, 8, 64);
+		Result.Spikes.Count = (FMath::Clamp(Input.Spikes.Count, 8, 64) + 1) & ~1;
 		Result.Spikes.MaxLength = FiniteClamp(Input.Spikes.MaxLength, Result.Spikes.MaxLength, 0.f, 64.f);
 		Result.Spikes.MinLength = FiniteClamp(Input.Spikes.MinLength, Result.Spikes.MinLength, 0.f, Result.Spikes.MaxLength);
+		Result.Spikes.RetractedScale = FiniteClamp(Input.Spikes.RetractedScale, Result.Spikes.RetractedScale, 0.f, 1.f);
+		Result.Spikes.ContourOutsetPixels = FiniteClamp(Input.Spikes.ContourOutsetPixels, Result.Spikes.ContourOutsetPixels, 0.f, 32.f);
 		Result.Spikes.BaseWidth = FiniteClamp(Input.Spikes.BaseWidth, Result.Spikes.BaseWidth, 1.f, 32.f);
 		Result.Spikes.ValleyRoundness = FiniteClamp(Input.Spikes.ValleyRoundness, Result.Spikes.ValleyRoundness, .1f, .9f);
 		Result.Spikes.PulsesPerLap = FiniteClamp(Input.Spikes.PulsesPerLap, Result.Spikes.PulsesPerLap, 1.f, 16.f);
@@ -65,6 +67,7 @@ namespace
 			&& A.OutlineMinOpacity == B.OutlineMinOpacity && A.OutlineMaxOpacity == B.OutlineMaxOpacity
 			&& A.EnergyFlashStrength == B.EnergyFlashStrength && A.Spikes.bEnabled == B.Spikes.bEnabled
 			&& A.Spikes.Count == B.Spikes.Count && A.Spikes.MinLength == B.Spikes.MinLength
+			&& A.Spikes.RetractedScale == B.Spikes.RetractedScale && A.Spikes.ContourOutsetPixels == B.Spikes.ContourOutsetPixels
 			&& A.Spikes.MaxLength == B.Spikes.MaxLength && A.Spikes.BaseWidth == B.Spikes.BaseWidth
 			&& A.Spikes.ValleyRoundness == B.Spikes.ValleyRoundness && A.Spikes.PulsesPerLap == B.Spikes.PulsesPerLap
 			&& A.Spikes.MaxOpacity == B.Spikes.MaxOpacity && A.Spikes.PulseExponent == B.Spikes.PulseExponent
@@ -87,10 +90,10 @@ namespace
 		double EdgeLengths[5], CornerAngles[5];
 		double Radius, Perimeter = 0;
 
-		FRoundedPlatePath(const TArray<FVector2D>& UV, FVector2D Size)
+		FRoundedPlatePath(const TArray<FVector2D>& UV, FVector2D Size, double AdditionalOutsetPixels)
 		{
-			// Stay within the source outline's stroke (roughly 12/512 wide), including at its rounded corners.
-			Radius = FMath::Min(Size.X, Size.Y) * (3.0 / 512.0);
+			// The original path is 3 reference pixels outside the stroke centre. Extra outset follows expanded artwork.
+			Radius = FMath::Min(Size.X, Size.Y) * ((3.0 + AdditionalOutsetPixels) / 512.0);
 			for (int32 I = 0; I < 5; ++I) { Corners[I] = UV[I] * Size; }
 			for (int32 I = 0; I < 5; ++I)
 			{
@@ -243,10 +246,16 @@ void UHALSkillReadyPulseExtension::InvalidateSpikesPaint() const
 	}
 }
 
-float UHALSkillReadyPulseExtension::GetSpikesEnvelope() const
+bool UHALSkillReadyPulseExtension::CanDrawReadySpikes() const
 {
 	return bRunning && bRequestedReady && HasValidTargets() && SpikesPaintWidget.IsValid() && Settings.Spikes.bEnabled
-		? FMath::Pow(CurrentPulse, Settings.Spikes.PulseExponent) : 0.f;
+		&& Settings.Spikes.MaxLength > 0.f && Settings.Spikes.MaxOpacity > 0.f;
+}
+
+float UHALSkillReadyPulseExtension::GetSpikeEnvelope(int32 SpikeIndex) const
+{
+	const float PhasePulse = (SpikeIndex & 1) ? 1.f - CurrentPulse : CurrentPulse;
+	return FMath::Pow(FMath::Clamp(PhasePulse, 0.f, 1.f), Settings.Spikes.PulseExponent);
 }
 
 void UHALSkillReadyPulseExtension::RebuildSpikePattern()
@@ -259,8 +268,10 @@ void UHALSkillReadyPulseExtension::RebuildSpikePattern()
 
 FVector2D UHALSkillReadyPulseExtension::SampleSpikeProfile(int32 SpikeIndex, bool bFalling, double T, double HalfSpacing) const
 {
-	const double Peak = FMath::Lerp(double(Settings.Spikes.MinLength), double(Settings.Spikes.MaxLength), double(SpikeHeightFractions[SpikeIndex]));
+	const double FullPeak = FMath::Lerp(double(Settings.Spikes.MinLength), double(Settings.Spikes.MaxLength), double(SpikeHeightFractions[SpikeIndex]));
 	const double Valley = FMath::Min(1.5, double(Settings.Spikes.MinLength) * .25);
+	const double ShortPeak = FMath::Max(Valley, FullPeak * Settings.Spikes.RetractedScale);
+	const double Peak = FMath::Lerp(ShortPeak, FullPeak, double(GetSpikeEnvelope(SpikeIndex)));
 	const double ValleyHandle = HalfSpacing * Settings.Spikes.ValleyRoundness;
 	const double PeakHandle = FMath::Clamp(double(Settings.Spikes.BaseWidth) * .15, HalfSpacing * .05, HalfSpacing * .45);
 	const FVector2D P0(0, bFalling ? Peak : Valley), P3(HalfSpacing, bFalling ? Valley : Peak);
@@ -270,40 +281,51 @@ FVector2D UHALSkillReadyPulseExtension::SampleSpikeProfile(int32 SpikeIndex, boo
 	return P0 * (U * U * U) + P1 * (3 * U * U * T) + P2 * (3 * U * T * T) + P3 * (T * T * T);
 }
 
-void UHALSkillReadyPulseExtension::BuildSpikeStrip(FVector2D ImageSize, TArray<FVector2D>& OutPoints) const
+void UHALSkillReadyPulseExtension::BuildSpikeStrip(FVector2D ImageSize, TArray<FVector2D>& OutPoints, TArray<float>& OutOpacities) const
 {
 	OutPoints.Reset();
-	const float Envelope = GetSpikesEnvelope();
-	if (Envelope < UE_KINDA_SMALL_NUMBER || Settings.Spikes.MaxLength <= 0.f || Settings.Spikes.MaxOpacity <= 0.f
+	OutOpacities.Reset();
+	if (!CanDrawReadySpikes()
 		|| !FMath::IsFinite(ImageSize.X) || !FMath::IsFinite(ImageSize.Y) || ImageSize.X <= 0 || ImageSize.Y <= 0
 		|| SpikeHeightFractions.Num() != Settings.Spikes.Count) { return; }
 
-	const FRoundedPlatePath Path(Settings.Spikes.ContourUV, ImageSize);
+	const FRoundedPlatePath Path(Settings.Spikes.ContourUV, ImageSize, Settings.Spikes.ContourOutsetPixels);
 	const double HalfSpacing = Path.Perimeter / (2 * Settings.Spikes.Count);
 	const double Offset = Path.Perimeter * SpikesTravelPhase;
-	const double HeightScale = FMath::Sqrt(Envelope);
+	const float ValleyOpacity = (Settings.OutlineMinOpacity + Settings.OutlineMaxOpacity) * .5f;
 	constexpr int32 CurveSteps = 8;
 	OutPoints.Reserve((Settings.Spikes.Count * 2 * CurveSteps + 1) * 2);
+	OutOpacities.Reserve((Settings.Spikes.Count * 2 * CurveSteps + 1) * 2);
 	for (int32 I = 0; I < Settings.Spikes.Count; ++I)
 	{
+		const float PeakOpacity = FMath::Lerp(Settings.OutlineMinOpacity, Settings.OutlineMaxOpacity, GetSpikeEnvelope(I));
 		for (int32 Half = 0; Half < 2; ++Half)
 		{
 			for (int32 Step = 0; Step < CurveSteps; ++Step)
 			{
-				const FVector2D Profile = SampleSpikeProfile(I, Half != 0, double(Step) / CurveSteps, HalfSpacing);
+				const double T = double(Step) / CurveSteps;
+				const FVector2D Profile = SampleSpikeProfile(I, Half != 0, T, HalfSpacing);
 				FVector2D Position, Normal;
 				Path.Sample(Offset + (I * 2 + Half) * HalfSpacing + Profile.X, Position, Normal);
 				// The exclusion stays over the key while the pattern moves through it. Feather both ends to avoid popping.
 				const double AwayFromKey = SmoothRange(ImageSize.X * .16, ImageSize.X * .24, FMath::Abs(Position.X - ImageSize.X * .5));
 				const double KeyWeight = FMath::Lerp(1.0, AwayFromKey, SmoothRange(.5, .9, Normal.Y));
+				const double Blend = SmoothRange(0, 1, T);
+				// Neighbours share a fixed valley opacity, so opposite group phases never create a visible seam.
+				const float Opacity = float(FMath::Lerp(double(ValleyOpacity), double(PeakOpacity), Half ? 1 - Blend : Blend));
 				OutPoints.Add(Position);
-				OutPoints.Add(Position + Normal * (Profile.Y * HeightScale * KeyWeight));
+				OutPoints.Add(Position + Normal * (Profile.Y * KeyWeight));
+				OutOpacities.Add(Opacity);
+				OutOpacities.Add(Opacity);
 			}
 		}
 	}
 	const FVector2D FirstInner = OutPoints[0], FirstOuter = OutPoints[1];
 	OutPoints.Add(FirstInner);
 	OutPoints.Add(FirstOuter);
+	const float FirstOpacity = OutOpacities[0];
+	OutOpacities.Add(FirstOpacity);
+	OutOpacities.Add(FirstOpacity);
 }
 
 void UHALSkillReadyPulseExtension::DrawReadySpikes(FPaintContext& Context) const
@@ -313,15 +335,15 @@ void UHALSkillReadyPulseExtension::DrawReadySpikes(FPaintContext& Context) const
 	if (!Outline || !Host || !Host->IsVisible() || !Outline->IsVisible() || !FSlateApplication::IsInitialized()) { return; }
 	const FGeometry& Geometry = Outline->GetPaintSpaceGeometry();
 	TArray<FVector2D> Points;
-	BuildSpikeStrip(Geometry.GetLocalSize(), Points);
+	TArray<float> Opacities;
+	BuildSpikeStrip(Geometry.GetLocalSize(), Points, Opacities);
 	if (Points.IsEmpty()) { return; }
 
-	// Same tint inputs as SImage. The host paint style includes its ancestors' opacity; the Image adds its own opacity.
+	// Inherit the source tint and ancestor opacity, but not the Image's global pulse alpha: group B peaks at its trough.
 	FLinearColor Tint = Context.WidgetStyle.GetColorAndOpacityTint() * Outline->GetColorAndOpacity()
 		* Outline->GetBrush().GetTint(Context.WidgetStyle);
-	Tint.A *= Outline->GetRenderOpacity() * Settings.Spikes.MaxOpacity * GetSpikesEnvelope();
-	const FColor Color = Tint.ToFColorSRGB();
-	if (Color.A == 0) { return; }
+	Tint.A *= Settings.Spikes.MaxOpacity;
+	if (Tint.A <= 0.f) { return; }
 	TArray<FSlateVertex> Vertices;
 	TArray<SlateIndex> Indices;
 	// Reuse one solid texel from the existing top stroke, so an off-white/coloured source outline matches too.
@@ -336,10 +358,12 @@ void UHALSkillReadyPulseExtension::DrawReadySpikes(FPaintContext& Context) const
 	}
 	Vertices.Reserve(Points.Num());
 	Indices.Reserve((Points.Num() - 2) * 3);
-	for (const FVector2D& Point : Points)
+	for (int32 I = 0; I < Points.Num(); ++I)
 	{
+		FLinearColor VertexTint = Tint;
+		VertexTint.A *= Opacities[I];
 		Vertices.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(Geometry.GetAccumulatedRenderTransform(),
-			FVector2f(Point), FVector2f(StrokeUV), Color));
+			FVector2f(Points[I]), FVector2f(StrokeUV), VertexTint.ToFColorSRGB()));
 	}
 	for (int32 I = 0; I + 3 < Points.Num(); I += 2)
 	{
