@@ -41,6 +41,8 @@ struct HAL_FUTURE_CREATION_API FHALHookRules
 	UPROPERTY(EditAnywhere,Category="Debug") bool bDrawBounds=false;
 	bool IsValid() const;
 	float MaximumSeconds() const;
+	/** Travel allowed by the angular, arc-length and terminal-speed limits, in cm. */
+	double SwingLengthAtRadius(double Radius) const;
 };
 
 /** One burst at the vehicle surface when a hook successfully latches. */

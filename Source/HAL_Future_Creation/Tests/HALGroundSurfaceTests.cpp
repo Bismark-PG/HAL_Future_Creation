@@ -91,7 +91,7 @@ bool FHALGroundSurfaceMeshTest::RunTest(const FString&)
 	const auto Mesh = HALGroundSurface::BuildRibbon(Points, FVector::ZeroVector, 2, 320, Settings);
 	if (!TestTrue(TEXT("Subdivided strip and rounded caps form a valid mesh"), Mesh.TriangleCount() > 0 && Mesh.CheckValidity())) { return false; }
 	const auto* Colors = Mesh.Attributes()->PrimaryColors();
-	TestEqual(TEXT("UV1 gradient and UV2 paint metadata remain separate from texture UV0"), Mesh.Attributes()->NumUVLayers(), 3);
+	TestEqual(TEXT("Ribbon has separate texture, gradient, edge and path coordinates"), Mesh.Attributes()->NumUVLayers(), 4);
 	const auto* Gradients = Mesh.Attributes()->GetUVLayer(1);
 	bool bRaisedInterior = false, bPinnedEdge = false, bInteriorCapRing = false;
 	for (const int32 Vertex : Mesh.VertexIndicesItr())

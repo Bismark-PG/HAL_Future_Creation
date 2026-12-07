@@ -29,6 +29,8 @@ struct FHALPortalBodyPose
 	UPROPERTY() FRotator Rotation = FRotator::ZeroRotator;
 	UPROPERTY() FVector_NetQuantize10 Velocity;
 	UPROPERTY() FVector_NetQuantize10 AngularVelocity;
+	UPROPERTY() uint32 LastEntryFlightSegment = 0;
+	UPROPERTY() uint32 EntryCaptureSequence = 0;
 };
 
 /** Only worlds with a placed pair sample rigid bodies. Scripted movers query their own swept steps. */

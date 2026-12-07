@@ -3,6 +3,7 @@
 #include "BallControlComponent.h"
 #include "HALWaterCannon.h"
 #include "HALTimedBombBall.h"
+#include "HALSpecialBall.h"
 #include "HALSkillTestDummy.h"
 #include "HALBattleTopComponent.h"
 #include "HALBullChargeComponent.h"
@@ -29,6 +30,8 @@
 
 static TAutoConsoleVariable<int32> CVarHALBallControlLog(TEXT("hal.BallControlLog"),0,
 	TEXT("Authority ball release reason and control-point distance. 0=off, 1=on."));
+static TAutoConsoleVariable<int32> CVarHALBallCaptureStart(TEXT("hal.BallCaptureStart"), 1,
+	TEXT("Authority sends the ordinary ball's timed capture onset. Disable to compare the legacy presentation."));
 
 UBallControlComponent::UBallControlComponent()
 {
@@ -115,19 +118,36 @@ void UBallControlComponent::SetVehicleComponents(
 	BallConstraint = InBallConstraint;
 }
 
-bool UBallControlComponent::GetControlTargetWorldTransform(FTransform& OutTransform) const
+FVector UBallControlComponent::GetControlTargetLocation(const ABasicBallActor* Ball) const
+{
+	const FVector Mount = ControlPoint->GetComponentLocation();
+	if (!VehicleBody || !Cast<AHALSpecialBall>(Ball)) { return Mount; }
+	// The vehicle catalog's hold points clear the nose with a 2.5 m special ball.
+	constexpr float AuthoredSpecialBallRadiusCm = 125.f;
+	const float ExtraRadius = FMath::Max(0.f, Ball->GetConfiguredSphereRadius() - AuthoredSpecialBallRadiusCm);
+	return Mount + VehicleBody->GetForwardVector() * ExtraRadius;
+}
+
+bool UBallControlComponent::GetControlTargetWorldTransform(FTransform& OutTransform, const ABasicBallActor* Ball) const
 {
 	if (!IsValid(ControlPoint)) { return false; }
 	OutTransform = ControlPoint->GetComponentTransform();
+	OutTransform.SetLocation(GetControlTargetLocation(Ball));
+	return true;
+}
+
+bool UBallControlComponent::GetNormalShotVelocity(FVector& OutVelocity) const
+{
+	if (!VehicleBody || UHALBattleTopComponent::IsActiveOn(GetOwner()) || UHALBullChargeComponent::IsActiveOn(GetOwner())) { return false; }
+	OutVelocity = VehicleBody->GetPhysicsLinearVelocity() + VehicleBody->GetForwardVector().GetSafeNormal() * LaunchSpeedIncrement;
 	return true;
 }
 
 bool UBallControlComponent::LaunchHeldBall(FVector& OutRecoilDeltaVelocity)
 {
 	OutRecoilDeltaVelocity = FVector::ZeroVector;
-	if (!VehicleBody || UHALBattleTopComponent::IsActiveOn(GetOwner()) || UHALBullChargeComponent::IsActiveOn(GetOwner())) { return false; }
-	const FVector Direction = VehicleBody->GetForwardVector().GetSafeNormal();
-	if (!LaunchHeldBallWithVelocity(VehicleBody->GetPhysicsLinearVelocity() + Direction * LaunchSpeedIncrement)) { return false; }
+	FVector Velocity;
+	if (!GetNormalShotVelocity(Velocity) || !LaunchHeldBallWithVelocity(Velocity)) { return false; }
 	OutRecoilDeltaVelocity = CalculateRecoilDeltaVelocity();
 	return true;
 }
@@ -266,7 +286,7 @@ void UBallControlComponent::EvaluateBallControl()
 			ReleaseConstraint();
 			HeldBall = nullptr;
 		}
-		else if (FVector::DistSquared(HeldBall->GetActorLocation(), ControlPoint->GetComponentLocation())
+		else if (FVector::DistSquared(HeldBall->GetActorLocation(), GetControlTargetLocation(HeldBall))
 			> FMath::Square(MaxControlledDistance))
 		{
 			ReleaseHeldBall(FVector::ZeroVector, false,TEXT("DistanceExceeded"));
@@ -377,7 +397,15 @@ bool UBallControlComponent::HasLineOfSightTo(const ABasicBallActor* Candidate) c
 bool UBallControlComponent::AcquireBall(ABasicBallActor* Candidate)
 {
 	if (const auto* Recovery = GetOwner()->FindComponentByClass<UVehicleRecoveryComponent>(); Recovery && Recovery->IsExecuting()) { return false; }
-	if (!Candidate || !Candidate->BeginControl(GetOwner()))
+	if (!IsValid(Candidate)) { return false; }
+	FHALBallCaptureStart Start;
+	if (CVarHALBallCaptureStart.GetValueOnGameThread() && GetOwner()->HasAuthority() && !Candidate->IsA<AHALSpecialBall>())
+	{
+		Start.ServerSeconds = GetWorld()->GetTimeSeconds();
+		Start.Position = Candidate->GetPhysicsRoot()->GetComponentLocation();
+		Start.Velocity = Candidate->GetPhysicsRoot()->GetPhysicsLinearVelocity();
+	}
+	if (!Candidate->BeginControl(GetOwner(), Start))
 	{
 		return false;
 	}
@@ -390,6 +418,7 @@ bool UBallControlComponent::AcquireBall(ABasicBallActor* Candidate)
 		HeldBall = nullptr;
 		return false;
 	}
+	Candidate->SendConfirmedCapture();
 	return true;
 }
 
@@ -422,7 +451,8 @@ void UBallControlComponent::ConfigureConstraint(ABasicBallActor* Ball)
 		return;
 	}
 
-	BallConstraint->SetWorldLocation(ControlPoint->GetComponentLocation());
+	const FVector HoldLocation = GetControlTargetLocation(Ball);
+	BallConstraint->SetWorldLocation(HoldLocation);
 	BallConstraint->SetWorldRotation(VehicleBody->GetComponentRotation());
 	BallConstraint->SetLinearXLimit(ELinearConstraintMotion::LCM_Free, 0.0f);
 	BallConstraint->SetLinearYLimit(ELinearConstraintMotion::LCM_Free, 0.0f);
@@ -450,7 +480,7 @@ void UBallControlComponent::ConfigureConstraint(ABasicBallActor* Ball)
 		NAME_None);
 
 	const FVector VehicleLocalControlPoint =
-		VehicleBody->GetComponentTransform().InverseTransformPosition(ControlPoint->GetComponentLocation());
+		VehicleBody->GetComponentTransform().InverseTransformPosition(HoldLocation);
 	BallConstraint->SetConstraintReferencePosition(EConstraintFrame::Frame1, FVector::ZeroVector);
 	BallConstraint->SetConstraintReferencePosition(EConstraintFrame::Frame2, VehicleLocalControlPoint);
 	UPrimitiveComponent* ChildComponent = nullptr;
@@ -497,7 +527,7 @@ void UBallControlComponent::ReleaseHeldBall(
 	if (CVarHALBallControlLog.GetValueOnGameThread()>0)
 	{ UE_LOG(LogTemp,Log,TEXT("HAL BallRelease Vehicle=%s Ball=%s Reason=%s Distance=%.3f Limit=%.3f AddImpulse=%d"),
 		*GetNameSafe(GetOwner()),*GetNameSafe(BallToRelease),*Reason.ToString(),
-		ControlPoint?FVector::Distance(BallToRelease->GetActorLocation(),ControlPoint->GetComponentLocation()):0,
+		ControlPoint?FVector::Distance(BallToRelease->GetActorLocation(),GetControlTargetLocation(BallToRelease)):0,
 		MaxControlledDistance,bApplyReleaseImpulse); }
 	ReleaseConstraint();
 	if (BallToRelease->ReleaseFromControl(GetOwner(), DropReacquireLockDuration)

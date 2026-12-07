@@ -65,6 +65,9 @@ public:
 	void ResetInputCommand();
 	void QueueRecoil(const FVector& DeltaVelocity);
 	bool QueueImpact(FVehicleImpactAction& Action, const FGuid& AttackId = FGuid(), uint32 PulseSequence = 0);
+	/** Capture an accepted killing impulse even if the pawn retires before Chaos publishes its next step. Game thread only. */
+	void ArmEliminationPresentation() { bObserveEliminationImpact = true; }
+	void GetEliminationVelocity(FVector& Linear, FVector& Angular) const;
 	bool QueueBounceBack(const FVector& Direction, float Distance, float Duration, uint32 SourceId = 0, const FVector* EntryOrigin = nullptr);
 	bool PredictBounceBack(const FVector& Direction, float Distance, float Duration, uint32 SourceId, const FVector* EntryOrigin = nullptr);
 	void ObserveBounceAuthority(int32 LocalFrame, uint32 Sequence);
@@ -81,6 +84,8 @@ public:
 	bool QueueMovementParameters(const FHALMovementSnapshot& Value);
 	void ReceiveAnnouncedSideShift(const FHALMovementSnapshot& Definition);
 	FHALMovementStatus GetMovementEffectStatus() const;
+	bool BrakeEngagesReverse(float ForwardSpeedCmS) const { return ForwardSpeedCmS <= ReverseEngageSpeed; }
+	float SteeringTravelSign(float ForwardSpeedCmS, bool bHandbrake) const;
 	/** Thread-safe copy of the last actually consumed input; for cosmetic observers only. */
 	FHALVehiclePresentationInput GetPresentationInput() const;
 	/** Authority gameplay query: last physics-consumed driving demand after control permission gates. */
@@ -176,12 +181,12 @@ private:
 	void UpdateWallEscape(const FTransform& BodyTransform, const FVector& GroundNormal, const FVector& ForwardDirection,
 		const FVector& Velocity, float DeltaTime);
 	void ResetWallEscape();
-	void ApplyLongitudinalForces(FBodyInstance& Body, const FVector& ForwardDirection, float CurrentForwardSpeed, float DeltaTime = 1.f / 60.f);
+	void ApplyLongitudinalForces(FBodyInstance& Body, const FVector& ForwardDirection, float CurrentForwardSpeed, float DeltaTime = 1.f / 60.f, float DriverWeight = 1.f);
 	/** Optional Drag-only adapter. Leaves the caller's original driving frame untouched without active Drag propulsion. */
 	void ResolveDragDriveFrame(FBodyInstance& Body, FVector& InOutForwardDirection, float& InOutForwardSpeed) const;
-	void ApplyLateralGrip(FBodyInstance& Body, const FVector& RightDirection, float CurrentLateralSpeed);
+	void ApplyLateralGrip(FBodyInstance& Body, const FVector& RightDirection, float CurrentLateralSpeed, float DriverWeight = 1.f);
 	void ApplySteering(FBodyInstance& Body, const FVector& GroundNormal, float CurrentForwardSpeed,
-		float CurrentYawRate, float DeltaTime, float AreaSwayAcceleration);
+		float CurrentYawRate, float DeltaTime, float AreaSwayAcceleration, float DriverWeight, float OilAcceleration);
 
 	UPROPERTY(Transient)
 	TObjectPtr<UPrimitiveComponent> UpdatedPrimitive;
@@ -215,6 +220,10 @@ private:
 	// Authority-only transfer to the existing physics tick, not owner input/history.
 	static constexpr int32 MaximumPendingImpacts = 128;
 	TArray<FQueuedVehicleImpact> PendingImpacts; // Protected by PendingPhysicsDataLock.
+	bool bObserveEliminationImpact = false;
+	bool bHasEliminationImpact = false;
+	FVector EliminationLinear = FVector::ZeroVector;
+	FVector EliminationAngular = FVector::ZeroVector;
 	TAtomic<bool> bHasPendingImpacts{false};
 	UPROPERTY(Transient) TObjectPtr<UNetworkPhysicsComponent> MovementHistory;
 	FGuid MovementEpochExternal;

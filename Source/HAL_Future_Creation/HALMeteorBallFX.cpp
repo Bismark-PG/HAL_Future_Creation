@@ -124,13 +124,40 @@ void AHALMeteorStrike::RefreshPresentation()
 		Marker->InitWidget();
 	}
 	SetActorTickEnabled(true);
-	DrawFlight(FMath::Max(0., ServerNow() - State.Started));
+	DrawFlight(GetFlightPresentationAge(0.f));
 }
 
 void AHALMeteorStrike::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
-	if (State.Type && GroundMID) { DrawFlight(FMath::Max(0., ServerNow() - State.Started)); }
+	if (State.Type && GroundMID) { DrawFlight(GetFlightPresentationAge(DeltaSeconds)); }
+}
+
+double AHALMeteorStrike::GetFlightPresentationAge(float DeltaSeconds)
+{
+	const double ServerAge = FMath::Max(0., ServerNow() - State.Started);
+	if (GetNetMode() != NM_Client) { return ServerAge; }
+
+	if (ClientFlightAge < 0.)
+	{
+		ClientFlightAge = ServerAge;
+	}
+	else
+	{
+		// Network clock corrections must not stop, reverse, or skip a frame of the falling rock.
+		const double Next = ClientFlightAge + DeltaSeconds;
+		const double MaxCorrection = .1 * DeltaSeconds;
+		ClientFlightAge = Next + FMath::Clamp(ServerAge - Next, -MaxCorrection, MaxCorrection);
+	}
+	if (!bReceivedGroundLock && State.Phase != EHALMeteorPhase::Tracking)
+	{
+		// A late observer may first see the locked ground or even the completed strike.
+		const double FirstAge = State.Type->TrackingSeconds
+			+ (State.Phase == EHALMeteorPhase::Impact ? State.Type->FallSeconds : 0.f);
+		ClientFlightAge = FMath::Max(ClientFlightAge, FirstAge);
+		bReceivedGroundLock = true;
+	}
+	return ClientFlightAge;
 }
 
 void AHALMeteorStrike::DrawDescentSmoke(double SecondsSinceLock)
@@ -185,12 +212,15 @@ void AHALMeteorStrike::DrawDescentSmoke(double SecondsSinceLock)
 void AHALMeteorStrike::DrawFlight(double Age)
 {
 	const auto& Type = *State.Type;
-	const bool bTracking = State.Phase == EHALMeteorPhase::Tracking;
-	const bool bFalling = State.Phase == EHALMeteorPhase::Falling;
-	const bool bImpact = State.Phase == EHALMeteorPhase::Impact;
 	const double SecondsSinceLock = Age - Type.TrackingSeconds;
-	const float Fall = FMath::Clamp((Age-Type.TrackingSeconds)/Type.FallSeconds,0.,1.);
 	const double SecondsAfterImpact = SecondsSinceLock - Type.FallSeconds;
+	// Once the authoritative landing point is known, all visuals run to touchdown on the same clock.
+	// Land() on the server owns damage. Its replication may arrive on either side of the local contact frame.
+	const bool bFixedGroundDue = State.bGroundTargeted && SecondsSinceLock >= 0. && GetNetMode() == NM_Client;
+	const bool bTracking = State.Phase == EHALMeteorPhase::Tracking && !bFixedGroundDue;
+	const bool bImpact = GetNetMode() == NM_Client ? !bTracking && SecondsAfterImpact >= 0. : State.Phase == EHALMeteorPhase::Impact;
+	const bool bFalling = !bTracking && !bImpact;
+	const float Fall = FMath::Clamp(SecondsSinceLock/Type.FallSeconds,0.,1.);
 	const float After = FMath::Clamp(SecondsAfterImpact / Type.ImpactSeconds, 0., 1.);
 	const float RiseTime = FMath::Min(Type.TrackingSeconds,Type.RiseSeconds);
 	const bool bRising = bTracking && Age < RiseTime;

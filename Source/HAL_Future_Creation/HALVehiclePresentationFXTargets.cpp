@@ -17,6 +17,21 @@ namespace
 	}
 }
 
+FBox UHALVehiclePresentationComponent::GetVisibleVehicleBounds() const
+{
+	FBox Bounds(ForceInit);
+	auto Include = [&Bounds](UMeshComponent* Part)
+	{
+		if (IsValid(Part) && Part->IsRegistered() && Part->IsVisible() && !Part->bHiddenInGame && GetFXAsset(Part))
+		{
+			Bounds += Part->Bounds.GetBox();
+		}
+	};
+	Include(bConfigured ? static_cast<UMeshComponent*>(Mesh.Get()) : Fallback.Get());
+	for (const auto& Part : StatusFXParts) { Include(Part.Value.Get()); }
+	return Bounds;
+}
+
 void UHALVehiclePresentationComponent::CaptureStatusFXTargets(FHALVehicleFXTargetSnapshot& Out) const
 {
 	check(IsInGameThread());

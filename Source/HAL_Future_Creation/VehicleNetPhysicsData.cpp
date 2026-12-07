@@ -28,6 +28,8 @@ void FVehiclePhysicsHistoryInput::InterpolateData(const FNetworkPhysicsData& Min
 	const float Alpha = Max.LocalFrame != Min.LocalFrame
 		? FMath::Clamp(float(LocalFrame - Min.LocalFrame) / float(Max.LocalFrame - Min.LocalFrame), 0.0f, 1.0f) : 1.0f;
 	Input = Max.Input;
+	Input.Cmd.bScreenStick = Alpha < .5f ? Min.Input.Cmd.bScreenStick : Max.Input.Cmd.bScreenStick;
+	Input.Cmd.ScreenStickSide = Input.Cmd.bScreenStick ? FMath::Lerp(Min.Input.Cmd.LateralIntent(), Max.Input.Cmd.LateralIntent(), Alpha) : 0.f;
 	Input.Cmd.Throttle = FMath::Lerp(Min.Input.Cmd.Throttle, Max.Input.Cmd.Throttle, Alpha);
 	Input.Cmd.Brake = FMath::Lerp(Min.Input.Cmd.Brake, Max.Input.Cmd.Brake, Alpha);
 	Input.Cmd.Steering = FMath::Lerp(Min.Input.Cmd.Steering, Max.Input.Cmd.Steering, Alpha);
@@ -39,6 +41,7 @@ void FVehiclePhysicsHistoryInput::InterpolateData(const FNetworkPhysicsData& Min
 void FVehiclePhysicsHistoryInput::MergeData(const FNetworkPhysicsData& FromData)
 {
 	const auto& Older = static_cast<const FVehiclePhysicsHistoryInput&>(FromData);
+	if (Input.Cmd.bScreenStick) { Input.Cmd.ScreenStickSide = (Input.Cmd.ScreenStickSide + Older.Input.Cmd.LateralIntent()) * .5f; }
 	Input.Cmd.Throttle = (Input.Cmd.Throttle + Older.Input.Cmd.Throttle) * 0.5f;
 	Input.Cmd.Brake = (Input.Cmd.Brake + Older.Input.Cmd.Brake) * 0.5f;
 	Input.Cmd.Steering = (Input.Cmd.Steering + Older.Input.Cmd.Steering) * 0.5f;
@@ -52,6 +55,7 @@ void FVehiclePhysicsHistoryInput::DecayData(float DecayAmount)
 	Input.Cmd.Throttle *= Scale;
 	Input.Cmd.Brake *= Scale;
 	Input.Cmd.Steering *= Scale;
+	Input.Cmd.ScreenStickSide *= Scale;
 	if (Scale <= 0.0f) { Input.Cmd.bHandbrake = false; Input.Cmd.bSelfRight = false; }
 }
 
@@ -68,6 +72,7 @@ bool FVehiclePhysicsHistoryInput::CompareData(const FNetworkPhysicsData& Predict
 {
 	const auto& Predicted = static_cast<const FVehiclePhysicsHistoryInput&>(PredictedData);
 	return FMath::IsNearlyEqual(Input.Cmd.Throttle, Predicted.Input.Cmd.Throttle, 0.01f)
+		&& FMath::IsNearlyEqual(Input.Cmd.LateralIntent(), Predicted.Input.Cmd.LateralIntent(), .01f)
 		&& FMath::IsNearlyEqual(Input.Cmd.Brake, Predicted.Input.Cmd.Brake, 0.01f)
 		&& FMath::IsNearlyEqual(Input.Cmd.Steering, Predicted.Input.Cmd.Steering, 0.01f)
 		&& Input.Cmd.bHandbrake == Predicted.Input.Cmd.bHandbrake && Input.Cmd.bSelfRight == Predicted.Input.Cmd.bSelfRight;
@@ -77,18 +82,21 @@ bool FVehiclePhysicsHistoryInput::NetSerialize(FArchive& Ar, UPackageMap* Map, b
 {
 	SerializeFrames(Ar);
 	Ar << Input.Cmd.Throttle << Input.Cmd.Brake << Input.Cmd.Steering << Input.InputSequence;
-	uint8 Handbrake = Input.Cmd.bHandbrake ? 1 : 0;
-	Ar << Handbrake;
+	uint8 Flags = uint8(Input.Cmd.bHandbrake) | (uint8(Input.Cmd.bScreenStick) << 1);
+	Ar << Flags;
 	uint8 SelfRight = Input.Cmd.bSelfRight ? 1 : 0;
 	Ar << SelfRight;
 	if (Ar.IsLoading())
 	{
-		Input.Cmd.bHandbrake = Handbrake != 0;
+		Input.Cmd.bHandbrake = (Flags & 1) != 0;
+		Input.Cmd.bScreenStick = (Flags & 2) != 0;
+		Input.Cmd.ScreenStickSide = 0.f;
 		Input.Cmd.bSelfRight = SelfRight != 0;
 		Input.Cmd.bLaunch = false;
 		Input.Cmd.bPrimarySkill = false;
 		Input.PhysicsFrame = LocalFrame;
 	}
+	if (Input.Cmd.bScreenStick) { Ar << Input.Cmd.ScreenStickSide; }
 	bOutSuccess = !Ar.IsError();
 	return bOutSuccess;
 }

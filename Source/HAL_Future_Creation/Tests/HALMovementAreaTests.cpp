@@ -279,14 +279,14 @@ bool FHALExpandingAreaTest::RunTest(const FString& Parameters)
 	if (!TestNotNull(TEXT("Saved trail config loads read-only"), Trail)) { return false; }
 	TestEqual(TEXT("Grip matches saved trail"), Config.Handling.LateralGripMultiplier, Trail->Handling.LateralGripMultiplier);
 	TestEqual(TEXT("Recovery matches saved trail"), Config.Handling.RecoverySeconds, Trail->Handling.RecoverySeconds);
-	TestTrue(TEXT("Sway matches saved trail"), Config.Handling.Sway == Trail->Handling.Sway);
+	TestTrue(TEXT("Trail and expanding oil both trigger spins"), Config.Handling.bTriggersOilSpin && Trail->Handling.bTriggersOilSpin);
 	const auto* AreaClass = LoadClass<AHALExpandingSlipperyArea>(nullptr,
 		TEXT("/Game/Blueprints/MapMechanic/BP_ExpandingSlipperyArea.BP_ExpandingSlipperyArea_C"));
 	if (!TestNotNull(TEXT("Saved area BP loads without modification"), AreaClass)) { return false; }
 	const auto& SavedHandling = AreaClass->GetDefaultObject<AHALExpandingSlipperyArea>()->GetAreaConfig().Handling;
 	TestEqual(TEXT("Existing BP adopts trail grip"), SavedHandling.LateralGripMultiplier, Trail->Handling.LateralGripMultiplier);
 	TestEqual(TEXT("Existing BP adopts trail recovery"), SavedHandling.RecoverySeconds, Trail->Handling.RecoverySeconds);
-	TestTrue(TEXT("Existing BP adopts trail sway"), SavedHandling.Sway == Trail->Handling.Sway);
+	TestTrue(TEXT("Existing BP adopts oil spin"), SavedHandling.bTriggersOilSpin);
 	TestEqual(TEXT("Effective seed exists immediately"), Config.RadiusAt(0), 1.f);
 	TestEqual(TEXT("Expansion reaches maximum"), Config.RadiusAt(2), 500.f);
 	TestEqual(TEXT("Hold does not expand further"), Config.RadiusAt(6), 500.f);
@@ -314,7 +314,7 @@ bool FHALExpandingAreaTest::RunTest(const FString& Parameters)
 	Area->DispatchBeginPlay();
 	TestEqual(TEXT("Center vehicle affected on spawn"), Receiver->GetAreaCount(), 1);
 	TestEqual(TEXT("Caster also receives trail grip"), Receiver->GetSelection().Scales.Z, double(Config.Handling.LateralGripMultiplier));
-	TestTrue(TEXT("Caster receives the full trail sway"), Receiver->GetSelection().Sway == Config.Handling.Sway);
+	TestEqual(TEXT("Parked caster receives no continuous steering sway"), Receiver->GetSelection().Sway.Amplitude, 0.f);
 	Vehicle->SetActorLocation(FVector(250,0,10000));
 	Area->UpdateArea();
 	TestEqual(TEXT("Outside seed exits"), Receiver->GetAreaCount(), 0);

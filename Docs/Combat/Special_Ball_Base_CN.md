@@ -22,13 +22,13 @@
 - **自然消散。** 寿命耗尽时有清晰的退场特效，能看出剩余能量已耗尽。自然消散不造成伤害或冲击。
 - **触发消耗。** 由球型的命中特效承接球体退场。生成、自然消散和命中应当一眼可区分。主机和客户端依据同一次服务器事件呈现结果。
 
-五种正式特殊球的碰撞直径都是 **2.5 米**。球壳、导弹外壳和定时炸弹的机械外框随球型放大。爆炸、力场和落点预警的作用范围各自读取原有球型参数。
+五种正式特殊球的球体与碰撞直径都是 **3.5 米**。导弹外壳与炸弹机械框随球型同比例放大。车辆持有大球时，球心沿车头向前补足超过 125 cm 的半径，正式球型的补偿距离为 50 cm。爆炸、力场及落点预警的作用范围分别由各球型配置。
 
 自由的爆炸球、黑洞球、陨石球和跟踪导弹球上方有一对米白色括号，中间分别是橙色爆芒、浅紫旋涡、珊瑚色彗星和青色导弹。徽标跟随球移动，持球和发射时收起，重新成为自由球时出现。定时炸弹使用独立的琥珀色三角时钟，挂车后缩小显示，球面表盘继续显示引信进度。
 
-每位玩家按自己的镜头看到投放提示。生成盘成功投放时，如果整颗球在画外，屏边出现对应图标和方向尖角，从投放时起最多显示 5 秒。图标和尖角同步明暗闪烁，默认每 0.8 秒一个周期，最暗时仍能辨认方向。每次只提示最新一颗。球进入画面、被持有、发射或消耗时结束提示。主球定位与来球危险提示优先。
+每位玩家按自己的镜头看到投放提示。生成盘成功投放时，如果整颗球在画外，屏边出现对应图标和方向尖角，从投放时起最多显示 **8 秒**。图标默认宽度为画面短边的 **6.5%**，图案和尖角以 **1.5 Hz** 在 28% 至全亮之间平滑闪烁，深色轮廓始终可见。每次只提示最新一颗。球进入画面、被持有、发射或消耗时结束提示。主球定位与来球危险提示优先。
 
-在项目设置的 **HAL Match Ball → Presentation** 中，`Supply Notice Seconds` 控制提示时长，`Supply Notice Pulse Hz` 控制每秒闪烁次数，设为 0 可常亮。`Special Badge Screen Fraction` 控制徽标大小。
+在项目设置的 **HAL Match Ball → Presentation** 中，`Supply Notice Screen Fraction` 控制屏外图标大小，`Supply Notice Seconds` 控制时长，`Supply Notice Pulse Hz` 控制每秒闪烁次数，设为 0 可常亮。`Supply Notice Min Brightness` 控制闪烁的最低亮度。`Special Badge Screen Fraction` 独立控制场内球上方的徽标，默认占短边 3.8%。
 
 ## 正式赛场的特殊球生成盘
 
@@ -40,7 +40,7 @@
 | --- | --- | --- |
 | First Drop Seconds | 15 秒 | 从比赛进入 Playing 到首次出球，含预告时间 |
 | Drop Interval | 25 秒 | 全场两次成功投放之间的间隔。两盘轮流优先，同一轮只投一颗 |
-| Warning Seconds | 1.5 秒 | 提前亮灯并向盘心汇聚。首轮默认在开赛后 13.5 秒亮灯 |
+| Warning Seconds | 3 秒 | 六盏灯随球型变色，分段外圈亮起，光环反复向盘心收拢。首轮默认在开赛后第 12 秒开始蓄能，第 15 秒出球 |
 | Blocked Grace | 2 秒 | 盘心被占时最多等待多久，每 0.25 秒复查一次 |
 | Ball Pool | Explosive、Black Hole、Meteor、Timed Bomb、Homing | 每组五种各出一次，顺序随机。只保留一种即可定向测试 |
 | Spawn Clearance | 8 cm | 球底相对实际行车面的初始间隙。球心高度另加该球型的实际碰撞半径 |
@@ -74,13 +74,13 @@
 
 车辆、实体墙、阻挡机关和通电电幕能引爆来球。服务器按接触点对范围内对手逐车结算一次伤害与冲击，实体遮挡可挡爆风。普通行车地面允许贴地飞行。自由、持有沿用特殊球基础寿命，正式发射另起飞行时钟，飞行到期在原地散为冷色碎光。
 
-| 调节项目 | `DA_Ball_Homing` 首测设置 |
+| 调节项目 | `DA_Ball_Homing` 正式设置 |
 | --- | --- |
-| 起步与极速 | `Initial Speed / Cruise Speed` 为 1600 / 4000 cm/s，`Acceleration Seconds` 为 1.8 秒 |
-| 转弯与甩脱 | `Initial Turn Rate / Cruise Turn Rate` 为 180 / 35°/s。完成提速幅度的 72% 后，7 米内的近距离错车可触发甩脱 |
+| 起步与极速 | `Initial Speed / Cruise Speed` 为 800 / 4000 cm/s，`Acceleration Seconds` 为 1.2 秒 |
+| 转弯与甩脱 | `Initial Turn Rate / Cruise Turn Rate` 为 160 / 35°/s。完成提速幅度的 72% 后，7 米内的近距离错车可触发甩脱 |
 | 两套寿命 | `Free Life Seconds / Warning Seconds` 为 20 / 3 秒，`Flight Seconds` 为 4 秒 |
 | 爆炸 | `Explosion Radius` 为 250 cm。`Gameplay → Damage / Impact` 首测为 25 HP、Heavy |
-| 飞行与特效 | `Exhaust Length` 控制高速尾焰长度。三种颜色、发光强度及生成、消散和命中特效时长均在本 DA |
+| 飞行与特效 | 正式尾焰的 `Exhaust Length / Exhaust Width / Exhaust Glow` 为 3.6 / 1.55 / 1.65。起射时已能看到约六成长度的尾焰，随速度拉长。宽度和发光倍率仅作用于飞行尾焰。 |
 | 锁定预警 | `Warning Screen Fraction` 为视口高度的 4.7%，`Warning Approach Seconds` 为 1.6 秒。预警指向屏外导弹，接近时加快闪动，入镜或失锁时收起。`Warning Bottom Inset` 给底部中央的能量条预留 10% 高度 |
 
 开发版在控制台输入 `HALSpawnHomingBall`，靠近球后用通常的发射键即可试射。两人可在中场拉开距离，让被锁一方看到屏边提示，再横向漂移试甩脱。单人无对手时可以检验直线发射和撞墙引爆。
@@ -223,7 +223,7 @@ UE 5.8.3 CL58210709 的 Win64 Development Editor 与 Game 已编译。球和冲�
 
 | 时机 | 场上看到的表现与判定 |
 | --- | --- |
-| 生成、争夺 | 发亮的碎岩向中心聚成一颗带熔岩裂纹的球。显示直径、物理直径均为 2.5 m。持球暂停自由寿命，易手沿用剩余时间。 |
+| 生成、争夺 | 发亮的碎岩向中心聚成一颗带熔岩裂纹的球。显示直径、物理直径均为 3.5 m。持球暂停自由寿命，易手沿用剩余时间。 |
 | 有合格对手时发射 | 球从原处竖直升空。服务器从有有效地面位置的存活对手中等概率选一辆，随后移除可争抢、可碰撞的球体。 |
 | 无合格对手时发射 | 服务器沿发射瞬间的车头方向选择固定地面落点，默认车前 12 米。球升空时即显示地面预警圈，随后按同样节奏下坠。转向、驶离或新对手入场都不会移动落点。 |
 | 朝场外或缺少地面 | 沿同一方向尝试更近的场内地面，落点与发射时的车身至少相隔一个爆炸半径。前方空间不足时，球当场播放消散并释放持球位，无伤害或冲击。 |
@@ -232,13 +232,13 @@ UE 5.8.3 CL58210709 的 Win64 Development Editor 与 Game 已编译。球和冲�
 | 落地 | 以落点为圆心结算一次伤害和向外的冲击，范围包括发射者。三股橙金焰云从爆心向外鼓起，一道贴地音爆沿钢板扩至预警边界，余烟随后上浮消散。各车沿用现有减伤、抗冲击规则。 |
 | 自然到期 | 球化为向外飘散的余烬。场上车辆可以从旁经过，没有伤害或落击。 |
 
-**首测调参**。下列字段均在同一份球型 DA。
+下列陨石参数均在同一份球型 DA。服务器确定最终落点与伤害。客户端收到落点后，岩体、烟迹、阴影和落地爆发共用连续的本地播放时间。
 
-| 在 DA 中查找 | 首版值 | 改动后的感觉 |
+| 在 DA 中查找 | 正式配置 | 改动后的感觉 |
 | --- | --- | --- |
 | `Meteor → Tracking Seconds` | 1.6 s | 三瓣环从张开到收拢的时间，也是落点还能跟车移动的时间。 |
-| `Meteor → Fall Seconds` | 1.0 s | 落点固定后至命中的躲避窗口，阴影、烟焰与陨石共同使用。 |
-| `Meteor → Damage Radius` | 500 cm 半径 | 地面外圈和实际伤害取同一个半径。车身碰撞体触及范围即可受击。 |
+| `Meteor → Fall Seconds` | 0.75 s | 落点固定后至命中的躲避窗口，阴影、烟焰与陨石共同使用。 |
+| `Meteor → Damage Radius` | 650 cm 半径 | 地面外圈和实际伤害取同一个半径。车身碰撞体触及范围即可受击。 |
 | `Meteor → Untargeted Distance` | 1200 cm | 无合格对手时，从发射车辆中心沿车头水平朝向量出的首选距离，可填 100–10000 cm。有效距离还会为爆炸半径和车身留出空间。发射后自行驶入预警圈仍会受击。 |
 | `Gameplay → Damage → Vehicle Hit Damage` | 25 HP | 正式资产使用固定伤害。 |
 | `Gameplay → Impact → Tier / Push Preset` | Heavy / Standard | 分别控制冲击档位和横向推开距离。 |
@@ -293,21 +293,22 @@ UE 5.8.3 CL58210709 的 Win64 Development Editor 与 Game 已编译。球和冲�
 
 | 接触或退场原因 | 结果 |
 | --- | --- |
-| 正式发射后直击存活的对手车辆 | 按最近一次发射归属结算一次直接伤害，首测 25 HP。在命中点下方的行车面展开黑洞。 |
+| 正式发射后直击存活的对手车辆 | 按最近一次发射归属结算一次 25 HP 直接伤害。黑洞在命中瞬间的车身中心正下方展开，落地后固定，车辆仍可驶出。 |
 | 正式发射后撞到实心墙、机关实体或通电电幕 | 球消耗一次，黑洞出现在来球侧地面。附近车辆只受黑洞牵引。 |
 | 普通地板、可行驶斜坡、其他球或发射者 | 继续通用球状态流程。 |
 | 自由寿命到期 | 播放紫金粒子向中心收束的消散。已经开始的比赛结束时会一起回收场上剩余的球和球生成的力场。 |
 
 力场直接生成 `BP_HALBlackHole`，沿用场地机关的向心吸引、绕转、抓地力变化、转向对抗和周期强拉。进入范围的发射者也会受到牵引。吸引只作用于车辆，伤害只来自最初的直接命中。场地机关使用平面范围和高度容差，墙边同样沿用这套判定。
 
-| 在球型 DA 中调整 | 首测值 | 在当前场地黑洞上的实际效果 |
+| 在球型 DA 中调整 | 正式配置 | 在当前场地黑洞上的实际效果 |
 | --- | --- | --- |
-| **Black Hole → Radius Scale** | 0.50 | 水平半径 350 cm，软化中心按比例缩小。 |
-| **Black Hole → Strength Scale** | 0.45 | 向心加速度 1350 cm/s²、切向加速度 270 cm/s²、强拉 315 cm/s。进场减速、抓地损失与油门偏向同步减弱。 |
-| **Black Hole → Duration Scale** | 0.40 | 扩张 0.8 秒，维持 4 秒，从命中算起约 2.8 秒触发一次强拉。 |
+| **Black Hole → Radius Scale** | 0.75 | 水平半径 525 cm，软化中心按比例缩小。 |
+| **Black Hole → Strength Scale** | 0.62 | 向心加速度 1860 cm/s²、切向加速度 372 cm/s²、强拉 434 cm/s。进场减速、抓地损失与油门偏向也使用此倍率。 |
+| **Black Hole → Duration Scale** | 0.40 | 力场维持 4 秒。首轮强拉在扩张结束后 2 秒触发。 |
+| **Black Hole → Expansion Time Scale** | 0.30 | 单独调整球命中后的展开速度。正式配置下 0.24 秒扩到全径，约在命中后 2.24 秒首次强拉。 |
 | **Effects → Surface Flow Speed、Glow、Core / Current / Corona Color** | 1.15、1.12 和紫色系 | 调球面旋速、发光强度、暗核和旋臂配色。球面旋向读取同一场地黑洞的旋向。 |
 
-球体显示直径和碰撞直径均为 250 cm，与爆炸球一致。直击伤害调 `Gameplay → Damage → Vehicle Hit Damage`。`Free Life Seconds` 为 20 秒，最后 3 秒提示，自由、持球和有效飞行的计时见上表。球型引用原机关蓝图与退场 Niagara，场地黑洞调整后，球生成的力场会自动套用上面的倍率。联网复测可向 `Tools/TestGameFlowLoop.ps1` 传入 `-Profile Exhibition -VerifyBlackHoleBall`。
+球体显示直径和碰撞直径均为 350 cm，与爆炸球一致。直击伤害调 `Gameplay → Damage → Vehicle Hit Damage`。`Free Life Seconds` 为 20 秒，最后 3 秒提示，自由、持球和有效飞行的计时见上表。球型引用原机关蓝图与退场 Niagara，场地黑洞调整后，球生成的力场会自动套用上面的倍率。联网复测可向 `Tools/TestGameFlowLoop.ps1` 传入 `-Profile Exhibition -VerifyBlackHoleBall`。
 
 实射中，`MVPB_Match` 木桩从 1000 降至 975 HP，力场落点 Z 为 −198.27 cm，距行车面 2 cm。第二颗在自由状态经过 20 秒后自然收束，生成的力场数为零。`Fred_TestScene` 实墙测试生成一个黑洞，中心距墙面朝来球侧 15 cm。查看服务器的 `LogHALBlackHoleBall` 可以核对发射者、实际接触对象、命中位置、落地位置和扣血量。[比赛图实拍](Art/BlackHoleBall/BlackHoleBall_InMatch.webp)
 
@@ -326,13 +327,13 @@ UE 5.8.3 CL58210709 的 Win64 Development Editor 与 Game 已编译。球和冲�
 
 ### 游戏中的视觉演出
 
-实心球直径为 2.5 米，车、墙和机关按同尺寸的球形碰撞体判定。暗红球面上有流动的橙红日纹，外侧是常驻的橙金日冕。日冕随球移动，在自由、持有、飞行时都可见，只参与显示。爆炸另按爆心周围 5 米半径结算。
+实心球直径为 3.5 米，车、墙和机关按同尺寸的球形碰撞体判定。暗红球面上有流动的橙红日纹，外侧是常驻的橙金日冕。日冕随球移动，在自由、持有、飞行时都可见，只参与显示。爆炸按爆心周围 7 米半径结算。
 
 | 时刻 | 玩家看到的动作 |
 | --- | --- |
 | 生成 | 几道弧形火流从外向内汇聚，勾出球体轮廓，表面日纹开始流动。 |
 | 自然消散 | 临期时日纹间歇变暗，到期后日冕向内收缩，留下少量熄灭的余烬。 |
-| 命中爆炸 | 爆心冒出一小团橙红烟云，三道长短不同的日珥向外拱起，在末端卷回短弧形火纹。最外圈在结算瞬间短暂亮起，随后一道断续的冲击波沿地板展开。演出使用服务器给出的爆心和半径，遇实心墙时沿迎球侧展开。 |
+| 命中爆炸 | 爆心冒出橙红烟云，三道日珥向外拱起，在末端回卷。结算瞬间亮起橙金外缘，随后红色内带与金色锋面沿地板扩张到伤害边界。演出使用服务器给出的爆心和半径，遇实心墙时沿迎球侧展开。 |
 
 ### 投放与调试
 
@@ -347,21 +348,21 @@ UE 5.8.3 CL58210709 的 Win64 Development Editor 与 Game 已编译。球和冲�
 
 | 想调什么 | 同一份球型 DA 中的位置 | 正式球型的设置 |
 | --- | --- | --- |
-| 球本体的命中尺寸和可见尺寸 | Physics → Radius、Visual → Relative Transform → Scale | 碰撞半径 125 cm，100 cm 直径的 Sphere 使用等比缩放 (2.5, 2.5, 2.5) |
+| 球本体的命中尺寸和可见尺寸 | Physics → Radius、Visual → Relative Transform → Scale | 碰撞半径 175 cm，100 cm 直径的 Sphere 使用等比缩放 (3.5, 3.5, 3.5) |
 | 自由球能留多久、提前多久提示 | Lifetime → Free Life Seconds / Warning Seconds | 20 秒 / 3 秒 |
-| 爆炸可打到多远 | Explosion → Explosion Radius | 500 cm，三维半径，同时控制画面外缘 |
+| 爆炸可打到多远 | Explosion → Explosion Radius | 700 cm，三维半径，同时控制画面外缘 |
 | 每车扣血和冲击 | Gameplay → Damage → Vehicle Hit Damage，以及 Gameplay → Impact → Tier / Push Preset | 25 HP、Heavy、Standard |
-| 生成、自然消散、命中闪光的时长 | Effects → Arrival Seconds / Expiration Seconds / Impact Seconds | 0.52 / 0.48 / 0.54 秒。命中火弧有独立的余焰时间 |
+| 生成、自然消散、命中闪光的时长 | Effects → Arrival Seconds / Expiration Seconds / Impact Seconds | 0.52 / 0.48 / 0.67 秒。命中火弧有独立的余焰时间 |
 | 球面流动和色阶 | Effects → Surface Flow Speed / Glow / Core Color / Current Color / Corona Color | 流速 0.65，亮度 1.65，暗红、橙红、金色 |
-| 常驻日冕的宽度和亮度 | Effects → Body Corona → Body Corona Width / Body Corona Glow | 0.30 / 2.4。宽度按球半径的比例计算，0.30 对应最多 30 cm。两项的编辑范围分别为 0～1、0～8。 |
+| 常驻日冕的宽度和亮度 | Effects → Body Corona → Body Corona Width / Body Corona Glow | 0.30 / 2.4。宽度按球半径的比例计算，当前正式球型的 0.30 对应 52.5 cm。两项的编辑范围分别为 0～1、0～8。 |
 | 生成和消散的外圈大小 | Effects → Corona Size | 球半径的 2.6 倍 |
 | 日珥的拱高 | Explosion → Effects → Prominence Height | 0.50，可调 0.15～0.90，按溅射半径的比例设置 |
-| 最宽一道火弧的宽度 | Explosion → Effects → Prominence Width | 0.29，可调 0.04～0.35，按溅射半径的比例设置 |
+| 最宽一道火弧的宽度 | Explosion → Effects → Prominence Width | 0.33，可调 0.04～0.35，按溅射半径的比例设置 |
 | 日珥内部火纹的流速 | Explosion → Effects → Prominence Flow Speed | 1.35 条弧长/秒，可调 0～5 |
-| 日珥内部火纹的对比度 | Explosion → Effects → Prominence Flow Strength | 0.70，可调 0～1 |
-| 火弧在命中闪光结束后还能留多久 | Explosion → Effects → Prominence Tail Seconds | 额外 0.26 秒，可调 0～1.5 秒。与 0.54 秒的闪光合计 0.80 秒 |
+| 日珥内部火纹的对比度 | Explosion → Effects → Prominence Flow Strength | 0.83，可调 0～1 |
+| 火弧在命中闪光结束后还能留多久 | Explosion → Effects → Prominence Tail Seconds | 额外 0.32 秒，可调 0～1.5 秒。与 0.67 秒的闪光合计 0.99 秒 |
 | 爆心烟团的大小 | Explosion → Effects → Core Smoke Size | 0.27，可调 0～0.45。设为 0 可单看三道日珥 |
-| 日珥外围的短火星数量 | Explosion → Effects → Flare Count | 12，可调 4～20。三道主火弧独立绘制 |
+| 日珥外围的短火星数量 | Explosion → Effects → Flare Count | 14，可调 4～20。三道主火弧独立绘制 |
 
 爆炸球使用 `/Game/Assets/FX/SpecialBalls/M_ExplosiveBall_DarkSun` 绘制实心球面。同目录的 `M_ExplosiveBall_BodyCorona` 绘制常驻日冕，`M_SpecialBall_Corona` 绘制生成、自然消散、冲击波和小火星，`M_ExplosiveBall_Eruption` 负责命中时的日珥、烟云和落点火纹。球型 DA 的 `Explosion → Effects → Eruption Material` 引用最后这份材质。已有自定义球型可在这里选用它。
 
@@ -380,7 +381,7 @@ UE 5.8.3 CL58210709 的 Win64 Development Editor 与 Game 已编译。球和冲�
 
 命中约 0.26 秒后，三道火弧陆续向内回卷。暗面先透出地板，弧面上弯曲的亮纹继续向落点流动，逐渐转成铜橙色余焰。旧版在约 0.40 秒时能看见贯穿弧身的截面。新版同一时刻仍能看清完整的弧形，之后各段先后熄灭。[正式赛场同机位实射对照](Art/ExplosiveBall/SolarProminence_TailComparison.webp)
 
-想让火弧多留一会儿，调球型 DA 的 **Explosion → Effects → Prominence Tail Seconds**。它给回卷与消散额外留出时间。设为 0 时，火弧会在基础的 0.54 秒内完成消散。只想让弧面笔触走得更快或更慢，调 **Prominence Flow Speed**。命中伤害在接触瞬间结算。
+想让火弧多留一会儿，调球型 DA 的 **Explosion → Effects → Prominence Tail Seconds**。它给回卷与消散额外留出时间。设为 0 时，火弧会在 **Impact Seconds** 指定的时间内消散。只想让弧面笔触走得更快或更慢，调 **Prominence Flow Speed**。命中伤害在接触瞬间结算。
 
 D3D12 在冲击环结束后单独采样火弧。0.67 秒时，外围火弧的暖色信号约为 0.54 秒时的 8%。到 0.77 秒，余焰已低于检测门槛，0.80 秒关闭演出时没有可见跳变。固定姿态的弧面流纹、5 米外缘与实心墙遮挡检查也通过。正式场地的同机位实射中，木桩从 1000 降至 975 HP。
 

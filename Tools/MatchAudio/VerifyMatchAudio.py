@@ -137,11 +137,20 @@ def main():
         assert len(grants) == 1 and fields(grants[0], "skill_config") == load("/Game/Data/Abilities/DA_Ability_" + name)
         assert fields(grants[0], "ability").get_name() == "GA_" + name + "_C"
         assert "Input.Ability.Primary" in fields(grants[0], "input_tag").export_text()
-        assert fields(abilities, "full_recharge_seconds") == 20
+        # The vehicle designer owns the recharge time independently of the sound profile.
+        assert 0.1 <= fields(abilities, "full_recharge_seconds") <= 600
     assert ue.get_editor_subsystem(ue.LevelEditorSubsystem).load_level("/Game/Maps/MVPB_Match")
     actors = ue.get_editor_subsystem(ue.EditorActorSubsystem).get_all_level_actors()
-    jets = [a for a in actors if isinstance(a, ue.HALStageSparkFountain)]
+    fountains = [a for a in actors if isinstance(a, ue.HALStageSparkFountain)]
+    jets = [a for a in fountains if not fields(a, "infield")]
+    infield = [a for a in fountains if fields(a, "infield")]
     assert len(jets) == 4 and sorted(fields(a, "pair") for a in jets) == [0, 0, 1, 1]
+    infield_groups = {fields(a, "pair") for a in infield}
+    assert len(infield) == 4 and infield_groups in ({0}, {1})
+    for actor in infield:
+        nozzle = actor.get_component_by_class(ue.StaticMeshComponent)
+        assert fields(nozzle, "static_mesh") == fields(actor, "nozzle_mesh") and fields(actor, "nozzle_mesh")
+        assert fields(actor, "spark_material") and nozzle.get_collision_enabled() == ue.CollisionEnabled.NO_COLLISION
     cx = sum(a.get_actor_location().x for a in jets)/4
     cy = sum(a.get_actor_location().y for a in jets)/4
     stages = {}
@@ -152,9 +161,9 @@ def main():
         assert inward > .98 and fields(actor, "spark_material"), actor.get_actor_label()
         stages[actor.get_actor_label()] = round(inward, 5)
     report = dict(waves=results, modern_slots=len(shared), existing_fields=list(LEGACY),
-                  stages=stages, vehicle_grants={"10":"HookThrow", "11":"SlipperyTrail"})
+                  stages=stages, infield=[a.get_actor_label() for a in infield], vehicle_grants={"10":"HookThrow", "11":"SlipperyTrail"})
     (REPORT / "BankReadback.json").write_text(json.dumps(report, indent=2), encoding="utf8")
-    ue.log(f"MATCH_AUDIO_READBACK passed {len(results)} PCM exports, {len(shared)} slots, four existing fields, two grants, four stage points")
+    ue.log(f"MATCH_AUDIO_READBACK passed {len(results)} PCM exports, {len(shared)} slots, four existing fields, two grants, four grandstand and four infield points")
 
 
 if __name__ == "__main__":

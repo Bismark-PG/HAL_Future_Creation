@@ -85,6 +85,26 @@ struct HAL_FUTURE_CREATION_API FHALWaterJetDrive
 	bool operator==(const FHALWaterJetDrive& Other) const = default;
 };
 
+/** One authority-triggered spin. The same bounded turn is evaluated at each replayed physics step. */
+USTRUCT()
+struct HAL_FUTURE_CREATION_API FHALOilSpinMotion
+{
+	GENERATED_BODY()
+	UPROPERTY() uint32 Sequence = 0;
+	UPROPERTY() float SignedDegrees = 0;
+	UPROPERTY() float Seconds = 0;
+	UPROPERTY() float HandbackSeconds = 0;
+	UPROPERTY() int32 StartFrame = INDEX_NONE;
+	UPROPERTY() int32 Frames = 0;
+	bool IsValid(bool bStamped) const;
+	bool IsActive(int32 Frame) const;
+	void Stamp(const FHALOilSpinMotion* Previous, int32 Frame, float FixedDeltaSeconds);
+	void Serialize(FArchive& Ar);
+	float DriverWeight(int32 Frame) const;
+	float TargetYawRate(int32 Frame, float FixedDeltaSeconds) const;
+	bool operator==(const FHALOilSpinMotion& Other) const = default;
+};
+
 USTRUCT()
 struct HAL_FUTURE_CREATION_API FHALMovementSnapshot
 {
@@ -96,11 +116,13 @@ struct HAL_FUTURE_CREATION_API FHALMovementSnapshot
 	UPROPERTY() float SpeedScale = 1;
 	UPROPERTY() bool bControlsBlocked = false;
 	UPROPERTY() bool bHandbrakeBlocked = false;
+	UPROPERTY() float BattleTopSteeringMultiplier = 1.f;
 	UPROPERTY() FHALOverdriveMotion Overdrive;
 	UPROPERTY() FHALSideShiftMotion SideShift;
 	UPROPERTY() FHALGravityDrive GravityDrive;
 	UPROPERTY() FHALHookMotion Hook;
 	UPROPERTY() FHALWaterJetDrive WaterJet;
+	UPROPERTY() FHALOilSpinMotion OilSpin;
 	UPROPERTY() FHALDriveTuningValues DriveTuning;
 	UPROPERTY() float GripScale = 1;
 	/** Legacy/native callers may supply constant scales. The GAS bridge supplies all three channels. */
@@ -129,8 +151,8 @@ struct HAL_FUTURE_CREATION_API FHALMovementTimeline
 {
 	GENERATED_BODY()
 	static constexpr int32 MaximumEntries = 256;
-	/** Version 17 adds the contact-steering timer to the containing vehicle history state. */
-	static constexpr uint8 CurrentFormat = 17;
+	/** Version 18 carries Battle Top steering with its handbrake restriction. */
+	static constexpr uint8 CurrentFormat = 19;
 	UPROPERTY() uint8 FormatVersion = CurrentFormat;
 	UPROPERTY() FGuid Epoch;
 	UPROPERTY() int32 StartFrame = INDEX_NONE;

@@ -17,6 +17,73 @@ namespace
 		if (!FMath::IsFinite(T) || T <= 0) { return false; }
 		Point = View.Location + Ray*T; return !Point.ContainsNaN();
 	}
+
+	FVector DrivingFocus(const UHALCameraConfig& C, const FVector& Own, const FVector& Velocity,
+		const FVector& WeightedGoal, const FHALCameraTarget* MainBall, float Aspect, double SampleTime, FHALCameraState& S)
+	{
+		const auto& Settings = C.DriveLookAhead;
+		if (Settings.MaxScreenPercent <= 0 || Settings.PredictionSeconds <= 0)
+		{
+			S.FilteredDriveVelocity = FVector2D::ZeroVector;
+			S.RearBallInfluence = 0;
+			return S.AutoFocus;
+		}
+
+		const FVector2D GroundVelocity(Velocity.X, Velocity.Y);
+		const FVector2D Sample = GroundVelocity.ContainsNaN() ? FVector2D::ZeroVector : GroundVelocity;
+		const float Response = Sample.SizeSquared() < S.FilteredDriveVelocity.SizeSquared()
+			? Settings.BrakeResponseSeconds : Settings.ResponseSeconds;
+		S.FilteredDriveVelocity = FMath::Lerp(S.FilteredDriveVelocity, Sample, CameraAlpha(Response, SampleTime));
+		const double Speed = S.FilteredDriveVelocity.Size();
+		const double SpeedWeight = FMath::SmoothStep(double(Settings.StartSpeedKmh), double(Settings.FullSpeedKmh), Speed * .036);
+		if (SpeedWeight <= 0) { S.RearBallInfluence = 0; return S.AutoFocus; }
+		const FVector Direction(S.FilteredDriveVelocity / Speed, 0);
+
+		// Cap the car's screen displacement at the actual FOV, height and aspect ratio.
+		const FVector NeutralFocus(Own.X, Own.Y, S.AutoFocus.Z);
+		const auto NeutralView = HALCamera::View(C, NeutralFocus, S.Distance, Aspect);
+		FVector2D NeutralScreen, BehindScreen;
+		if (!HALCamera::Project(NeutralView, Own, NeutralScreen) || !HALCamera::Project(NeutralView, Own - Direction, BehindScreen))
+		{ return S.AutoFocus; }
+		const FVector2D ScreenTravel = NeutralScreen - BehindScreen;
+		if (ScreenTravel.GetAbsMax() <= UE_DOUBLE_SMALL_NUMBER) { return S.AutoFocus; }
+		const double ScreenCap = Settings.MaxScreenPercent * .01;
+		const FVector2D TravelPerScreenAxis = ScreenTravel / ScreenTravel.GetAbsMax();
+		const FVector2D ScreenLimit = NeutralScreen - TravelPerScreenAxis * ScreenCap;
+		double Lead = Speed * Settings.PredictionSeconds;
+		FVector LimitPoint;
+		if (CameraPlanePoint(NeutralView, ScreenLimit, Own.Z, LimitPoint))
+		{ Lead = FMath::Min(Lead, FVector::Dist2D(Own, LimitPoint)); }
+
+		double RearInfluence = 0.;
+		if (MainBall)
+		{
+			const FVector ToBall = MainBall->Position - Own;
+			const double Behind = FMath::Max(0., -FVector::DotProduct(ToBall, Direction)) / FMath::Max3(Lead, ToBall.Size2D(), UE_DOUBLE_SMALL_NUMBER);
+			const double BallWeight = FMath::Clamp(MainBall->Weight / FMath::Max(C.MainBall.Weight, C.OwnWeight), 0.f, 1.f);
+			RearInfluence = Behind * BallWeight;
+		}
+		// An ownership change or a despawn can remove the rear target in a single frame.
+		S.RearBallInfluence = FMath::Lerp(S.RearBallInfluence, RearInfluence, CameraAlpha(C.WeightResponseSeconds, SampleTime));
+		// Looking sideways or backwards yields room to the stick/mouse. Looking down the road adds to the lead.
+		const FVector2D ScreenDirection = TravelPerScreenAxis.GetSafeNormal();
+		const double ManualAcrossTravel = S.ManualOffset.Size() - FVector2D::DotProduct(S.ManualOffset, ScreenDirection);
+		const double RoadWeight = SpeedWeight * (1. - S.RearBallInfluence) * (1. - FMath::SmoothStep(0., ScreenCap, ManualAcrossTravel));
+
+		const double Missing = Lead - FVector::DotProduct(S.AutoFocus - Own, Direction);
+		if (Missing <= 0 || RoadWeight <= 0) { return S.AutoFocus; }
+		// The soft frame can clip one axis of diagonal follow lag. Restore the actual missing vector
+		// toward the framing goal, limited to the lag that this speed can produce along that direction.
+		const FVector ToGoal = WeightedGoal - S.AutoFocus;
+		const FVector GoalDirection = ToGoal.GetSafeNormal2D();
+		const double Alignment = FMath::Max(0., FVector::DotProduct(GoalDirection, Direction));
+		const double Restore = FMath::Min3(ToGoal.Size2D(), Speed * C.FocusResponseSeconds * Alignment,
+			Missing / FMath::Max(Alignment, UE_DOUBLE_SMALL_NUMBER));
+		const double AdditionalLead = FMath::Clamp(Missing - Restore * Alignment, 0., Lead);
+		const FVector Offset = GoalDirection * Restore + Direction * AdditionalLead;
+		bool bLimited = false;
+		return HALCamera::ClampOwn(C, S.AutoFocus + Offset * RoadWeight, S.Distance, Aspect, Own, C.SoftFrameSize, bLimited);
+	}
 }
 bool HALCamera::IsLoggingEnabled() { return CVarCameraLog.GetValueOnGameThread()!=0; }
 const TCHAR* HALCamera::ResetReasonName(EHALCameraResetReason Reason)
@@ -119,7 +186,8 @@ float HALCamera::RequiredDistance(const UHALCameraConfig& C, const FVector& Focu
 	return float(FMath::Clamp(Required,double(C.MinimumDistance),double(C.MaximumDistance)));
 }
 FHALCameraFrame HALCamera::Advance(const UHALCameraConfig& C, const FVector& Own, const TArray<FHALCameraTarget>& Targets,
-	const FVector2D& Viewport, float Dt, const FVector2D& Mouse, const FVector2D& Stick, bool bAccept, bool bDynamic, FHALCameraState& S)
+	const FVector2D& Viewport, float Dt, const FVector2D& Mouse, const FVector2D& Stick, bool bAccept, bool bDynamic, FHALCameraState& S,
+	const FVector& OwnVelocity)
 {
 	FHALCameraFrame F;
 	if (Own.ContainsNaN() || Viewport.ContainsNaN() || Viewport.GetMin() < 1 || !FMath::IsFinite(Dt) || Dt < 0) { S = {}; return F; }
@@ -140,6 +208,7 @@ FHALCameraFrame HALCamera::Advance(const UHALCameraConfig& C, const FVector& Own
 	const double HeightLag = FMath::Min(double(C.MaximumHeightLag),S.Distance*FMath::Abs(C.BaseCamera.BoomTransform.GetRotation().GetForwardVector().Z)*.5);
 	S.AutoFocus.Z = FMath::Clamp(S.AutoFocus.Z,Own.Z-HeightLag,Own.Z+HeightLag);
 	F.AutoGoal = Own; double Total = C.OwnWeight; FVector Sum = Own*C.OwnWeight;
+	const FHALCameraTarget* MainBall = nullptr;
 	F.Targets.Add({Own,C.OwnWeight,0,TEXT("Own")});
 	if (bDynamic)
 	{
@@ -147,6 +216,7 @@ FHALCameraFrame HALCamera::Advance(const UHALCameraConfig& C, const FVector& Own
 		{
 			if (Target.Position.ContainsNaN() || !FMath::IsFinite(Target.Weight) || Target.Weight <= 0) { continue; }
 			Sum += Target.Position*Target.Weight; Total += Target.Weight; F.Targets.Add(Target);
+			if (Target.bProtectRearBall) { MainBall = &Target; }
 		}
 		F.AutoGoal = Sum/Total;
 	}
@@ -203,27 +273,29 @@ FHALCameraFrame HALCamera::Advance(const UHALCameraConfig& C, const FVector& Own
 	S.ManualOffset.X = FMath::Clamp(S.ManualOffset.X,-C.MaximumManualOffset.X,C.MaximumManualOffset.X);
 	S.ManualOffset.Y = FMath::Clamp(S.ManualOffset.Y,-C.MaximumManualOffset.Y,C.MaximumManualOffset.Y);
 	F.bManualLimited = !Requested.Equals(S.ManualOffset,1.e-7);
-	const auto AutoView = View(C,S.AutoFocus,S.Distance,Aspect);
-	FVector CenterPoint = S.AutoFocus, OffsetPoint; FVector Offset = FVector::ZeroVector;
-	if (CameraPlanePoint(AutoView,FVector2D(.5,.5),S.AutoFocus.Z,CenterPoint))
+	// Keep the unbiased focus history for the next frame and for zoom. Driving lead and manual pan are view-only.
+	F.AutoFocus = bDynamic ? DrivingFocus(C,Own,OwnVelocity,F.AutoGoal,MainBall,Aspect,F.bLongSample ? 0. : Step,S) : S.AutoFocus;
+	const auto AutoView = View(C,F.AutoFocus,S.Distance,Aspect);
+	FVector CenterPoint = F.AutoFocus, OffsetPoint; FVector Offset = FVector::ZeroVector;
+	if (CameraPlanePoint(AutoView,FVector2D(.5,.5),F.AutoFocus.Z,CenterPoint))
 	{
 		for (int32 Attempt = 0; Attempt < 12; ++Attempt)
 		{
-			if (CameraPlanePoint(AutoView,FVector2D(.5,.5)+S.ManualOffset,S.AutoFocus.Z,OffsetPoint)) { Offset = OffsetPoint-CenterPoint; break; }
+			if (CameraPlanePoint(AutoView,FVector2D(.5,.5)+S.ManualOffset,F.AutoFocus.Z,OffsetPoint)) { Offset = OffsetPoint-CenterPoint; break; }
 			S.ManualOffset *= .5; F.bManualLimited = true;
 		}
 	}
-	F.Focus = ClampOwn(C,S.AutoFocus+Offset,S.Distance,Aspect,Own,C.HardFrameSize,F.bHardLimited);
+	F.Focus = ClampOwn(C,F.AutoFocus+Offset,S.Distance,Aspect,Own,C.HardFrameSize,F.bHardLimited);
 	if (F.bHardLimited)
 	{
 		FVector2D Actual;
-		if (Project(AutoView,CenterPoint+F.Focus-S.AutoFocus,Actual)) { S.ManualOffset = Actual-FVector2D(.5,.5); }
+		if (Project(AutoView,CenterPoint+F.Focus-F.AutoFocus,Actual)) { S.ManualOffset = Actual-FVector2D(.5,.5); }
 		else { S.ManualOffset = FVector2D::ZeroVector; }
 		F.bManualLimited = true;
 	}
 	F.View = View(C,F.Focus,S.Distance,Aspect);
 	F.bValid = Project(F.View,Own,F.OwnScreen);
-	F.AutoFocus = S.AutoFocus; F.Distance = S.Distance; F.ManualOffset = S.ManualOffset; F.IdleSeconds = S.IdleSeconds;
+	F.Distance = S.Distance; F.ManualOffset = S.ManualOffset; F.IdleSeconds = S.IdleSeconds;
 	F.InputDevice = S.InputDevice; F.Viewport = Viewport; F.SoftSize = C.SoftFrameSize; F.HardSize = C.HardFrameSize; F.bDynamic = bDynamic;
 	return F;
 }

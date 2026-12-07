@@ -1,6 +1,7 @@
 #include "SHALDriveTuner.h"
 #if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
 #include "HALDriveTuningSession.h"
+#include "../HALDrivingControls.h"
 #include "../HALPlayerController.h"
 #include "../VehicleDefinition.h"
 #include "Brushes/SlateColorBrush.h"
@@ -46,6 +47,18 @@ namespace
 		{
 			Controller=PC; Session=InSession;
 			auto Basic = SNew(SVerticalBox);
+			Basic->AddSlot().AutoHeight().Padding(0,0,0,4)
+			[SNew(SButton).Tag(TEXT("Drive.InputMode")).HAlign(HAlign_Center)
+				.Text_Lambda([this]
+				{
+					auto* Driving=UHALDrivingControls::For(Controller.Get());
+					return Text(Driving && Driving->UsesScreenDriving() ? TEXT("手柄驾驶　屏幕方向") : TEXT("手柄驾驶　方向盘"));
+				})
+				.OnClicked_Lambda([this]
+				{
+					if (auto* Driving=UHALDrivingControls::For(Controller.Get())) { Driving->Toggle(); }
+					return FReply::Handled();
+				})];
 			AddHeading(Basic,TEXT("直线"));
 			for (K Knob : {K::Acceleration,K::Speed,K::Brake}) { AddKnob(Basic,Knob); }
 			AddHeading(Basic,TEXT("过弯"));

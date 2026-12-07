@@ -17,6 +17,11 @@ bool FHALHookRules::IsValid() const
 		&&HookFiniteRange(MaximumCaptureDrift,50,1500)&&HookFiniteRange(AirborneUpwardSpeed,20,1500)&&MaximumSeconds()<=29;
 }
 float FHALHookRules::MaximumSeconds() const { return Range/OutboundSpeed+ChoiceSeconds+SwingSeconds+(Range+MaximumCaptureDrift+SwingArcLength)/ReturnSpeed+1; }
+double FHALHookRules::SwingLengthAtRadius(double Radius) const
+{
+	return FMath::Min3(Radius*FMath::DegreesToRadians(SwingAngle),double(SwingArcLength),
+		double(HorizontalSpeed)*SwingSeconds/SwingAccelerationPower);
+}
 bool FHALHookFX::IsValid() const
 {
 	const auto Color=[](const FLinearColor& C) { return HookFiniteRange(C.R,0,4)&&HookFiniteRange(C.G,0,4)&&HookFiniteRange(C.B,0,4)&&FMath::IsFinite(C.A); };

@@ -25,6 +25,25 @@ void AHALMatchGameState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& O
 	DOREPLIFETIME(AHALMatchGameState, PlayingStartedAt);
 }
 
+double AHALMatchGameState::StartVehicleRecall(ATestVehiclePawn& Vehicle, const FGuid& Driver, int64 RoundId)
+{
+	if (!HasAuthority() || !LoadedRecallStyle) { return -1.; }
+	FHALVehicleRecallCue Cue;
+	Cue.StartTime = GetServerWorldTimeSeconds();
+	Cue.Driver = Driver;
+	Cue.Round = RoundId;
+	if (!AHALVehicleRecall::Capture(Vehicle, *LoadedRecallStyle, Cue)) { return -1.; }
+	MulticastVehicleRecall(Cue);
+	return Cue.EndTime();
+}
+
+void AHALMatchGameState::MulticastVehicleRecall_Implementation(const FHALVehicleRecallCue& Cue)
+{
+	if (GetNetMode() == NM_DedicatedServer || GetServerWorldTimeSeconds() >= Cue.EndTime()) { return; }
+	if (!LoadedRecallStyle) { LoadedRecallStyle = RecallStyle.LoadSynchronous(); }
+	if (LoadedRecallStyle) { AHALVehicleRecall::Play(*GetWorld(), Cue, *LoadedRecallStyle); }
+}
+
 void AHALMatchGameState::SetMatchPhase(const EHALMatchPhase NewPhase)
 {
 	if (!HasAuthority() || MatchPhase == NewPhase)
@@ -58,12 +77,18 @@ void AHALMatchGameState::MulticastMatchSound_Implementation(EHALMatchSound Id, F
 void AHALMatchGameState::OnRep_MatchPhase()
 {
 	const bool bPlaying = MatchPhase==EHALMatchPhase::Playing;
+	if (bPlaying && !LoadedRecallStyle) { LoadedRecallStyle = RecallStyle.LoadSynchronous(); }
 	HALSound::Loop(this,EHALMatchSound::CrowdLoop,bPlaying ? (Room && Room->GetActiveFever() ? 1.f : .66f) : 0.f,1.f,true);
 	OnRep_PlayingStartedAt();
 	OnMatchPhaseChanged.Broadcast(MatchPhase);
 }
 
+void AHALMatchGameState::MulticastEliminationFireworks_Implementation(double ServerStart)
+{
+	AHALStageSparkFountain::Celebrate(GetWorld(),ServerStart,AHALStageSparkFountain::ECue::Elimination);
+}
+
 void AHALMatchGameState::OnRep_PlayingStartedAt()
 {
-	if (MatchPhase==EHALMatchPhase::Playing) { AHALStageSparkFountain::Celebrate(GetWorld(),PlayingStartedAt,false); }
+	if (MatchPhase==EHALMatchPhase::Playing) { AHALStageSparkFountain::Celebrate(GetWorld(),PlayingStartedAt,AHALStageSparkFountain::ECue::Kickoff); }
 }

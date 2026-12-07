@@ -188,6 +188,11 @@ bool UHALBattleTopComponent::IsActiveOn(const AActor* Actor)
 	return Top && Top->IsActive();
 }
 
+float UHALBattleTopComponent::GetActiveSteeringMultiplier() const
+{
+	return Config ? Config->SteeringMultiplier : 1.f;
+}
+
 bool UHALBattleTopComponent::CanResolveContacts() const
 {
 	const auto* Pawn = Cast<ATestVehiclePawn>(GetOwner());

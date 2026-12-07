@@ -1,6 +1,8 @@
 # Car03：柔和卡通火花与立体气流
 
-**2026-11-14 最新：倾角改为实际角度，速度范围0～3600°/s、倾角范围0～80°；程序、保存资源、构建与专项完成，待团队目测。** 当前行为以[倾角真实值与调参范围](#倾角真实值与调参范围2026-11-14-修正)为准；早先“30°上限／仅保证不超上限”的描述是历史记录。
+**2026-12-04　外围气流改为四条橙金色尖尾风带。** 弧带顺着车身周围卷起，后段细长，前段较宽，外缘带一线金色。中央和弧段间留出空隙，方便俯视时辨认车辆和持球。正式技能 DA 的气流配置为 4 条、寿命 0.6 秒、转速 1080°/秒、倾角 30°、层高 30 cm、上升速度 72 cm/s、半径倍率 1.2、宽度倍率 0.8、透明度与发光强度均为 0.8。下文 11 月的调参表记录当时的基线。
+
+**2026-11-14　倾角改为实际角度，速度范围 0～3600°/s、倾角范围 0～80°。** 详见[倾角真实值与调参范围](#倾角真实值与调参范围2026-11-14-修正)。
 
 **2026-11-14 轴向修正：程序、气流资源、构建、16项专项及隔离双端专项完成，待团队实际画面验收。** 当前配置与制作约束以[气流方向与总倾角](#气流方向与总倾角2026-11-14-修正)为准；下方首版构建及验收记录保留原时点。
 
@@ -21,8 +23,8 @@
 | 资源 | 用途 |
 |---|---|
 | `NS_BattleTop_ToonWind` | 本地空间的持续气流 Mesh 粒子 |
-| `SM_BattleTop_WindArc` | 110° 开放弧，平滑法线、有高度的椭圆横截面、无碰撞 |
-| `M_BattleTop_ToonWind` | Unlit，按表面朝向切换暗／中／亮三档暖色，并控制粒子生灭 |
+| `SM_BattleTop_WindArc` | 96° 开放弧，弧线向外卷起，两端收尖，横截面轻微倾斜，无碰撞 |
+| `M_BattleTop_ToonWind` | Unlit，橙红尾部过渡到暖橙主体，金色集中在前段外缘，粒子首尾淡出 |
 | `NS_BattleTop_ToonContact` | 复制原 ContactSpray 的运动配方，替换卡通材质 |
 | `M_BattleTop_ToonContact` | 圆润笔触轮廓、概括分色与短暂出现／缩小 |
 
@@ -61,7 +63,7 @@
 
 Niagara User 参数由 C++ 表现组件提供。继续制作资源时保留 `User.WindMaterial`、`User.SpawnRate`、`User.Lifetime`、`User.YawRate`、`User.ScaleMin/Max`、`User.PositionMin/Max`、`User.RotationMin/Max`、`User.Velocity`。接触系统保留原 BurstCount／VelocityMin/Max／SizeMin/Max／LifetimeMin/Max／Gravity／Drag／SparkColor，并使用新增 `User.StyleParameters.x` 传入 Contact Glow Strength。
 
-材质的 `Envelope` 由原技能过渡控制，必须保留；`BandWidthScale` 的 WPO 依赖弧网格 VertexColor RG 编码，换网格时不能随意删除顶点色。方向分色遵循曲面法线，不需要真实阴影或光照。旧 `SpinAngle` 接口仍供旧风环使用，新气流不读取它。
+材质的 `Envelope` 跟随技能过渡。`UV0` 定义风带的前后与外缘，`UV1` 保存横向偏移，供 `BandWidthScale` 调整弧宽。更换弧网格时要保留这两组数据。气流的旋转由 Niagara 驱动。
 
 可追踪配方为 Editor 模块 `HALBuildBattleTopCartoonFXCommandlet`。新资源创建入口使用 `-run=HAL_Future_CreationEditor.HALBuildBattleTopCartoonFX`，需要 `-AllowCommandletRendering`。同名资源已存在时拒绝覆盖，**正常使用无需重新运行**。显式 `-Apply -SkillAsset=...` 仅迁移三项资源引用，并逐字段确认其他保存配置一致；不编辑 Blueprint。维护用 `-RefreshCompiledData` 仅完整刷新两份新 Niagara 的编译数据，不重建造型或改变 DA。
 

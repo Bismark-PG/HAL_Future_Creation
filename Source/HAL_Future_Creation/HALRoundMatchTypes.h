@@ -37,6 +37,8 @@ struct HAL_FUTURE_CREATION_API FHALRoundParticipant
 	UPROPERTY(BlueprintReadOnly, Category="Match") bool bWinner=false;
 	/** Server evaluation batch when eliminated/forfeited; zero while still alive. */
 	UPROPERTY(BlueprintReadOnly, Category="Match") int32 EliminationBatch=0;
+	/** Shared end of the victim's cosmetic camera hold, in server world seconds. */
+	UPROPERTY() double RecallEndsAt = -1.;
 	/** Competition rank (1,1,3...), assigned once when the result is frozen. Zero before results. */
 	UPROPERTY(BlueprintReadOnly, Category="Match") int32 FinalRank=0;
 };

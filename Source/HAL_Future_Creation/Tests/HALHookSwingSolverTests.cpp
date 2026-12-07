@@ -1,6 +1,7 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 #include "Misc/AutomationTest.h"
 #include "../ArcadeVehicleMovementComponent.h"
+#include "../HALHookThrowAbility.h"
 #include "../VehicleConfigurationTypes.h"
 #include "Components/BoxComponent.h"
 #include "Engine/World.h"
@@ -79,10 +80,11 @@ bool FHALHookSwingSolverTest::RunTest(const FString&)
 		Queue({}); B->SetWorldLocationAndRotation(FVector(750,0,50),FRotator::ZeroRotator,false,nullptr,ETeleportType::TeleportPhysics);
 		B->SetPhysicsLinearVelocity(FVector::ZeroVector); B->SetPhysicsAngularVelocityInRadians(FVector::ZeroVector); B->WakeAllRigidBodies(); Observe(2); Samples.Reset();
 	};
-	const auto Swing=[&](float Side)
+	const auto Swing=[&](float Side,const FHALHookRules& Rules=FHALHookRules())
 	{
 		FHALHookMotion H; H.Activation=FGuid::NewGuid(); H.bSwing=H.bCapture=true; H.Anchor=FVector(750,0,50); H.Pivot=FVector(0,0,50);
-		H.DurationSeconds=.3f; H.SwingRadians=Side*250.f/750; H.MaximumAcceleration=20000; Queue(H); return H;
+		H.DurationSeconds=Rules.SwingSeconds; H.SwingRadians=Side*Rules.SwingLengthAtRadius(750)/750.;
+		H.AccelerationPower=Rules.SwingAccelerationPower; H.MaximumAcceleration=Rules.SwingMaximumAcceleration; Queue(H); return H;
 	};
 	for(float Side:{-1.f,1.f})
 	{
@@ -99,6 +101,25 @@ bool FHALHookSwingSolverTest::RunTest(const FString&)
 		TestTrue(TEXT("Detach does not brake or replace horizontal velocity"),FVector::Dist2D(End.Velocity,After.Velocity)<1);
 		TestTrue(TEXT("Minimum upward launch remains physical"),After.Velocity.Z>180);
 		AddInfo(FString::Printf(TEXT("Hook solver side=%g endpoint=%s exit=%s afterDetach=%s"),Side,*End.Position.ToString(),*End.Velocity.ToString(),*After.Velocity.ToString()));
+	}
+	const auto* Config=LoadObject<UHALHookThrowConfig>(nullptr,TEXT("/Game/Data/Abilities/DA_Ability_HookThrow"));
+	if (TestNotNull(TEXT("Production hook tuning for travel measurement"),Config))
+	{
+		const FHALHookRules Reference;
+		for (const FHALHookRules* Rules : {&Reference,&Config->Rules})
+		{
+			Reset(); const auto H=Swing(1.f,*Rules); auto End=Observe(2);
+			const int32 EndFrame=M->GetMovementEffectStatus().Definition.Hook.EndFrame;
+			for (int32 N=0; End.Frame<EndFrame-1 && N<120; ++N) { End=Observe(1); }
+			FHALHookMotion Release; Release.Activation=H.Activation; Release.bThrow=Release.bPreserveHorizontal=true;
+			Release.DurationSeconds=.1f; Release.ThrowVelocity=FVector::UpVector*Rules->UpwardSpeed; Queue(Release);
+			const auto After=Observe(15);
+			TestTrue(TEXT("Real body moves beyond the release point in open space"),
+				End.Frame==EndFrame-1 && FVector::Dist2D(After.Position,H.Anchor)>FVector::Dist2D(End.Position,H.Anchor));
+			AddInfo(FString::Printf(TEXT("%s hook at 7.5 m: latch-to-release=%.1f cm, exit=%.1f cm/s, latch-to-release-plus-0.25s=%.1f cm"),
+				Rules==&Reference?TEXT("Reference"):TEXT("Production"),FVector::Dist2D(End.Position,H.Anchor),
+				End.Velocity.Size2D(),FVector::Dist2D(After.Position,H.Anchor)));
+		}
 	}
 	Reset(); Swing(-1); const auto Interrupted=Observe(9); Queue({}); const auto Continued=Observe(3);
 	TestTrue(TEXT("Cancelling the swing preserves its current momentum"),Interrupted.Velocity.Size2D()>400&&FVector::Dist2D(Interrupted.Velocity,Continued.Velocity)<1);

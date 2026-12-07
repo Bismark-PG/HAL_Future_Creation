@@ -1,4 +1,4 @@
-"""Build the arena oil material and bind its instance to the expanding-area Blueprint in the Editor."""
+"""Build the arena oil film, or pass -HALGreenOilTrail to build and bind the vehicle trail only."""
 from pathlib import Path
 
 import unreal as ue
@@ -38,8 +38,9 @@ def import_flow_texture():
     return texture
 
 
-def build_material(texture):
-    mat = load_or_create(MATERIALS, 'M_SlipperyArea_OilFilm', ue.Material, ue.MaterialFactoryNew)
+def build_material(texture, trail=False):
+    name = 'M_SlipperyTrail_GreenOil' if trail else 'M_SlipperyArea_OilFilm'
+    mat = load_or_create(MATERIALS, name, ue.Material, ue.MaterialFactoryNew)
     GRAPH.delete_all_material_expressions(mat)
     mat.set_editor_property('blend_mode', ue.BlendMode.BLEND_TRANSLUCENT)
     mat.set_editor_property('translucency_lighting_mode', ue.TranslucencyLightingMode.TLM_SURFACE_PER_PIXEL_LIGHTING)
@@ -79,30 +80,42 @@ def build_material(texture):
         assert GRAPH.connect_material_property(source, pin, getattr(ue.MaterialProperty, 'MP_' + prop)), prop
 
     types = ue.CustomMaterialOutputType
-    position = node(ue.MaterialExpressionLocalPosition, -1200, -550)
     uv = node(ue.MaterialExpressionTextureCoordinate, -1200, 850, coordinate_index=0)
     edge = node(ue.MaterialExpressionTextureCoordinate, -1200, -440, coordinate_index=2)
-    travel = scalar('HAL_GroundRippleTravel', 0, -1540, -1040)
-    hold = scalar('HAL_GroundRippleHoldSeconds', -1, -1540, -1190)
     period = scalar('FlowPeriodSeconds', 4, -1540, -1370, 'Oil Film', slider_min=1, slider_max=12)
     clock = node(ue.MaterialExpressionTime, -1540, -1510)
-    phase = custom('Expansion travel and hold clock',
-                   'float seconds = Hold < 0 ? TimeSeconds : Hold;\n'
-                   'return frac(seconds / max(Period, 0.25) + TravelCm / 4000.0);',
-                   types.CMOT_FLOAT1, dict(Hold=hold, TimeSeconds=clock, Period=period, TravelCm=travel), -1070, -1160)
     view = node(ue.MaterialExpressionCameraVectorWS, -810, -640)
-    film = custom('Thin-film reflection and wet edge', (ART / 'ArenaOilFilm.hlsl').read_text(encoding='utf-8'),
-                  types.CMOT_FLOAT4, dict(
-                      Position=position, Edge=edge, Phase=phase, TravelCm=travel,
-                      PaintEnabled=scalar('HAL_GroundPaintEdgeEnabled', 0, -1200, -280),
-                      CartoonMix=scalar('CartoonMix', 0.38, -1200, -100, 'Oil Film', slider_min=0, slider_max=1),
-                      FilmGain=scalar('FilmGain', 1, -1200, 50, 'Oil Film', slider_min=0, slider_max=2),
-                      Teal=tint('TealReflection', (0.010, 0.071, 0.073), 200),
-                      Violet=tint('VioletReflection', (0.057, 0.022, 0.078), 390),
-                      Copper=tint('CopperReflection', (0.088, 0.048, 0.022), 580),
-                      FlowTexture=node(ue.MaterialExpressionTextureObject, -810, -490, texture=texture),
-                      ViewWS=view),
-                  -350, -330)
+    paint = scalar('HAL_GroundPaintEdgeEnabled', 0, -1200, -280)
+    if trail:
+        phase = custom('Oil sheen clock', 'return frac(TimeSeconds / max(Period, 0.25));',
+                       types.CMOT_FLOAT1, dict(TimeSeconds=clock, Period=period), -1070, -1160)
+        film = custom('Green oil along the driven path', (ART / 'GreenTrailOil.hlsl').read_text(encoding='utf-8'),
+                      types.CMOT_FLOAT4, dict(
+                          PathUV=node(ue.MaterialExpressionTextureCoordinate, -1200, -550, coordinate_index=3),
+                          Edge=edge, Phase=phase, ViewWS=view, PaintEnabled=paint,
+                          Body=tint('BottleGreen', (0.0018, 0.021, 0.008), 200),
+                          Jade=tint('JadeReflection', (0.017, 0.16, 0.060), 390),
+                          Mint=tint('MintReflection', (0.075, 0.24, 0.115), 580)), -350, -330)
+    else:
+        position = node(ue.MaterialExpressionLocalPosition, -1200, -550)
+        travel = scalar('HAL_GroundRippleTravel', 0, -1540, -1040)
+        hold = scalar('HAL_GroundRippleHoldSeconds', -1, -1540, -1190)
+        phase = custom('Expansion travel and hold clock',
+                       'float seconds = Hold < 0 ? TimeSeconds : Hold;\n'
+                       'return frac(seconds / max(Period, 0.25) + TravelCm / 4000.0);',
+                       types.CMOT_FLOAT1, dict(Hold=hold, TimeSeconds=clock, Period=period, TravelCm=travel), -1070, -1160)
+        film = custom('Thin-film reflection and wet edge', (ART / 'ArenaOilFilm.hlsl').read_text(encoding='utf-8'),
+                      types.CMOT_FLOAT4, dict(
+                          Position=position, Edge=edge, Phase=phase, TravelCm=travel,
+                          PaintEnabled=paint,
+                          CartoonMix=scalar('CartoonMix', 0.38, -1200, -100, 'Oil Film', slider_min=0, slider_max=1),
+                          FilmGain=scalar('FilmGain', 1, -1200, 50, 'Oil Film', slider_min=0, slider_max=2),
+                          Teal=tint('TealReflection', (0.010, 0.071, 0.073), 200),
+                          Violet=tint('VioletReflection', (0.057, 0.022, 0.078), 390),
+                          Copper=tint('CopperReflection', (0.088, 0.048, 0.022), 580),
+                          FlowTexture=node(ue.MaterialExpressionTextureObject, -810, -490, texture=texture),
+                          ViewWS=view),
+                      -350, -330)
     rgb = node(ue.MaterialExpressionComponentMask, -90, -390, r=True, g=True, b=True, a=False)
     assert GRAPH.connect_material_expressions(film, '', rgb, '')
     output(rgb, 'EMISSIVE_COLOR')
@@ -140,14 +153,15 @@ def build_material(texture):
     output(node(ue.MaterialExpressionConstant, 110, 250, r=0.24), 'ROUGHNESS')
     output(node(ue.MaterialExpressionConstant, 110, 370, r=0.115), 'SPECULAR')
 
-    normal = custom('Broad surface ripples',
-                    'float2 p = Position.xy / max(TravelCm > 0 ? TravelCm : length(Position.xy) - Edge.x, 1.0);\n'
-                    'float t = Phase * 6.2831853;\n'
-                    'float2 n = float2(.070*sin(3.2*p.x+2.5*p.y+.9*sin(t))+.032*sin(7.4*p.y-t),\n'
-                    '                  .065*cos(3.8*p.y-2.0*p.x+.6*cos(t))+.027*cos(8.0*p.x+t));\n'
-                    'return normalize(float3(n, 1));', types.CMOT_FLOAT3,
-                    dict(Position=position, Phase=phase, TravelCm=travel, Edge=edge), -340, -720)
-    output(normal, 'NORMAL')
+    if not trail:
+        normal = custom('Broad surface ripples',
+                        'float2 p = Position.xy / max(TravelCm > 0 ? TravelCm : length(Position.xy) - Edge.x, 1.0);\n'
+                        'float t = Phase * 6.2831853;\n'
+                        'float2 n = float2(.070*sin(3.2*p.x+2.5*p.y+.9*sin(t))+.032*sin(7.4*p.y-t),\n'
+                        '                  .065*cos(3.8*p.y-2.0*p.x+.6*cos(t))+.027*cos(8.0*p.x+t));\n'
+                        'return normalize(float3(n, 1));', types.CMOT_FLOAT3,
+                        dict(Position=position, Phase=phase, TravelCm=travel, Edge=edge), -340, -720)
+        output(normal, 'NORMAL')
     shape = custom('Ground surface deformation',
                    'float wave = 0.5 + 0.5 * sin(6.2831853 * (dot(UV, WaveUV.xy) - Phase));\n'
                    'return float3(0, 0, Weight.r * (Height + Amplitude * wave));', types.CMOT_FLOAT3, dict(
@@ -184,5 +198,29 @@ def bind_area_material(material):
     assert saved.get_editor_property('ground_material') == instance
 
 
-bind_area_material(build_material(import_flow_texture()))
-ue.log('ARENA_OIL_MATERIAL_BUILT')
+def build_trail():
+    config = ue.load_asset('/Game/Data/Abilities/DA_Ability_SlipperyTrail')
+    presentation = config.get_editor_property('presentation').copy()
+    ue.log('GREEN_OIL_PREVIOUS ' + presentation.export_text())
+    material = build_material(None, trail=True)
+    instance = load_or_create(MATERIALS, 'MI_SlipperyTrail_GreenOil', ue.MaterialInstanceConstant,
+                              ue.MaterialInstanceConstantFactoryNew)
+    GRAPH.set_material_instance_parent(instance, material)
+    GRAPH.update_material_instance(instance)
+    assert ASSETS.save_loaded_asset(instance, False)
+    presentation.set_editor_property('ground_material', instance)
+    deformation = presentation.get_editor_property('deformation')
+    deformation.set_editor_property('enabled', False)
+    presentation.set_editor_property('deformation', deformation)
+    config.modify()
+    config.set_editor_property('presentation', presentation)
+    assert ASSETS.save_loaded_asset(config, False)
+    assert config.get_editor_property('presentation').get_editor_property('ground_material') == instance
+    ue.log('GREEN_OIL_TRAIL_BUILT ' + presentation.export_text())
+
+
+if '-halgreenoiltrail' in ue.SystemLibrary.get_command_line().lower():
+    build_trail()
+else:
+    bind_area_material(build_material(import_flow_texture()))
+    ue.log('ARENA_OIL_MATERIAL_BUILT')

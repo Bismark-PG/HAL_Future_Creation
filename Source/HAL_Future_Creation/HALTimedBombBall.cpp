@@ -164,7 +164,7 @@ void AHALTimedBombBall::ReleasePortalClaspSource(const ATestVehiclePawn& Vehicle
 	if (Transfer.FromCar!=&Vehicle) { return; }
 	FTransform OldHold;
 	const auto* Slot=Vehicle.FindComponentByClass<UBallControlComponent>();
-	if (Slot && Slot->GetControlTargetWorldTransform(OldHold)) { Transfer.From=OldHold.GetLocation(); }
+	if (Slot && Slot->GetControlTargetWorldTransform(OldHold, this)) { Transfer.From=OldHold.GetLocation(); }
 	Transfer.FromCar=nullptr;
 	ForceNetUpdate();
 }
@@ -208,7 +208,7 @@ bool AHALTimedBombBall::TryMount(ATestVehiclePawn& Target, AActor* Passer)
 	}
 	const FVector Start = GetActorLocation();
 	FTransform HoldTarget;
-	if (!Receiver || (Passer && !Previous) || !Receiver->GetControlTargetWorldTransform(HoldTarget)
+	if (!Receiver || (Passer && !Previous) || !Receiver->GetControlTargetWorldTransform(HoldTarget, this)
 		|| !Receiver->MountContactBomb(*this, Previous)) { return false; }
 	const double Now = ServerNow();
 	if (FuseEnd < 0.)
@@ -392,7 +392,7 @@ void AHALTimedBombBall::Paint()
 		FVector Start = Transfer.From;
 		FTransform OldHold;
 		const UBallControlComponent* Previous = IsValid(Transfer.FromCar) ? Transfer.FromCar->FindComponentByClass<UBallControlComponent>() : nullptr;
-		if (Previous && Previous->GetControlTargetWorldTransform(OldHold)) { Start = OldHold.GetLocation(); }
+		if (Previous && Previous->GetControlTargetWorldTransform(OldHold, this)) { Start = OldHold.GetLocation(); }
 		JawOffset = Assembly->GetComponentTransform().InverseTransformPosition(Start) * (1.f-Transit);
 		JawOffset.Z += 19.f * FMath::Sin(UE_PI*Transit);
 	}

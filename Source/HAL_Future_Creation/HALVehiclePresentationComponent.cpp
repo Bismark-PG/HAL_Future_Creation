@@ -14,6 +14,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
+#include "TimerManager.h"
 #include "Net/UnrealNetwork.h"
 #include "Misc/ScopeExit.h"
 
@@ -106,6 +107,9 @@ void UHALVehiclePresentationComponent::EndPlay(const EEndPlayReason::Type Reason
 
 void UHALVehiclePresentationComponent::StopPresentation()
 {
+	SparkContactPeers.Reset();
+	if (UWorld* World = GetWorld()) { World->GetTimerManager().ClearTimer(SparkSeparationTimer); }
+	LastRailSparkTime = -1.;
 	HALSound::Loop(GetOwner(),EHALMatchSound::EngineLoop,0.f);
 	HALSound::Loop(GetOwner(),EHALMatchSound::SkidLoop,0.f);
 	ClearStatusFXBindings();

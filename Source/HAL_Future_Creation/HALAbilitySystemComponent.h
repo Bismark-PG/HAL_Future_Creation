@@ -71,6 +71,8 @@ private:
 	UFUNCTION() void RefreshUltimateEnergy();
 	void UpdateUltimateBalance();
 	void RefreshUltimateReadiness();
+	void RefreshUltimateSkillActive();
+	void TrackUltimateSkillEffect(UAbilitySystemComponent* Target, const FGameplayEffectSpec& Spec, FActiveGameplayEffectHandle Handle);
 	UPROPERTY(Replicated) float UltimateFullRechargeSeconds = 0;
 	UPROPERTY(Replicated) double UltimateSampleServerTime = 0;
 	UPROPERTY(Replicated) bool bUltimateClockRunning = false;
@@ -103,4 +105,8 @@ private:
 	bool bImpactInitialized = false;
 	UPROPERTY(Replicated)
 	EHALCombatConfigVersion CombatConfigVersion = EHALCombatConfigVersion::LegacyFixedDamage;
+	/** Keep presentation additions after the existing gameplay member layout. */
+	UPROPERTY(Replicated) bool bUltimateSkillActive = false;
+	FGameplayAbilitySpecHandle UltimateActivitySpec;
+	TArray<FActiveGameplayEffectHandle> UltimateSkillEffects;
 };

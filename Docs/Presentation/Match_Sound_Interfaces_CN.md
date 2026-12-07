@@ -31,7 +31,7 @@
 
 ## 2. 车辆技能
 
-正式目录有 12 台车。正式车型共用 **11 种**主技能。Car01 实际装滑油，Car02 使用通用加速，两车在选车页的技能图标使用车号占位。**Car10 已装钩锁，Car11 已装滑油。** 两车均由当前车型的 `Input.Ability.Primary` 授予专属技能，满充时间均为 20 秒。Car01 与 Car11 共用滑油泵声。核对路径为选车目录 → 车型 Pawn → 车型 Definition 的技能授予 → 必要时读取比赛 PlayerState 的默认技能。 [选车目录](../../Content/Data/Gameflow/DA_VehicleCatalog_Default.uasset) · [车型配置](../../Content/Data/MVP_B) · [当前默认技能](../../Content/Blueprints/PlayerState/BP_HALPlayerState.uasset) · [车型与技能图标设计归属](Vehicle_Skill_Icons_CN.md)
+正式目录有 12 台车。正式车型共用 **11 种**主技能。Car01 实际装滑油，Car02 使用通用加速，两车在选车页的技能图标使用车号占位。**Car10 已装钩锁，Car11 已装滑油。** 两车均由当前车型的 `Input.Ability.Primary` 授予专属技能。Car01 与 Car11 共用滑油泵声。核对路径为选车目录 → 车型 Pawn → 车型 Definition 的技能授予 → 必要时读取比赛 PlayerState 的默认技能。 [选车目录](../../Content/Data/Gameflow/DA_VehicleCatalog_Default.uasset) · [车型回能配置](../Combat/Vehicle_Ultimate_Energy_CN.md) · [当前默认技能](../../Content/Blueprints/PlayerState/BP_HALPlayerState.uasset) · [车型与技能图标设计归属](Vehicle_Skill_Icons_CN.md)
 
 | 对应车辆与技能 | 首轮接口 | 选配接口 | 发动、实际生效与结束 |
 |---|---|---|---|
@@ -91,6 +91,7 @@
 | 平时的观众与比赛反应 | `CrowdLoop`、`CrowdReaction` | `MatchIntro`、`MatchOutro` | 比赛期间每个本地视角一层低音量人群底声。重击或淘汰等已结算的精彩事件可引一阵欢呼，多件同时发生时取最强一次并留冷却。可选开赛与结算短句随比赛阶段播放。开场烟花共用下方已列入首轮的喷发、火星两项。 |
 | 进入 Fever 与持续气氛 | `CrowdCheer`（已有） | `FeverCrowdLoop` | 进入横幅窗口时，车手和观战者各听一次全场欢呼。随后可把同一观众底声推热，如需不同人群录音再加独立循环并交叉淡化。回合结束收尾。 |
 | 开场与 Fever 看台烟花 | `FireworkLaunch`、`FireworkCrackle` | — | 同一组接口供两次庆典使用。每束窄火花开始时在看台点位播短促的喷发声，细碎噼啪随火星上行和散落收尾。两段分别调音量和距离，同一批邻近喷束合并听感。 |
+| 淘汰与 Fever 场内喷花 | `FireworkLaunch`、`FireworkCrackle` | — | 每批淘汰触发一轮四口齐喷。同批进入 Fever 时采用 Fever 演出。Fever 的四个场内喷口同时启动，与两组看台错拍。 |
 
 **配置建议**　点位属于正式比赛图，开场和 Fever 共用位置与两段音色，分别配演出节奏。已有 `DA_MatchFever.CrowdCheer` 继续负责 Fever 人群欢呼。场内原有八组看台特效会独立随机播放小烟花，火星朝向看台。新演出由比赛开场和 Fever 事件驱动，用面向场内的窄束，各端按同一回合时刻同步画面和声音。 [看台现有特效与落点](ArenaFloor_SatinMetal_CN.md#arena-full-cheers) · [比赛开场](../../Source/HAL_Future_Creation/HALPracticeRoomTravel.cpp) · [Fever 入场](../../Source/HAL_Future_Creation/HALRoomComponent.cpp)
 
@@ -128,6 +129,16 @@
 3. **首版声音采用未来感、Party Game 的体育赛场风格。** 首轮先对齐动力拉转、Car06 警笛和看台烟花的音色。警笛保留可辨认的高低呼应，重做音头、扫频和循环衔接，再和原版以相近响度对比。四人混音时从被挂镖者、被导弹锁定者视角试听，检验发动机、警号和欢呼叠加时私人提示的清晰度。
 
 **看台烟花点位。** `MVPB_Match` 的 `Presentation/Match Fireworks` 内有四个 `StageSpark_*`，可单独移动、转向。局部 +X 朝场内，`Elevation` 控制仰角，`SparkSpeed` 控制喷速，`JetSeconds` 控制持续时间。窄直金白火花从座区边缘斜向场内上方，顶端散成细星。开场取比赛从 `Countdown` 进入 `Playing` 的一拍，短促齐发。Fever 随入场欢呼以两对点位错拍喷发，两种节奏各播一组。用中场与靠边的默认跟车镜头实拍，调整出镜长度、亮度与覆盖位置，让球轨迹和场地预警清楚可读。礼花的游戏表现不参与碰撞和伤害。
+
+**场内烟花点位。** 同一文件夹的 `Infield` 下有四个 `InfieldSpark_*`。喷口嵌在钢板上，中央喷出金白色长丝，外侧散出琥珀色火星。车辆被淘汰时，四口按主机给出的同一时刻齐喷。同时淘汰多辆车也只触发一轮。四口的 `Pair` 均为 `0`，在 Fever 开始后第 0.20 秒齐喷，正好落在两组看台烟花之间。Fever 按各自的 `Jet Seconds` 持续喷发，淘汰取该值的 70%。按当前正式图的 0.20 秒设定，淘汰喷发持续 0.14 秒，余火随后自然散落。`Infield Streak Count` 调节每轮火星总数，`Spark Speed` 调节射程，`Elevation` 调节仰角。
+
+**在正式赛场预览。** Development 游戏或 PIE 里打开 `~` 控制台。命令仅在输入窗口播放画面和音效，适合在当前比赛状态反复预览。
+
+| 命令 | 画面 |
+|---|---|
+| `hal.Fireworks` | 在当前镜头内临时放一个喷口，预览一次淘汰喷花，播完自动收起。 |
+| `hal.Fireworks ko` | 四个固定场内喷口同时播放一轮淘汰烟花。 |
+| `hal.Fireworks fever` | 依次播放首组看台、四个场内喷口齐喷、次组看台。 |
 
 **素材维护。** 原创合成脚本位于 `Tools/MatchAudio/GenerateSounds.py`。`ConfigureMatchAudio.py` 是首版建库脚本，会重新导入并设置首版混音参数。日常改音色可在对应 DA 替换 `Sound`，改响度调 `Volume`，换源文件可用编辑器的 Reimport。`VerifyMatchAudio.py` 可在独立编辑器的 Python 命令行只读复核已保存的首版资产并输出 `Saved/MatchAudio/BankReadback.json`。
 

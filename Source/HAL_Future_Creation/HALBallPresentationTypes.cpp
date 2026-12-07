@@ -1,12 +1,57 @@
 #include "HALBallPresentationTypes.h"
 
+FVector FHALBallCaptureStart::PositionAt(double Age, double Limit) const
+{
+	const double T = FMath::Clamp(Age, 0., Limit);
+	return Position + T * Velocity;
+}
+
+bool FHALBallCaptureStart::NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess)
+{
+	bool bPresent = ServerSeconds >= 0.;
+	Ar.SerializeBits(&bPresent, 1);
+	if (!bPresent)
+	{
+		if (Ar.IsLoading()) { *this = {}; }
+		bOutSuccess = !Ar.IsError();
+		return true;
+	}
+	Ar << ServerSeconds;
+	bool bPositionOK, bVelocityOK;
+	Position.NetSerialize(Ar, Map, bPositionOK);
+	Velocity.NetSerialize(Ar, Map, bVelocityOK);
+	bOutSuccess = bPositionOK && bVelocityOK && !Ar.IsError();
+	return true;
+}
+
 bool FHALBallPresentationConfig::Validate(FString& Error) const
 {
 	const auto In=[](float V,float Min,float Max) { return FMath::IsFinite(V) && V>=Min && V<=Max; };
 	if (!In(SendRateHz,5,60) || !In(RelativeBlendSeconds,0,.25f) || !In(HandoffSeconds,.01f,.5f)
 		|| !In(StaleSeconds,.1f,2) || !In(MaximumExtrapolationSeconds,0,.2f)
-		|| MaximumExtrapolationSeconds>StaleSeconds || !In(MaximumRelativeDistance,100,10000))
+		|| MaximumExtrapolationSeconds>StaleSeconds || !In(MaximumRelativeDistance,100,10000)
+		|| !In(FastFlightSpeed,100,5000) || !In(FlightSendRateHz,10,60) || !In(FlightExtrapolationSeconds,.05f,.35f))
 	{ Error=TEXT("Ball Presentation requires finite bounded rates/times/distances and extrapolation <= stale timeout."); return false; }
+	return true;
+}
+
+bool FHALBallFlightSample::IsNewerThan(const FHALBallFlightSample& Other) const
+{
+	return Segment != 0 && FMath::IsFinite(ServerSeconds) && ServerSeconds >= 0.
+		&& !Position.ContainsNaN() && !Velocity.ContainsNaN()
+		&& (Other.Segment == 0 || (Segment == Other.Segment ? ServerSeconds > Other.ServerSeconds : int32(Segment - Other.Segment) > 0));
+}
+
+bool FHALBallFlightSample::NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess)
+{
+	// Keep the turn ID, its time, position and velocity atomic on the replicated property as well as the RPC.
+	Ar.SerializeIntPacked(Segment);
+	Ar.SerializeIntPacked(StateSequence);
+	Ar << ServerSeconds;
+	bool bPositionOK = false, bVelocityOK = false;
+	Position.NetSerialize(Ar,Map,bPositionOK);
+	Velocity.NetSerialize(Ar,Map,bVelocityOK);
+	bOutSuccess = bPositionOK && bVelocityOK && !Ar.IsError();
 	return true;
 }
 

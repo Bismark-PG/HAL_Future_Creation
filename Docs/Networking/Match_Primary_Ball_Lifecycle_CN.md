@@ -24,7 +24,7 @@ Win64 Development Editor 使用 `BuildAndLaunch.cmd -NoLaunch -NoPopup` 编译�
 
 ## A 款轨道仪联赛球（2026-11-25）
 
-正式主球的可见直径和物理直径都是 **230 cm**。五种特殊球的碰撞直径为 **250 cm**。爆炸球的日冕会延伸到球壳外。主球质量为 35 kg。开球和回场时，球底距行车面 8 cm，静止后贴地。[特殊球尺寸与争抢徽标](../Combat/Special_Ball_Base_CN.md) · [放大特殊球前的四球同镜头实拍](../Combat/Art/PrimaryBall/Orbital_FourBalls.jpg)
+正式主球的可见直径和物理直径都是 **230 cm**。五种特殊球的碰撞直径为 **350 cm**。爆炸球的日冕会延伸到球壳外。主球质量为 35 kg。开球和回场时，球底距行车面 8 cm，静止后贴地。[特殊球尺寸与争抢徽标](../Combat/Special_Ball_Base_CN.md) · [放大特殊球前的四球同镜头实拍](../Combat/Art/PrimaryBall/Orbital_FourBalls.jpg)
 
 象牙白球壳上嵌有两道钴蓝轨道、黄铜包边和青绿色四芒星徽。短青色灯条沿其中一道轨道布置。图案固定在模型的局部坐标中，球体转动时可以看出滚动方向。冷暖金属反光来自场地灯光。
 

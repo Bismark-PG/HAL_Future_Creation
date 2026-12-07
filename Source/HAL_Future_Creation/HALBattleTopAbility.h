@@ -16,6 +16,9 @@ class HAL_FUTURE_CREATION_API UHALBattleTopConfig : public UHALSoundProfile
 public:
 	static constexpr float DefaultSpinRate = 900.f;
 	UPROPERTY(EditAnywhere, Category="Timing", meta=(Units="s", ClampMin="0.1", ClampMax="30")) float DurationSeconds = 5.f;
+	/** Player steering torque while spinning. 1 uses the vehicle's ordinary steering. */
+	UPROPERTY(EditAnywhere, Category="Handling", meta=(ClampMin="0.5", ClampMax="2.0"))
+	float SteeringMultiplier = 1.f;
 	/** Legacy serialized value; recharge is authored on the vehicle. */
 	UPROPERTY() float CooldownSeconds = 20.f;
 	UPROPERTY(EditAnywhere, Category="Contact", meta=(ClampMin="0", ClampMax="100")) float ContactDamage = 5.f;

@@ -13,6 +13,7 @@
 #include "TestVehiclePawn.h"
 #include "Engine/World.h"
 #include "Components/PanelWidget.h"
+#include "Components/Button.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/WidgetSwitcher.h"
 #include "ContentStreaming.h"
@@ -107,6 +108,11 @@ FHALRoomView UHALPracticeRoomWidget::GetRoomView() const
 		}
 	}
 	View.LoadedCatalog=LoadedCatalog;
+	if (PC && PC->IsWatchingElimination())
+	{
+		View.bSpectating=false; View.bCanCycleSpectator=false; View.bCanReturnToRoom=false; View.bMenuVisible=false;
+		if (View.Phase==EHALRoomPhase::Results) { View.Phase=EHALRoomPhase::Playing; View.bShowResults=false; }
+	}
 	if (LoadedCatalog)
 	{
 		for (const auto& E:LoadedCatalog->Vehicles)
@@ -125,6 +131,12 @@ void UHALPracticeRoomWidget::DeliverRoomView(const FHALRoomView& View)
 {
 	// Let the existing Blueprint decide its visibility afresh, then apply the exclusive MatchFlow mask.
 	RestoreResultsSiblings(); ReceiveRoomView(View); ApplyRoomPresentation(View);
+	// The authored pre-match menu is a plain UserWidget. Its Blueprint only shows it during practice.
+	if (DrivingOptionMenu && !LocalMenuScreen && View.bRoomAvailable && View.Phase == EHALRoomPhase::Playing)
+	{
+		DrivingOptionMenu->SetVisibility(View.bMenuVisible ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+		if (View.bMenuVisible) { SetMenuFocusTarget(DrivingOptionButton); }
+	}
 	UpdateSelectionPreviewDetail(View);
 }
 void UHALPracticeRoomWidget::UpdateSelectionPreviewDetail(const FHALRoomView& View)

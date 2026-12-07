@@ -44,6 +44,10 @@ namespace HALGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Combat_Source_BattleTop, "Combat.Source.BattleTop", "Battle top vehicle contact.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_Visual_DebugA, "State.Visual.DebugA", "Cosmetic test input only; no gameplay effect or skill.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_Visual_DebugB, "State.Visual.DebugB", "Second cosmetic input for surface composition validation.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_Visual_Pickup_Heal, "State.Visual.Pickup.Heal", "Short local flash on the car that took a healing pickup; never granted by a GE.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_Visual_Pickup_Energy, "State.Visual.Pickup.Energy", "Short local flash on the car that took an energy pickup; never granted by a GE.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_Visual_Pickup_Guard, "State.Visual.Pickup.Guard", "Car tint while the pickup ram guard lasts; granted by the pickup immunity GE.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_Visual_Pickup_Boost, "State.Visual.Pickup.Boost", "Car tint while the pickup speed boost lasts; granted by the pickup boost GE.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Combat_Source_ElectricWall,"Combat.Source.ElectricWall","Paired pillars and electric wall contact; no damage or ball enhancement.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_Visual_Shocked,"State.Visual.Shocked","Presentation-only shock marker following the current Stun lifetime.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Effect_Visual_Shocked,"Effect.Visual.Shocked","Avatar-scoped presentation effect removed when Stun ends.");

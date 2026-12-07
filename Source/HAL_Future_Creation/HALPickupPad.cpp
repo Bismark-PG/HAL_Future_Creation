@@ -1,6 +1,7 @@
 #include "HALPickupPad.h"
 #include "HALGameFlowPermissions.h"
 #include "HALMatchGameState.h"
+#include "HALPickupProjectionComponent.h"
 #include "BasicBallActor.h"
 #include "Algo/RandomShuffle.h"
 #include "Components/SphereComponent.h"
@@ -23,7 +24,9 @@ bool UHALPickupSupplyDefinition::IsValid() const
 		&& FMath::IsFinite(BlockedGrace) && BlockedGrace >= 0.f && BlockedGrace <= 10.f
 		&& FMath::IsFinite(SpawnClearance) && SpawnClearance >= 3.f && SpawnClearance <= 50.f
 		&& FMath::IsFinite(PadDiameter) && PadDiameter >= 50.f && PadDiameter <= 800.f
-		&& FMath::IsFinite(PadThickness) && PadThickness >= 1.f && PadThickness <= 10.f;
+		&& FMath::IsFinite(PadThickness) && PadThickness >= 1.f && PadThickness <= 10.f
+		&& FMath::IsFinite(OrbitDiameter) && OrbitDiameter >= 50.f && OrbitDiameter <= 800.f
+		&& FMath::IsFinite(OrbitHeight) && OrbitHeight >= 0.f && OrbitHeight <= 500.f;
 }
 
 AHALPickupPad::AHALPickupPad()
@@ -34,23 +37,42 @@ AHALPickupPad::AHALPickupPad()
 	Surface = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("PadSurface")); Surface->SetupAttachment(Anchor);
 	Surface->SetMobility(EComponentMobility::Movable); Surface->SetCollisionProfileName(TEXT("NoCollision"));
 	Surface->SetGenerateOverlapEvents(false); Surface->SetCanEverAffectNavigation(false); Surface->SetCastShadow(false);
+	Orbit = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("PadOrbit")); Orbit->SetupAttachment(Anchor);
+	Orbit->SetMobility(EComponentMobility::Movable); Orbit->SetCollisionProfileName(TEXT("NoCollision"));
+	Orbit->SetGenerateOverlapEvents(false); Orbit->SetCanEverAffectNavigation(false); Orbit->SetCastShadow(false);
+	Preview = CreateDefaultSubobject<UHALPickupProjectionComponent>(TEXT("PadPreview")); Preview->SetupAttachment(Anchor);
+	Preview->SetPreview(true); Preview->SetProjectionShown(false);
 	SetActorEnableCollision(false);
+}
+bool AHALPickupPad::FitFlat(const FBox& Box, double Diameter, double Thickness, double TopZ, FTransform& OutRelative)
+{
+	const FVector Size = Box.GetSize();
+	if (!Box.IsValid || Size.GetMin() < UE_SMALL_NUMBER) { return false; }
+	const int32 Thin = Size.X <= Size.Y && Size.X <= Size.Z ? 0 : Size.Y <= Size.Z ? 1 : 2;
+	const double Lateral = Diameter / FMath::Max(Size[(Thin+1)%3], Size[(Thin+2)%3]);
+	FVector Scale(Lateral), Axis(FVector::ZeroVector), Face(Box.GetCenter());
+	Scale[Thin] = Thickness > 0 ? Thickness / Size[Thin] : Lateral; Axis[Thin] = 1.; Face[Thin] = Box.Max[Thin];
+	const FQuat FaceUp = FQuat::FindBetweenNormals(Axis, FVector::UpVector);
+	OutRelative = FTransform(FaceUp, FVector::UpVector * TopZ - FaceUp.RotateVector(Scale * Face), Scale);
+	return true;
 }
 void AHALPickupPad::ApplyMesh()
 {
 	const auto* Config = GetDefault<UHALPickupSupplySettings>()->Supply.LoadSynchronous();
 	if (!Config || !Config->IsValid() || !Config->PadMesh) { return; }
 	Surface->SetStaticMesh(Config->PadMesh);
-	const FBox Box = Config->PadMesh->GetBoundingBox(); const FVector Size = Box.GetSize();
-	if (Size.GetMin() < UE_SMALL_NUMBER) { return; }
-	// Identical six-port casting/origin and visible footprint as AHALSpecialBallPad.
-	const double Lateral = Config->PadDiameter / FMath::Max(Size.Y, Size.Z);
-	const FVector Scale(Config->PadThickness / Size.X, Lateral, Lateral);
-	const FRotator FaceUp(90., 0., 0.);
-	const FVector LocalFace(Box.Max.X, Box.GetCenter().Y, Box.GetCenter().Z);
-	const FVector Offset = FVector::UpVector * (DeckFinishOffset + .2f + Config->PadThickness) - FaceUp.RotateVector(Scale * LocalFace);
-	const FTransform Relative(FaceUp, Offset, Scale);
+	// The plate lies on its thinnest axis whatever the mesh's own orientation; its top sits just proud of the deck finish.
+	const double Top = DeckFinishOffset + .2f + Config->PadThickness;
+	FTransform Relative;
+	if (!FitFlat(Config->PadMesh->GetBoundingBox(), Config->PadDiameter, Config->PadThickness, Top, Relative)) { return; }
 	if (!Surface->GetRelativeTransform().Equals(Relative)) { Surface->SetRelativeTransform(Relative); }
+	if (!Preview->GetRelativeLocation().Equals(FVector(0, 0, Top))) { Preview->SetRelativeLocation(FVector(0, 0, Top)); }
+	Orbit->SetStaticMesh(Config->OrbitMesh);
+	if (Config->OrbitMesh && FitFlat(Config->OrbitMesh->GetBoundingBox(), Config->OrbitDiameter, 0., DeckFinishOffset + Config->OrbitHeight, Relative))
+	{
+		if (Config->OrbitMaterial) { for (int32 Slot = 0; Slot < Orbit->GetNumMaterials(); ++Slot) { Orbit->SetMaterial(Slot, Config->OrbitMaterial); } }
+		if (!Orbit->GetRelativeTransform().Equals(Relative)) { Orbit->SetRelativeTransform(Relative); }
+	}
 }
 void AHALPickupPad::OnConstruction(const FTransform& Transform) { Super::OnConstruction(Transform); ApplyMesh(); }
 void AHALPickupPad::BeginPlay()
@@ -74,7 +96,9 @@ void AHALPickupPad::OnRep_Warning()
 	const double Age = State ? State->GetServerWorldTimeSeconds()-Warning.StartedAt : 0.;
 	if (Warning.bVisible && Warning.Duration>0)
 	{ HALSound::Phase(this,EHALMatchSound::SupplyIncoming,Warning.StartedAt,GetActorLocation(),GetDefault<UHALPickupSupplySettings>()->Supply.LoadSynchronous()); }
-	// Reuse existing warning artwork for the prototype; 0 means idle, 1..4 identify item kinds.
+	// The announced pickup's icon blinks over the pad until the item itself arrives with its own steady projection.
+	Preview->SetKind(AHALVehiclePickup::ProjectionKind(Warning.Kind)); Preview->SetProjectionShown(Warning.bVisible);
+	// Kept for pad materials that read it: 0 means idle, 1..4 identify item kinds.
 	Surface->SetCustomPrimitiveDataFloat(0, Warning.bVisible ? static_cast<float>(Warning.Kind)+1.f : 0.f);
 	Surface->SetCustomPrimitiveDataFloat(1, GetWorld()->GetTimeSeconds()-FMath::Max(0.,Age));
 	Surface->SetCustomPrimitiveDataFloat(2, Warning.Duration);

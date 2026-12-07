@@ -19,6 +19,8 @@ public:
 	UPROPERTY(EditAnywhere, Category="Black Hole", meta=(ClampMin=".05", ClampMax="1")) float StrengthScale = .45f;
 	/** Fraction of both expansion and hold time. Short holds reserve room for one pulse. */
 	UPROPERTY(EditAnywhere, Category="Black Hole", meta=(ClampMin=".05", ClampMax="1")) float DurationScale = .4f;
+	/** Additional multiplier on expansion time only. At 1 the field uses its original scaled timing. */
+	UPROPERTY(EditAnywhere, Category="Black Hole", meta=(ClampMin=".05", ClampMax="1")) float ExpansionTimeScale = 1.f;
 	/** Arena collapse system used when the free ball runs out of time. Receives User.Radius and User.SwirlSign. */
 	UPROPERTY(EditAnywhere, Category="Effects") TObjectPtr<UNiagaraSystem> ExpirationVortex;
 	bool ResolveField(FHALBlackHoleConfig& Out) const;

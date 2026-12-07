@@ -25,6 +25,7 @@ public:
 	/** GT-only. Preserve all changed-channel recovery requests until one paired snapshot is queued. */
 	void SetAreaRecoverySeconds(const FVector& Seconds);
 	void SetAreaSway(const FHALMovementAreaSway& Sway);
+	void SetOilSpin(const FHALOilSpinMotion& Motion);
 	void SetOverdriveMotion(const FHALOverdriveMotion& Motion);
 	void EndOverdriveMotion();
 	void SetSideShiftMotion(const FHALSideShiftMotion& Motion);
@@ -60,6 +61,7 @@ private:
 	FDelegateHandle StunHandle, BattleTopHandle, DragHandle, WorldHandle;
 	FVector AreaRecoverySeconds = FVector::ZeroVector;
 	FHALMovementAreaSway AreaSway;
+	FHALOilSpinMotion OilSpin;
 	FHALOverdriveMotion Overdrive;
 	FHALSideShiftMotion SideShift;
 	FHALGravityDrive DragDrive;

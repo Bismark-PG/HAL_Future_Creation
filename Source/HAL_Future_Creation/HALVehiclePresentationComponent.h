@@ -39,6 +39,8 @@ public:
 	FHALVehiclePresentationFrame GetPresentationFrame() const { return Frame; }
 	bool IsUsingSkeletalPresentation() const { return bConfigured; }
 	const USkeletalMeshComponent* GetPresentationMesh() const { return Mesh; }
+	/** Current world bounds of visible vehicle geometry; excludes trails, held balls and helper components. */
+	FBox GetVisibleVehicleBounds() const;
 	/** Read-only cosmetic targets, game thread only. Includes the actual active visual path. */
 	void CaptureStatusFXTargets(FHALVehicleFXTargetSnapshot& Out) const;
 	/** Assembly-time multipart registration; same owner, unique semantic Id, never the physics body. */
@@ -60,6 +62,8 @@ public:
 	 * The contact point is cosmetic: it is validated against the target and may be replaced by a fallback. */
 	void PublishAcceptedImpact(const FHALCombatHitResult& Result, const FVector& WorldDirection, const FVector& WorldImpactPoint,
 		const AActor* SourceActor = nullptr, const AActor* InstigatorActor = nullptr);
+	/** Game-thread chassis contact on the authority. Purely cosmetic; never changes the bodies. */
+	void HandleSparkContact(UPrimitiveComponent* Other, const FVector& Impulse, const FHitResult& Hit);
 	/** This car's cosmetic identity colour (its tire mark colour). False when the car has none configured. */
 	bool GetIdentityColor(FLinearColor& OutColor) const;
 private:
@@ -132,7 +136,17 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> BurstMaterial;
 	/** Resolved with the sprite material; a missing system simply means no sparks. */
 	UPROPERTY(Transient) TObjectPtr<UNiagaraSystem> BurstSparkSystem;
-	void SpawnBurstSparks(const FHALImpactBurstConfig& BurstConfig, const FVector& WorldPoint, uint8 Count);
+	void HandleCarSparkContact(UPrimitiveComponent& Other, const FVector& Point, const FVector& Normal, float Impulse);
+	void RearmSeparatedCarContacts();
+	void PublishContactSparks(bool bRail, const FVector& Point, const FVector& Direction, float Strength);
+	UFUNCTION(NetMulticast, Unreliable) void MulticastContactSparks(bool bRail, FVector_NetQuantize Point,
+		FVector_NetQuantizeNormal Direction, uint8 Strength, uint16 Sequence, float ServerTime);
+	TSet<TWeakObjectPtr<UPrimitiveComponent>> SparkContactPeers;
+	FTimerHandle SparkSeparationTimer;
+	double LastRailSparkTime = -1.;
+	FVector LastRailSparkLocation = FVector::ZeroVector;
+	uint16 NextSparkSequence = 0;
+	uint16 LastPlayedSparkSequence = 0;
 	bool bBurstReady = false;
 	uint32 NextImpactVisualSequence = 0;
 	double LaunchResetLocalTime = 0;

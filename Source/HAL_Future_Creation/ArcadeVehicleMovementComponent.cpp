@@ -475,7 +475,7 @@ void UArcadeVehicleMovementComponent::SimulateVehicleStep(const FVehicleNetInput
 	const bool HadArc=SideShiftTurn.Activation==Shift.Activation&&SideShiftTurn.ArcFrames>0;
 #endif
 	bSideShiftTurnSteering=SideShiftTurn.Update(Shift,CurrentMovementServerFrame,GroundProbeRotation.Rotator().Yaw,FVector::DotProduct(PhysicsHandle->W(),GroundNormal),
-		InputCommand.Steering,InputCommand.bHandbrake,DeltaTime,SideShiftTurnAcceleration,BodyTransform.GetLocation(),RecoilDeltaVelocity);
+		InputCommand.LateralIntent(),InputCommand.bHandbrake,DeltaTime,SideShiftTurnAcceleration,BodyTransform.GetLocation(),RecoilDeltaVelocity);
 	const bool bArc=SideShiftTurn.IsArcDriving(Shift,CurrentMovementServerFrame);
 #if !UE_BUILD_SHIPPING
 	if(!HadArc&&bArc&&CVarHALSideShiftArcLog.GetValueOnAnyThread())
@@ -483,10 +483,12 @@ void UArcadeVehicleMovementComponent::SimulateVehicleStep(const FVehicleNetInput
 		MovementPlayerId.Load(),CurrentMovementServerFrame,Shift.StartFrame,SideShiftTurn.ArcFrames,SideShiftTurn.ArcSpan,*SideShiftTurn.ArcBaseVelocity.ToString(),*Shift.InitialVelocity.ToString(),*PhysicsHandle->LinearImpulseVelocity().ToString()); }
 #endif
 	const bool bShifting=Shift.IsSliding(CurrentMovementServerFrame)&&!SideShiftTurn.bConsumed;
+	const auto& OilSpin = CurrentMovement.OilSpin;
+	const float DriverWeight = OilSpin.DriverWeight(CurrentMovementServerFrame);
 	if (bMovementDriveAllowed && !RecoveryPhysics.bActive && !bCharging && !Overdrive.IsRecovering(CurrentMovementServerFrame)
 		&& !InputCommand.bHandbrake && !CurrentMovement.bHandbrakeBlocked && !bShifting && !bArc
 		&& !HookMotion.IsHolding(CurrentMovementServerFrame) && !HookMotion.IsSwinging(CurrentMovementServerFrame)
-		&& !CurrentMovement.WaterJet.IsActive(CurrentMovementServerFrame) && !CurrentMovement.GravityDrive.Source.IsValid()
+		&& DriverWeight == 1.f && !CurrentMovement.WaterJet.IsActive(CurrentMovementServerFrame) && !CurrentMovement.GravityDrive.Source.IsValid()
 		&& FVector::DotProduct(BodyTransform.GetRotation().GetUpVector(), GroundNormal) > .7f)
 	{
 		ContactDriveParticle = Body->GetPhysicsActor()->GetHandle_LowLevel();
@@ -495,7 +497,7 @@ void UArcadeVehicleMovementComponent::SimulateVehicleStep(const FVehicleNetInput
 		ContactDriveUp = GroundNormal;
 		const bool bReverse = InputCommand.Brake > KINDA_SMALL_NUMBER;
 		if ((bReverse || InputCommand.Throttle > KINDA_SMALL_NUMBER) && (!bReverse || ForwardSpeed <= ReverseEngageSpeed)
-			&& FMath::Abs(InputCommand.Steering) >= WallEscapeMinimumSteering
+			&& FMath::Abs(InputCommand.LateralIntent()) >= WallEscapeMinimumSteering
 			&& FVector::VectorPlaneProject(Velocity, GroundNormal).SizeSquared() <= FMath::Square(ContactDriving.JamMaxSpeed))
 		{
 			RequestedContactYaw = InputCommand.Steering * (bReverse ? -1.f : 1.f) * ContactDriving.JamYawRate;
@@ -529,12 +531,18 @@ void UArcadeVehicleMovementComponent::SimulateVehicleStep(const FVehicleNetInput
 	}
 	const float DriveSpeed=bArc?float(FVector::DotProduct(SideShiftTurn.ArcBackgroundVelocity(Shift,CurrentMovementServerFrame),ForwardDirection))
 		:ForwardSpeed-float(FVector::DotProduct(ScriptVelocity,ForwardDirection));
-	ApplyLongitudinalForces(*Body, ForwardDirection, DriveSpeed, DeltaTime);
-	if(!bShifting&&!bArc) { ApplyLateralGrip(*Body, RightDirection, LateralSpeed); }
+	if (DriverWeight > 0)
+	{
+		ApplyLongitudinalForces(*Body, ForwardDirection, DriveSpeed, DeltaTime, DriverWeight);
+		if (!bShifting && !bArc) { ApplyLateralGrip(*Body, RightDirection, LateralSpeed, DriverWeight); }
+	}
 	const float AreaSway = bMovementDriveAllowed && !RecoveryPhysics.bActive
 		? CurrentMovement.EvaluateSway(CurrentMovementServerFrame, FMath::Sqrt(FMath::Square(ForwardSpeed) + FMath::Square(LateralSpeed))) : 0;
-	ApplySteering(*Body, GroundNormal, ForwardSpeed,
-		FVector::DotProduct(PhysicsHandle->W(), GroundNormal), DeltaTime, AreaSway);
+	const float YawRate = FVector::DotProduct(PhysicsHandle->W(), GroundNormal);
+	// Bounded angular acceleration leaves contact impulses, pitch, roll and linear inertia physical.
+	const float OilAcceleration = DriverWeight < 1.f
+		? FMath::Clamp((OilSpin.TargetYawRate(CurrentMovementServerFrame, DeltaTime) - YawRate) / DeltaTime, -120.f, 120.f) : 0.f;
+	ApplySteering(*Body, GroundNormal, ForwardSpeed, YawRate, DeltaTime, AreaSway, DriverWeight, OilAcceleration);
 }
 
 void UArcadeVehicleMovementComponent::SetUpdatedPrimitive(UPrimitiveComponent* InPrimitive)
@@ -962,7 +970,20 @@ bool UArcadeVehicleMovementComponent::QueueImpact(FVehicleImpactAction& Action, 
 		}
 #endif
 	}
+	if (bObserveEliminationImpact)
+	{
+		GetEliminationVelocity(EliminationLinear, EliminationAngular);
+		EliminationLinear += Action.ResolveLinearDelta(EliminationLinear);
+		if (Action.bSetPlanarAngularVelocity) { EliminationAngular = Action.ResolveAngularVelocity(EliminationAngular); }
+		bHasEliminationImpact = true;
+	}
 	return true;
+}
+
+void UArcadeVehicleMovementComponent::GetEliminationVelocity(FVector& Linear, FVector& Angular) const
+{
+	Linear = bHasEliminationImpact ? EliminationLinear : UpdatedPrimitive->GetPhysicsLinearVelocity();
+	Angular = bHasEliminationImpact ? EliminationAngular : UpdatedPrimitive->GetPhysicsAngularVelocityInRadians();
 }
 
 void UArcadeVehicleMovementComponent::ConsumeNonHistoryImpacts_Internal(int32 PhysicsFrame)
@@ -1300,7 +1321,7 @@ void UArcadeVehicleMovementComponent::ApplyLongitudinalForces(
 	FBodyInstance& Body,
 	const FVector& VehicleForwardDirection,
 	float VehicleForwardSpeed,
-	float DeltaTime)
+	float DeltaTime, float DriverWeight)
 {
 	FVector ForwardDirection = VehicleForwardDirection;
 	float CurrentForwardSpeed = VehicleForwardSpeed;
@@ -1368,13 +1389,13 @@ void UArcadeVehicleMovementComponent::ApplyLongitudinalForces(
 	}
 
 	FPhysicsInterface::AddForce_AssumesLocked(Body.GetPhysicsActor(),
-		DriveAcceleration + ForwardDirection * ResistanceAcceleration, false, true, true);
+		(DriveAcceleration + ForwardDirection * ResistanceAcceleration) * DriverWeight, false, true, true);
 }
 
 void UArcadeVehicleMovementComponent::ApplyLateralGrip(
 	FBodyInstance& Body,
 	const FVector& RightDirection,
-	float CurrentLateralSpeed)
+	float CurrentLateralSpeed, float DriverWeight)
 {
 	const float GripRate = (InputCommand.bHandbrake ? HAL_DRIVE_VALUE(HandbrakeGripRate) : HAL_DRIVE_VALUE(LateralGripRate)) * CurrentMovementScales.Z;
 	const float GripLimit = HAL_DRIVE_VALUE(MaxLateralGripAcceleration) * CurrentMovementScales.Z;
@@ -1384,7 +1405,14 @@ void UArcadeVehicleMovementComponent::ApplyLateralGrip(
 		GripLimit);
 
 	FPhysicsInterface::AddForce_AssumesLocked(Body.GetPhysicsActor(),
-		RightDirection * GripAcceleration, false, true, true);
+		RightDirection * GripAcceleration * DriverWeight, false, true, true);
+}
+
+float UArcadeVehicleMovementComponent::SteeringTravelSign(float ForwardSpeedCmS, bool bHandbrake) const
+{
+	// A small wall rebound should not invert a stationary handbrake pivot.
+	const float Threshold = bHandbrake ? -FMath::Max(0.f, HandbrakeReverseSteeringSpeed) : 0.f;
+	return ForwardSpeedCmS < Threshold ? -1.f : 1.f;
 }
 
 void UArcadeVehicleMovementComponent::ApplySteering(
@@ -1393,11 +1421,11 @@ void UArcadeVehicleMovementComponent::ApplySteering(
 	float CurrentForwardSpeed,
 	float CurrentYawRate,
 	float DeltaTime,
-	float AreaSwayAcceleration)
+	float AreaSwayAcceleration, float DriverWeight, float OilAcceleration)
 {
 	if(bSideShiftTurnSteering)
 	{
-		const float Acceleration=SideShiftTurnAcceleration+AreaSwayAcceleration;
+		const float Acceleration=FMath::Lerp(OilAcceleration, SideShiftTurnAcceleration+AreaSwayAcceleration, DriverWeight);
 		FPhysicsInterface::AddTorque_AssumesLocked(Body.GetPhysicsActor(),GroundNormal*Acceleration,false,true,true);
 		return;
 	}
@@ -1423,11 +1451,7 @@ void UArcadeVehicleMovementComponent::ApplySteering(
 		SteeringAuthority *= FMath::Lerp(1.0f, HAL_DRIVE_VALUE(HighSpeedSteeringScale), HighSpeedAlpha);
 	}
 
-	// A small wall rebound should not invert a stationary handbrake pivot.
-	const float ReverseSteeringThreshold = InputCommand.bHandbrake
-		? -FMath::Max(0.0f, HandbrakeReverseSteeringSpeed)
-		: 0.0f;
-	const float TravelDirection = CurrentForwardSpeed < ReverseSteeringThreshold ? -1.0f : 1.0f;
+	const float TravelDirection = SteeringTravelSign(CurrentForwardSpeed, InputCommand.bHandbrake);
 	const float SteeringMultiplier = InputCommand.bHandbrake ? HandbrakeSteeringMultiplier : 1.0f;
 	const float OverdriveSteering = CurrentMovement.Overdrive.SteeringAt(CurrentMovementServerFrame);
 	const float DampingRate = InputCommand.bHandbrake ? HAL_DRIVE_VALUE(HandbrakeYawDampingRate) : HAL_DRIVE_VALUE(YawDampingRate);
@@ -1437,7 +1461,7 @@ void UArcadeVehicleMovementComponent::ApplySteering(
 		* TravelDirection
 		* HAL_DRIVE_VALUE(SteeringAngularAcceleration)
 		* SteeringAuthority
-		* SteeringMultiplier * OverdriveSteering;
+		* SteeringMultiplier * OverdriveSteering * CurrentMovement.BattleTopSteeringMultiplier;
 	const float DampingAcceleration = -CurrentYawRate * DampingRate;
 	const float EscapeAcceleration = VehicleWallEscape::YawAcceleration(
 		InputCommand.Steering * FMath::Max(0.0f, WallEscapeTargetYawRate) * OverdriveSteering, CurrentYawRate,
@@ -1446,7 +1470,7 @@ void UArcadeVehicleMovementComponent::ApplySteering(
 		SteeringAcceleration + DampingAcceleration + AreaSwayAcceleration, EscapeAcceleration, WallEscapeBlend);
 
 	FPhysicsInterface::AddTorque_AssumesLocked(Body.GetPhysicsActor(),
-		GroundNormal * YawAcceleration, false, true, true);
+		GroundNormal * FMath::Lerp(OilAcceleration, YawAcceleration, DriverWeight), false, true, true);
 }
 
 #undef HAL_DRIVE_VALUE

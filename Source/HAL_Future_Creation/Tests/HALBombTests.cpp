@@ -248,6 +248,7 @@ bool FHALExplosiveBallTest::RunTest(const FString&)
 	Ball->ResolveLaunchedContact(Wall, Box, FVector::ZeroVector, FloorHit);
 	TestFalse(TEXT("Floor normal does not detonate"), Ball->IsActorBeingDestroyed());
 	const FVector Origin(0, 0, 110);
+	auto* Edge = F.Target(Origin + FVector(0, Type->ExplosionRadius - 10.f, 0));
 	TestTrue(TEXT("Unshielded ray"), FHALBlastArea::OpenFraction(*F.World, Origin, Victim->GetActorLocation()) == 1.f);
 	TestTrue(TEXT("Solid wall blocks ray"), FHALBlastArea::OpenFraction(*F.World, Origin, Shielded->GetActorLocation()) < 1.f);
 	auto* Body = CastChecked<UPrimitiveComponent>(Victim->GetRootComponent());
@@ -256,6 +257,7 @@ bool FHALExplosiveBallTest::RunTest(const FString&)
 	Ball->ResolveLaunchedContact(Victim, Body, FVector::ZeroVector, Direct);
 	TestTrue(TEXT("Shot consumed"), Ball->IsActorBeingDestroyed() || !IsValid(Ball));
 	TestEqual(TEXT("No stacked direct and radial damage"), HP(Victim), Full - Type->Gameplay.Damage.VehicleHitDamage);
+	TestEqual(TEXT("Uncovered car at the outer shock front is hit once"), HP(Edge), Full - Type->Gameplay.Damage.VehicleHitDamage);
 	TestEqual(TEXT("Cover protects the other car"), HP(Shielded), Full);
 	TestEqual(TEXT("Launcher exempt even in radius"), HP(Shooter), Full);
 	TestEqual(TEXT("Vertical distance counts"), HP(Far), Full);
@@ -320,6 +322,11 @@ bool FHALBlackHoleBallTest::RunTest(const FString&)
 	TestEqual(TEXT("Equal physical radius"), Type->Radius, Solar->Radius);
 	TestTrue(TEXT("Equal visual scale"), Type->Visual.RelativeTransform.GetScale3D().Equals(Solar->Visual.RelativeTransform.GetScale3D()));
 	const auto& Base = Type->FieldClass.GetDefaultObject()->GetBlackHoleConfig();
+	TestTrue(TEXT("Ball formation can be quickened without shortening the hold"),
+		FMath::IsNearlyEqual(Scaled.ExpansionSeconds, Base.ExpansionSeconds * Type->DurationScale * Type->ExpansionTimeScale)
+		&& FMath::IsNearlyEqual(Scaled.DurationSeconds, Base.DurationSeconds * Type->DurationScale));
+	TestTrue(TEXT("The capture radius covers half the final field halfway through expansion"),
+		Scaled.RadiusAt(Scaled.ExpansionSeconds * .5) >= Scaled.MaximumRadius * .5f);
 	TestTrue(TEXT("Ball scales the live authored field, including swirl, pulse, grip and both lifetime stages"),
 		Scaled.MaximumRadius < Base.MaximumRadius && Scaled.ContinuousAcceleration < Base.ContinuousAcceleration
 		&& Scaled.SwirlAcceleration < Base.SwirlAcceleration && Scaled.PulseDeltaSpeed < Base.PulseDeltaSpeed
@@ -372,8 +379,9 @@ bool FHALBlackHoleBallTest::RunTest(const FString&)
 	TestEqual(TEXT("A nearby opponent receives no splash damage"), HP(Bystander), NearHP);
 	auto Active = Fields();
 	if (!TestEqual(TEXT("Repeated hit produces exactly one field"), Active.Num(), 1)) { return false; }
-	TestTrue(TEXT("Real arena BP on the physical floor below the hit"), Active[0]->GetClass() == Type->FieldClass
-		&& Active[0]->GetActorLocation().Equals(FVector(Contact.X, Contact.Y, 2), 1.));
+	const FVector Chassis = Victim->GetActorLocation();
+	TestTrue(TEXT("A bumper hit places the field on the floor under the struck chassis"), Active[0]->GetClass() == Type->FieldClass
+		&& Active[0]->GetActorLocation().Equals(FVector(Chassis.X, Chassis.Y, 2), 1.));
 	TestEqual(TEXT("World radius from ball DA"), Active[0]->GetBlackHoleConfig().MaximumRadius, Scaled.MaximumRadius);
 	Active[0]->Destroy();
 	auto* WallShot = SpawnBall();
@@ -565,6 +573,13 @@ bool FHALTimedBombRulesTest::RunTest(const FString&)
 	Ball->OnContact(Ball->GetPhysicsRoot(),A,Root,FVector::ZeroVector,FHitResult(A,Root,A->GetActorLocation(),FVector::RightVector));
 	if (!TestEqual(TEXT("Any-side chassis contact ignites and occupies slot"),Ball->GetControlledBy(),static_cast<AActor*>(A))) { return false; }
 	const double Deadline=Ball->GetFuseDeadline();
+	const auto* Slot = A->FindComponentByClass<UBallControlComponent>();
+	FTransform BaseMount, BombMount;
+	const float ExtraRadius = FMath::Max(0.f, Ball->GetConfiguredSphereRadius() - 125.f);
+	TestTrue(TEXT("The mounted shell retains its nose clearance when enlarged"),
+		Slot && Slot->GetControlTargetWorldTransform(BaseMount) && Slot->GetControlTargetWorldTransform(BombMount, Ball)
+		&& (BombMount.GetLocation()-BaseMount.GetLocation()).Equals(A->GetActorForwardVector()*ExtraRadius, .01)
+		&& Ball->GetActorLocation().Equals(BombMount.GetLocation(), .01));
 	FVector Recoil(1,1,1);
 	TestFalse(TEXT("Fire button rejected"),A->FindComponentByClass<UBallControlComponent>()->LaunchHeldBall(Recoil));
 	TestTrue(TEXT("No shot or recoil"),Recoil.IsZero() && !Ball->LaunchFromControl(A,A,FVector(2000,0,0)));
@@ -668,6 +683,7 @@ bool FHALMeteorStrikeTest::RunTest(const FString& Scenario)
 
 	const FVector Mark(1250,0,100);
 	Dummy->SetActorLocation(Mark,false,nullptr,ETeleportType::TeleportPhysics);
+	Bystander->SetActorLocation(Mark + FVector(0, Type->DamageRadius - 25.f, 0),false,nullptr,ETeleportType::TeleportPhysics);
 	auto HP = [](AActor* Car) { return Car->FindComponentByClass<UVehicleHealthComponent>()->GetCurrentHP(); };
 	const float OwnHP = HP(Shooter), OtherHP = HP(Bystander), FarHP = HP(Distant), TargetHP = HP(Dummy);
 	const bool bEliminate = Scenario == TEXT("EliminatedTargetKeepsLastGround");

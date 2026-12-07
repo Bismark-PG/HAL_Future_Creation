@@ -1,4 +1,10 @@
 #include "HALPracticeRoomWidget.h"
+#include "HALDrivingControls.h"
+#include "Blueprint/WidgetTree.h"
+#include "Components/Button.h"
+#include "Components/TextBlock.h"
+#include "Components/VerticalBox.h"
+#include "Components/VerticalBoxSlot.h"
 #include "HALCameraMath.h"
 #include "HALArcadeStyle.h"
 #include "HALPlayerController.h"
@@ -75,9 +81,15 @@ void UHALPracticeRoomWidget::BackMenu()
 {
 	if (auto* PC=GetOwningPlayer<AHALPlayerController>()) { PC->ToggleRoomMenu(); }
 }
+void UHALPracticeRoomWidget::NativeOnInitialized()
+{
+	Super::NativeOnInitialized();
+	// Place the option beside Resume before the designer tree constructs its Slate slots.
+	AddDrivingOptionToMenu();
+}
 void UHALPracticeRoomWidget::NativeConstruct()
 {
-	Super::NativeConstruct(); RegisterDesignerScreens(); RefreshPresentation(); RefreshInput();
+	Super::NativeConstruct(); RegisterDesignerScreens(); AddDrivingOptionToMenu(); RefreshPresentation(); RefreshInput();
 	GetWorld()->GetTimerManager().SetTimer(InputRefreshTimer,this,&ThisClass::RefreshInput,.1f,true);
 	if (FSlateApplication::IsInitialized())
 	{
@@ -89,6 +101,60 @@ void UHALPracticeRoomWidget::NativeConstruct()
 			RefreshFromRoomState();
 		});
 	}
+}
+FText UHALPracticeRoomWidget::DrivingOptionLabel() const
+{
+	auto* Driving = UHALDrivingControls::For(GetOwningPlayer());
+	return Driving ? Driving->OptionLabel() : FText::GetEmpty();
+}
+void UHALPracticeRoomWidget::ToggleDrivingOption()
+{
+	if (auto* Driving = UHALDrivingControls::For(GetOwningPlayer())) { Driving->Toggle(); }
+	if (DrivingOptionText) { DrivingOptionText->SetText(DrivingOptionLabel()); }
+}
+void UHALPracticeRoomWidget::AddDrivingOptionToMenu()
+{
+	if (!UsesDesignerLayout()) { return; }
+	// The authored practice and match menu share the same button stack.
+	auto* Menu = Cast<UUserWidget>(GetWidgetFromName(TEXT("PracticeMenuWidget")));
+	if (!Menu) { Menu = LocalMenuScreen; }
+	auto* Resume = Menu ? Cast<UButton>(Menu->GetWidgetFromName(TEXT("ResumeButton"))) : nullptr;
+	if (!Resume && Menu) { Resume = Cast<UButton>(Menu->GetWidgetFromName(TEXT("Btn_Resume"))); }
+	if (!Resume) { return; }
+	auto* Stack = Cast<UVerticalBox>(Menu->GetWidgetFromName(TEXT("MenuContents")));
+	if (!Stack) { Stack = Cast<UVerticalBox>(Resume->GetParent()); }
+	if (!Stack) { return; }
+	if (auto* Hint = Cast<UTextBlock>(Menu->GetWidgetFromName(TEXT("練習に戻るテキスト"))))
+	{
+		// Both practice and the live round resume in place.
+		if (auto* Label = Cast<UTextBlock>(Resume->GetContent()))
+		{ Label->SetText(NSLOCTEXT("HALDrivingControls","ResumeGame","ゲームに戻る")); }
+		Hint->SetText(NSLOCTEXT("HALDrivingControls","ResumeHint","Esc / Bボタン：ゲームに戻る"));
+	}
+	auto* Button = Cast<UButton>(Menu->GetWidgetFromName(TEXT("DrivingModeButton")));
+	if (!Button)
+	{
+		Button = Menu->WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(), TEXT("DrivingModeButton"));
+		Button->SetStyle(Resume->GetStyle());
+		DrivingOptionText = Menu->WidgetTree->ConstructWidget<UTextBlock>();
+		if (const auto* Label = Cast<UTextBlock>(Resume->GetContent()))
+		{
+			DrivingOptionText->SetFont(Label->GetFont());
+			DrivingOptionText->SetColorAndOpacity(Label->GetColorAndOpacity());
+		}
+		Button->AddChild(DrivingOptionText);
+		const int32 ResumeIndex = Stack->GetChildIndex(Resume);
+		auto* OptionSlot = ResumeIndex == INDEX_NONE ? Stack->AddChildToVerticalBox(Button)
+			: CastChecked<UVerticalBoxSlot>(Stack->InsertChildAt(ResumeIndex+1,Button,Resume->Slot));
+		FMargin Spacing = OptionSlot->GetPadding();
+		Spacing.Top = FMath::Min(Spacing.Top, 12.f);
+		OptionSlot->SetPadding(Spacing);
+	}
+	else { DrivingOptionText = Cast<UTextBlock>(Button->GetContent()); }
+	DrivingOptionMenu = Menu;
+	DrivingOptionButton = Button;
+	Button->OnClicked.AddUniqueDynamic(this,&ThisClass::ToggleDrivingOption);
+	if (DrivingOptionText) { DrivingOptionText->SetText(DrivingOptionLabel()); }
 }
 void UHALPracticeRoomWidget::NativeDestruct()
 {
@@ -184,6 +250,11 @@ TSharedRef<SWidget> UHALPracticeRoomWidget::RebuildWidget()
 	AddAction(TEXT("CHANGE VEHICLE"),FSimpleDelegate::CreateUObject(this,&ThisClass::CancelSelection),TAttribute<bool>::CreateLambda([this]{ return CanCancel(); }));
 	AddAction(TEXT("HOST: START MATCH"),FSimpleDelegate::CreateUObject(this,&ThisClass::StartRoomMatch),TAttribute<bool>::CreateLambda([this]{ return CanStart(); }));
 	AddAction(TEXT("RESUME"),FSimpleDelegate::CreateUObject(this,&ThisClass::ResumeDriving),TAttribute<bool>::CreateLambda([this]{ return CanResume(); }));
+	const auto ToggleDrive = FSimpleDelegate::CreateUObject(this,&ThisClass::ToggleDrivingOption);
+	auto DriveButton = SNew(SButton).Text_UObject(this,&ThisClass::DrivingOptionLabel)
+		.OnClicked_Lambda([ToggleDrive]{ ToggleDrive.ExecuteIfBound(); return FReply::Handled(); });
+	RegisterMenuControl(DriveButton,ToggleDrive);
+	Actions->AddSlot().AutoHeight().Padding(0,4)[DriveButton];
 	AddAction(TEXT("RETURN TO ROOM"),FSimpleDelegate::CreateUObject(this,&ThisClass::ReturnToRoom),TAttribute<bool>::CreateLambda([this]{ return CanReturnToRoom(); }),TAttribute<EVisibility>::CreateLambda([this]
 	{ return CanReturnToRoom()?EVisibility::Visible:EVisibility::Collapsed; }));
 	AddAction(TEXT("LEAVE ROOM"),FSimpleDelegate::CreateUObject(this,&ThisClass::LeaveCurrentRoom),true);

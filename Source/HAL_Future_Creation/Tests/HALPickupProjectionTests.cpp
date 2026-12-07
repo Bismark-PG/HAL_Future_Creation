@@ -2,6 +2,9 @@
 #include "Misc/AutomationTest.h"
 #include "../HALPickupProjectionComponent.h"
 #include "../HALPlayerIdentitySettings.h"
+#include "../HALPickupPad.h"
+#include "../HALVehiclePickup.h"
+#include "Components/SphereComponent.h"
 #include "Components/MaterialBillboardComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/Engine.h"
@@ -26,18 +29,43 @@ bool FHALPickupProjectionTest::RunTest(const FString& Parameters)
 	using EKind = EHALPickupProjectionKind;
 	TestTrue(TEXT("Heal and energy are recovery"),UHALPickupProjectionComponent::IsRecovery(EKind::Heal) && UHALPickupProjectionComponent::IsRecovery(EKind::Energy));
 	TestTrue(TEXT("Guard and boost are boosts"),!UHALPickupProjectionComponent::IsRecovery(EKind::Guard) && !UHALPickupProjectionComponent::IsRecovery(EKind::Boost));
-	TestEqual(TEXT("Panel is sized from the icon"),UHALPickupProjectionComponent::PanelSize(100),FVector2D(150,400));
-	TestEqual(TEXT("Unusable icon size falls back"),UHALPickupProjectionComponent::PanelSize(NAN),FVector2D(165,440));
+	TestEqual(TEXT("Panel is sized from the icon"),UHALPickupProjectionComponent::PanelSize(100),FVector2D(150,150));
+	TestEqual(TEXT("Unusable icon size falls back"),UHALPickupProjectionComponent::PanelSize(NAN),FVector2D(165,165));
+
+	// Pad meshes are laid on their thinnest axis, whichever it is, with the +axis face on top at the asked height.
+	const auto Fits = [this](const FBox& Box, double Diameter, double Thickness, double Top, double ExpectedHeight)
+	{
+		FTransform T; if (!TestTrue(TEXT("Mesh with volume fits"),AHALPickupPad::FitFlat(Box,Diameter,Thickness,Top,T))) { return; }
+		const FBox Placed = Box.TransformBy(T); const FVector Size = Placed.GetSize();
+		TestTrue(TEXT("Top face sits at the asked height"),FMath::IsNearlyEqual(Placed.Max.Z,Top,.01));
+		TestTrue(TEXT("Widest side matches the diameter"),FMath::IsNearlyEqual(FMath::Max(Size.X,Size.Y),Diameter,.01));
+		TestTrue(TEXT("Height is the asked thickness or the mesh's own proportion"),FMath::IsNearlyEqual(Size.Z,ExpectedHeight,.01));
+		TestTrue(TEXT("Centred on the pad"),FMath::Abs(Placed.GetCenter().X) < .01 && FMath::Abs(Placed.GetCenter().Y) < .01);
+	};
+	Fits(FBox(FVector(150,-527,-535),FVector(500,527,535)),500,3,3.2,3);      // special-ball casting: X is the thickness
+	Fits(FBox(FVector(-500,-500,-100),FVector(500,500,5)),500,8,8.2,8);       // plate modelled flat: Z is the thickness
+	Fits(FBox(FVector(-113,-1,-113),FVector(113,3,113)),420,0,40,4.*420/226); // upright ring, proportions kept
+	FTransform Casting; AHALPickupPad::FitFlat(FBox(FVector(150,-527,-535),FVector(500,527,535)),500,3,3.2,Casting);
+	TestTrue(TEXT("Casting keeps its original facing"),Casting.GetRotation().Equals(FRotator(90,0,0).Quaternion(),1e-4));
+	FTransform Unused; TestFalse(TEXT("Flat box is rejected"),AHALPickupPad::FitFlat(FBox(FVector(-1,-1,0),FVector(1,1,0)),500,3,3,Unused));
 
 	// The whole point of the palette: no pickup may be mistaken for a player's colour, nor the two categories for each other.
 	const auto* Settings = GetDefault<UHALPickupProjectionSettings>();
-	const float Recovery = Hue(Settings->RecoveryColor), Boost = Hue(Settings->BoostColor);
-	TestTrue(TEXT("Categories differ in hue"),HueGap(Recovery,Boost) >= 90);
-	for (const FLinearColor& Seat : GetDefault<UHALPlayerIdentitySettings>()->SeatColors)
+	// A near-neutral colour is told apart by having no hue at all; only one pickup may use that.
+	const EKind Kinds[] = {EKind::Heal,EKind::Energy,EKind::Guard,EKind::Boost};
+	const auto Neutral = [&](EKind K) { return Settings->ColorOf(K).LinearRGBToHSV().G <= .2f; };
+	int32 Neutrals = 0;
+	for (int32 I = 0; I < 4; ++I)
 	{
-		TestTrue(TEXT("Recovery hue keeps clear of a seat colour"),HueGap(Recovery,Hue(Seat)) >= 35);
-		TestTrue(TEXT("Boost hue keeps clear of a seat colour"),HueGap(Boost,Hue(Seat)) >= 35);
+		if (Neutral(Kinds[I])) { ++Neutrals; continue; }
+		const float Own = Hue(Settings->ColorOf(Kinds[I]));
+		TestTrue(TEXT("Coloured pickup is clearly saturated"),Settings->ColorOf(Kinds[I]).LinearRGBToHSV().G >= .6f);
+		for (const FLinearColor& Seat : GetDefault<UHALPlayerIdentitySettings>()->SeatColors)
+		{ TestTrue(TEXT("Pickup hue keeps clear of a seat colour"),HueGap(Own,Hue(Seat)) >= 35); }
+		for (int32 J = I+1; J < 4; ++J)
+		{ if (!Neutral(Kinds[J])) { TestTrue(TEXT("Pickups differ in hue"),HueGap(Own,Hue(Settings->ColorOf(Kinds[J]))) >= 40); } }
 	}
+	TestTrue(TEXT("At most one neutral pickup"),Neutrals <= 1);
 	TestTrue(TEXT("Frame is near white"),Settings->FrameColor.LinearRGBToHSV().G <= .15f);
 
 	TestNotNull(TEXT("Panel material is configured"),Settings->PanelMaterial.LoadSynchronous());
@@ -80,6 +108,29 @@ bool FHALPickupProjectionTest::RunTest(const FString& Parameters)
 	}
 	Projection->UnregisterComponent();
 	TestTrue(TEXT("Unregistering removes the parts"),!Projection->GetPanel() && !Projection->GetGround());
+	// Every real pickup carries the projection of its own kind, standing on the bottom of its interaction sphere.
+	const TPair<EHALVehiclePickupKind,EKind> Pairs[] = {{EHALVehiclePickupKind::Healing,EKind::Heal},{EHALVehiclePickupKind::Energy,EKind::Energy},
+		{EHALVehiclePickupKind::ImpactImmunity,EKind::Guard},{EHALVehiclePickupKind::Boost,EKind::Boost}};
+	for (const auto& Pair : Pairs)
+	{
+		auto* Item = World->SpawnActorDeferred<AHALVehiclePickup>(AHALVehiclePickup::StaticClass(),FTransform(FVector(0,0,500)));
+		FHALVehiclePickupConfig Config; Config.Kind = Pair.Key; Config.Radius = 120;
+		TestTrue(TEXT("Pickup accepts its configuration"),Item->ConfigurePickup(Config));
+		Item->FinishSpawning(FTransform(FVector(0,0,500)));
+		const auto* Shown = Item->GetProjection();
+		if (!TestNotNull(TEXT("Pickup has a projection"),Shown)) { continue; }
+		TestEqual(TEXT("Projection follows the pickup kind"),Shown->GetKind(),Pair.Value);
+		TestTrue(TEXT("Projection is shown while the pickup waits"),Shown->IsProjectionShown());
+		TestTrue(TEXT("Projection stands under the sphere"),FMath::IsNearlyEqual(Shown->GetComponentLocation().Z,500.-120.,.01));
+		Item->Destroy();
+	}
+	auto* Pad = World->SpawnActor<AHALPickupPad>();
+	if (TestNotNull(TEXT("Pad spawns"),Pad) && TestNotNull(TEXT("Pad has an announcement icon"),Pad->GetPreview()))
+	{
+		TestTrue(TEXT("Announcement blinks"),Pad->GetPreview()->IsPreview());
+		TestFalse(TEXT("Nothing is announced on an idle pad"),Pad->GetPreview()->IsProjectionShown());
+		TestTrue(TEXT("Ring never collides"),Pad->GetOrbit() && Pad->GetOrbit()->GetCollisionEnabled()==ECollisionEnabled::NoCollision);
+	}
 	World->EndPlay(EEndPlayReason::Quit); World->DestroyWorld(false); GEngine->DestroyWorldContext(World);
 	return true;
 }

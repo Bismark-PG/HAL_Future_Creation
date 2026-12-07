@@ -72,6 +72,7 @@ namespace
 		TWeakObjectPtr<AActor> Probe;
 		TWeakObjectPtr<ATestVehiclePawn> Car;
 		TWeakObjectPtr<ABasicBallActor> Cargo;
+		TOptional<FTransform> RemoteTravellerStart;
 		uint32 Sequence = 0;
 		bool Driven = false, Started = false, SeenPairedPulse = false;
 		int32 PhotoGate = 0, PhotoStep = 0;
@@ -400,6 +401,7 @@ namespace
 			if (!Traveller) { return false; }
 			if (Since<0.)
 			{
+				if (Traveller!=Driver) { RemoteTravellerStart=Traveller->GetActorTransform(); }
 				StageBody(*Traveller,Entry+N*350.+FVector(0,0,110),Forward);
 				const FVector Middle=FMath::Lerp(Entry,Exit,.67);
 				auto* Wall=W->SpawnActor<AHALElectricWallGimmick>(Middle,FRotator::ZeroRotator,Spawn);
@@ -419,7 +421,16 @@ namespace
 			if (Observed>=0. || (Driven && FVector::Dist2D(Traveller->GetActorLocation(),Exit)<480.))
 			{
 				if (Observed>=0. && Now-Observed>.50)
+				{
 					Test.TestEqual(TEXT("Crossing did not touch the electricity between A and B"),CastChecked<AHALElectricWallGimmick>(Probe.Get())->GetAcceptedContactCount(),Sequence);
+					// The next case sends a different car through this mouth. Clear the previous client's test car.
+					if (RemoteTravellerStart.IsSet() && Traveller!=Driver)
+					{
+						StageBody(*Traveller,RemoteTravellerStart->GetLocation(),RemoteTravellerStart->Rotator());
+						Traveller->ForceNetUpdate();
+						RemoteTravellerStart.Reset();
+					}
+				}
 				Passed(TEXT("Possessed player car traversed A to B."));
 			}
 			return false;

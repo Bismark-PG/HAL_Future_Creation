@@ -10,6 +10,11 @@ struct FHALWidgetExtensionTestAccess
 		GI->RoomScreenClass=Custom?UHALContractSelectionWidget::StaticClass():nullptr;
 		GI->PauseScreenClass=Custom?UHALContractPauseWidget::StaticClass():nullptr; }
 	static UClass* Entry(UHALNetworkGameInstance* GI) { return GI->ResolveEntryScreen(); }
+	static bool IsEntryWorld(UWorld* World)
+	{
+		const auto* GI=World->GetGameInstance<UHALNetworkGameInstance>();
+		return GI && UWorld::RemovePIEPrefix(World->GetOutermost()->GetName())==GI->EntryMapPath;
+	}
 	static UClass* Room(UHALNetworkGameInstance* GI,APlayerController* PC) { return GI->ResolveRoomScreen(PC); }
 	static void ShowEntry(UHALNetworkGameInstance* GI) { GI->ShowEntryMenu(); }
 	static void ConfigureTravel(UHALNetworkGameInstance* GI,UClass* LoadingClass,const FString& PracticeMap)

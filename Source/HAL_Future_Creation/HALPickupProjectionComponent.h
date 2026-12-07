@@ -23,16 +23,16 @@ enum class EHALPickupProjectionKind : uint8
 };
 
 /**
- * Look shared by every pickup projection. The frame, beam and ground ring are white because all four seat colours are
- * saturated: white reads as "belongs to nobody". Only the icon carries a hue, by category, in the two gaps the seat
- * colours leave on the hue wheel: recovery (heal, energy) in a round frame, boost (guard, speed) in a diamond frame.
+ * Look shared by every pickup projection: a see-through holographic ball around the icon, hanging over a
+ * ring on the ground, all in the pickup's own colour. The four colours keep clear of the seat colours and of one another;
+ * each kind also carries one extra of its own around the ball, so it is not told apart by colour alone.
  */
 UCLASS(Config=Game, DefaultConfig, meta=(DisplayName="Pickup Projection"))
 class HAL_FUTURE_CREATION_API UHALPickupProjectionSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
 public:
-	/** One camera facing quad: frame, icon and the beam down to the pad. Empty disables the hologram. */
+	/** One camera facing quad: the ball and its icon. Empty disables the hologram. */
 	UPROPERTY(Config, EditAnywhere, Category="Pickup Projection|Assets") TSoftObjectPtr<UMaterialInterface> PanelMaterial;
 	/** Flat ring on the ground under the hologram. Empty disables the ring. */
 	UPROPERTY(Config, EditAnywhere, Category="Pickup Projection|Assets") TSoftObjectPtr<UMaterialInterface> GroundMaterial;
@@ -44,27 +44,39 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category="Pickup Projection|Assets") TSoftObjectPtr<UTexture2D> GuardIcon;
 	UPROPERTY(Config, EditAnywhere, Category="Pickup Projection|Assets") TSoftObjectPtr<UTexture2D> BoostIcon;
 
-	/** Frame, beam and ground ring. Linear. */
+	/** Near white the icon and the ball's highlight are lifted towards so they read on the tinted ball. Linear. */
 	UPROPERTY(Config, EditAnywhere, Category="Pickup Projection|Colour") FLinearColor FrameColor = FLinearColor(.87f, .86f, .80f, 1.f);
-	/** Icon and pad core of heal and energy. Linear; sRGB #B8E62E. */
-	UPROPERTY(Config, EditAnywhere, Category="Pickup Projection|Colour") FLinearColor RecoveryColor = FLinearColor(.479f, .791f, .027f, 1.f);
-	/** Icon and pad core of ram guard and speed boost. Linear; sRGB #B580FF, midway between the blue and pink seats. */
+	// One hologram colour per pickup, each kept clear of the four seat colours and of one another. Linear.
+	/** Heal: green, sRGB #74ED64. */
+	UPROPERTY(Config, EditAnywhere, Category="Pickup Projection|Colour") FLinearColor HealColor = FLinearColor(.176f, .85f, .128f, 1.f);
+	/** Energy: yellow, sRGB #EDF33C. */
+	UPROPERTY(Config, EditAnywhere, Category="Pickup Projection|Colour") FLinearColor EnergyColor = FLinearColor(.843f, .9f, .045f, 1.f);
+	/** Ram guard: cool white, the one neutral of the set. sRGB #E9F1FF. */
+	UPROPERTY(Config, EditAnywhere, Category="Pickup Projection|Colour") FLinearColor GuardColor = FLinearColor(.82f, .88f, 1.f, 1.f);
+	/** Speed boost: violet, sRGB #B580FF, midway between the blue and pink seats. */
 	UPROPERTY(Config, EditAnywhere, Category="Pickup Projection|Colour") FLinearColor BoostColor = FLinearColor(.462f, .216f, 1.f, 1.f);
+	const FLinearColor& ColorOf(EHALPickupProjectionKind InKind) const
+	{
+		return InKind == EHALPickupProjectionKind::Heal ? HealColor : InKind == EHALPickupProjectionKind::Energy ? EnergyColor
+			: InKind == EHALPickupProjectionKind::Guard ? GuardColor : BoostColor;
+	}
 
-	/** Width of the icon frame, world cm. Not multiplied by the owner's scale. */
+	/** Diameter of the ball, world cm. Not multiplied by the owner's scale. */
 	UPROPERTY(Config, EditAnywhere, Category="Pickup Projection|Layout", meta=(ClampMin="10", ClampMax="1000", Units="cm")) float IconSize = 110.f;
 	/** Radius of the ground ring, world cm. Not multiplied by the owner's scale. */
 	UPROPERTY(Config, EditAnywhere, Category="Pickup Projection|Layout", meta=(ClampMin="10", ClampMax="1000", Units="cm")) float GroundRadius = 95.f;
 	/** Height of the ring above the component, cm: enough to clear the floor without z-fighting. */
 	UPROPERTY(Config, EditAnywhere, Category="Pickup Projection|Layout", meta=(ClampMin="0", ClampMax="200", Units="cm")) float GroundLift = 3.f;
-	/** Height of the beam's tip above the component, cm. */
-	UPROPERTY(Config, EditAnywhere, Category="Pickup Projection|Layout", meta=(ClampMin="0", ClampMax="500", Units="cm")) float BeamLift = 12.f;
+	/** Height of the ball's centre above the component, world cm. The ball hangs over the pad's centre; higher leans further at the screen's edge. */
+	UPROPERTY(Config, EditAnywhere, Category="Pickup Projection|Layout", meta=(ClampMin="0", ClampMax="500", Units="cm")) float BallLift = 130.f;
+	/** How long the ball takes to burst once the pickup is taken. */
+	UPROPERTY(Config, EditAnywhere, Category="Pickup Projection|Layout", meta=(ClampMin="0.05", ClampMax="2", Units="s")) float BurstSeconds = .4f;
 
 	virtual FName GetCategoryName() const override { return TEXT("Game"); }
 };
 
 /**
- * Icon projection that marks a pickup in the arena: a camera facing hologram over a ring on the ground.
+ * Icon projection that marks a pickup in the arena: a holographic ball around the icon, over a ring on the ground.
  * Put it on the pickup at floor level, choose the kind, and hide it while the pickup is not there to be taken.
  * One look, no states. Cosmetic only: never replicated, nothing reads it back, absent on a dedicated server.
  */
@@ -80,10 +92,15 @@ public:
 	/** Show while the pickup can be taken, hide once it is gone. Local to this machine: drive it from replicated pickup state. */
 	UFUNCTION(BlueprintCallable, Category="Pickup Projection") void SetProjectionShown(bool bNewShown);
 	UFUNCTION(BlueprintPure, Category="Pickup Projection") bool IsProjectionShown() const { return bShown; }
+	/** The pickup was taken: the ball bursts into a ring and shards, then the projection is hidden. */
+	UFUNCTION(BlueprintCallable, Category="Pickup Projection") void PlayCollected();
+	/** Preview blinks: the pickup is announced here but cannot be taken yet. */
+	UFUNCTION(BlueprintCallable, Category="Pickup Projection") void SetPreview(bool bNewPreview);
+	UFUNCTION(BlueprintPure, Category="Pickup Projection") bool IsPreview() const { return bPreview; }
 
-	/** Heal and energy are recovery (round frame); ram guard and speed boost are boosts (diamond frame). */
+	/** Heal and energy are recovery; ram guard and speed boost are boosts. */
 	static bool IsRecovery(EHALPickupProjectionKind InKind) { return InKind == EHALPickupProjectionKind::Heal || InKind == EHALPickupProjectionKind::Energy; }
-	/** Quad of the hologram in world cm (width, height). The beam's tip sits at its centre, so the lower half is empty. */
+	/** Quad of the hologram in world cm (width, height). The ball sits at its centre; the margin holds each kind's extra. */
 	static FVector2D PanelSize(float IconSizeCm);
 
 	UMaterialBillboardComponent* GetPanel() const { return Panel; }
@@ -103,9 +120,11 @@ private:
 	UPROPERTY(EditAnywhere, Category="Pickup Projection") EHALPickupProjectionKind Kind = EHALPickupProjectionKind::Heal;
 	/** Starting visibility; change it at runtime with SetProjectionShown. */
 	UPROPERTY(EditAnywhere, Category="Pickup Projection") bool bShown = true;
+	UPROPERTY(EditAnywhere, Category="Pickup Projection") bool bPreview = false;
 
 	UPROPERTY(Transient) TObjectPtr<UMaterialBillboardComponent> Panel;
 	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> Ground;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> PanelMID;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> GroundMID;
+	FTimerHandle BurstTimer;
 };

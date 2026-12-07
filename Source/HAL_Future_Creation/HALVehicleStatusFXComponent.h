@@ -109,6 +109,8 @@ public:
 	bool SetDebugSource(FName Name, FGameplayTag Tag, bool bActive);
 	void ClearDebugSources();
 #endif
+	/** Local cosmetic lease that ends itself after Seconds: for an instant result that leaves no gameplay state to follow. */
+	bool PlayTimed(FGameplayTag Tag, float Seconds);
 	FHALStatusFXSourceToken AcquireSource();
 	/** Cache-only: retains demand if the recipe is still loading; no synchronous loads at state time. */
 	bool Submit(FHALStatusFXSourceToken Source, FGameplayTag Tag);

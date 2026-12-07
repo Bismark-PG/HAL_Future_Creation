@@ -31,6 +31,7 @@ struct HAL_FUTURE_CREATION_API FHALMovementAreaConfig
 	float RecoverySeconds = 0.4f;
 	/** Set by authored skill sources. Fixed Slow/Slippery actors retain their existing behavior. */
 	FHALMovementAreaSway Sway;
+	bool bTriggersOilSpin = false;
 	/** Optional runtime flow supplied by a Drag source; no flow means grip-only Drag. */
 	FHALGravityDrive DragDrive;
 	bool operator==(const FHALMovementAreaConfig& Other) const = default;

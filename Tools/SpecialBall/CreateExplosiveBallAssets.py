@@ -477,7 +477,7 @@ return float4(color * Glow, mask * step(.008,Data.x) * step(delay,Progress));
 
 
 def apply_body_size_and_corona(ball, atmosphere):
-    diameter_cm = 250.
+    diameter_cm = 350.
     visual = ball.get_editor_property('visual')
     transform = visual.get_editor_property('relative_transform')
     # The production sphere mesh is 100 cm across, with its origin at the centre.
@@ -563,8 +563,13 @@ def build():
     ball.set_editor_property('gameplay', gameplay)
     ball.set_editor_property('cue_material', cue)
     ball.set_editor_property('eruption_material', eruption_material())
+    ball.set_editor_property('explosion_radius', 700.)
+    ball.set_editor_property('impact_seconds', .67)
+    ball.set_editor_property('flare_count', 14)
     ball.set_editor_property('prominence_height', .50)
-    ball.set_editor_property('prominence_tail_seconds', .26)
+    ball.set_editor_property('prominence_width', .33)
+    ball.set_editor_property('prominence_flow_strength', .83)
+    ball.set_editor_property('prominence_tail_seconds', .32)
     ball.set_editor_property('ready_for_use', True)
     save(ball)
 

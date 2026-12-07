@@ -4,7 +4,7 @@
 
 ## 1. 接入方式与实际迁移基线
 
-`UHALDynamicCameraComponent` 由车辆组装，`ATestVehiclePawn::CalcCamera` 调用它输出本地视图；组件不新增 Tick。相机只读取当前显示位置，不修改物理、驾驶、球权、技能或网络物理历史。鼠标和摇杆输入独立于 `FVehicleInputCmd`，不发送相机 RPC。每个本地玩家各有运行状态，共享 DA 只保存参数。
+`UHALDynamicCameraComponent` 由车辆组装，`ATestVehiclePawn::CalcCamera` 调用它输出本地视图。相机读取目标的显示位置和本车刚体的水平速度，每位本地玩家独立计算。鼠标和摇杆观察也只影响这名玩家的镜头。共享 DA 保存构图参数。[驾驶前视与 F7 调参](MVPB_Dynamic_Camera_Plan_CN_v0.1.md#驾驶前视)
 
 新配置为 `UHALCameraConfig`。`VehicleDefinition → LocalConfig → CameraProfile` 引用它，不放进车型 Presentation DA。使用有效 Profile 时，唯一生效来源是 **Profile 的 Base Camera.Field Of View 与 Target Arm Length**；原 Local Config.Camera 是旧配置迁移源及回退，编辑器会将该组置灰。Profile 未配置、未 Ready 或无效时，使用原 Camera／Spring Arm。CameraProfile 属于可选表现配置，错误不会阻止驾驶。
 

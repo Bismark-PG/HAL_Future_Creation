@@ -10,6 +10,7 @@
 struct FHALVehicleAbilityTestAccess
 {
 	static constexpr float BattleTopNetworkSpinRate = 540.f;
+	static constexpr float BattleTopNetworkSteeringMultiplier = 1.3f;
 	static void Pedals(ATestVehiclePawn& Pawn, float Throttle, float Brake)
 	{
 		Pawn.CurrentInputCommand.Throttle = Throttle;

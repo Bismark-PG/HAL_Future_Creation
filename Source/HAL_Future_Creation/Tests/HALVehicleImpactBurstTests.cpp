@@ -89,14 +89,13 @@ bool FHALImpactBurstShapeTest::RunTest(const FString&)
 	TestEqual(TEXT("Car colours can be switched off"), int32(BurstColorMode(Config, true, true)), int32(BurstColorNone));
 	Config = {};
 
-	TestEqual(TEXT("The weakest car contact throws the fewest sparks"), int32(BurstSparkCount(Config, 0.f, true)), Config.MinimumSparks);
-	TestEqual(TEXT("The strongest car contact throws the most sparks"), int32(BurstSparkCount(Config, 1.f, true)), Config.MaximumSparks);
-	TestTrue(TEXT("Spark count rises with strength"), BurstSparkCount(Config, .5f, true) > BurstSparkCount(Config, 0.f, true)
-		&& BurstSparkCount(Config, .5f, true) < BurstSparkCount(Config, 1.f, true));
-	TestEqual(TEXT("Balls, gimmicks and walls never spark"), int32(BurstSparkCount(Config, 1.f, false)), 0);
-	TestEqual(TEXT("A broken strength throws no sparks"), int32(BurstSparkCount(Config, std::numeric_limits<float>::quiet_NaN(), true)), 0);
+	TestEqual(TEXT("The weakest contact throws the fewest sparks"), int32(BurstSparkCount(Config, 0.f)), Config.MinimumSparks);
+	TestEqual(TEXT("The strongest contact throws the most sparks"), int32(BurstSparkCount(Config, 1.f)), Config.MaximumSparks);
+	TestTrue(TEXT("Spark count rises with strength"), BurstSparkCount(Config, .5f) > BurstSparkCount(Config, 0.f)
+		&& BurstSparkCount(Config, .5f) < BurstSparkCount(Config, 1.f));
+	TestEqual(TEXT("A broken strength throws no sparks"), int32(BurstSparkCount(Config, std::numeric_limits<float>::quiet_NaN())), 0);
 	Config.bSparks = false;
-	TestEqual(TEXT("Sparks can be switched off"), int32(BurstSparkCount(Config, 1.f, true)), 0);
+	TestEqual(TEXT("Sparks can be switched off"), int32(BurstSparkCount(Config, 1.f)), 0);
 	Config = {};
 
 	const FVector Target(0, 0, 0), Push(1, 0, 0);

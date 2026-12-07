@@ -56,6 +56,7 @@ struct FHALHookTestAccess
 		return Value;
 	}
 	static FVector Right(const AHALHookThrow& H) { return H.State.Right; }
+	static int8 AcceptedSide(const AHALHookThrow& H) { return H.State.SwingSide; }
 	static void ReplicatedPhase(AHALHookThrow& H,uint32 Revision,EHALHookPhase Phase)
 	{ auto Copy=H.State; Copy.Revision=Revision; Copy.Phase=Phase; H.AcceptReplicatedState(Copy); }
 	static void FinishSwing(AHALHookThrow& H,ATestVehiclePawn& V)
@@ -161,8 +162,10 @@ bool FHALHookAuthorityTest::RunTest(const FString&)
 	TestFalse(TEXT("A target cannot be claimed twice"),FHALHookTestAccess::Capture(*Other,*B)); Other->Destroy();
 	H->AcceptDirection(FGuid::NewGuid(),1,-1); TestEqual(TEXT("Stale activation cannot throw"),H->GetPhase(),EHALHookPhase::Choosing);
 	H->AcceptDirection(H->GetActivation(),1,-1); TestEqual(TEXT("Pre-held direction requires neutral"),H->GetPhase(),EHALHookPhase::Choosing);
+	TestEqual(TEXT("Pre-held input has no confirmation"),int32(FHALHookTestAccess::AcceptedSide(*H)),0);
 	H->AcceptDirection(H->GetActivation(),2,0); H->AcceptDirection(H->GetActivation(),3,-1);
 	TestEqual(TEXT("Valid left input begins connected swing"),H->GetPhase(),EHALHookPhase::Swinging);
+	TestEqual(TEXT("Confirmation is the accepted left side"),int32(FHALHookTestAccess::AcceptedSide(*H)),-1);
 	TestTrue(TEXT("Stun and exclusive claim remain throughout the swing"),TargetASC->IsStunned()&&B->FindComponentByClass<UHALHookComponent>()->GetCapturingHook()==H);
 	const auto Swing=FHALHookTestAccess::Snapshot(*B).Hook;
 	TestTrue(TEXT("Left command authors a left arc"),Swing.bSwing&&Swing.SwingPosition(Swing.EndFrame).Y<Swing.Anchor.Y);
@@ -183,6 +186,7 @@ bool FHALHookAuthorityTest::RunTest(const FString&)
 	TestTrue(TEXT("A shorter external Stun is not swallowed by hook's remaining time"),TargetASC->ApplyStun(.25f,C));
 	const FVector LockedRight=FHALHookTestAccess::Right(*H);
 	H->AcceptDirection(H->GetActivation(),1,0); H->AcceptDirection(H->GetActivation(),2,1);
+	TestEqual(TEXT("Confirmation is the accepted right side"),int32(FHALHookTestAccess::AcceptedSide(*H)),1);
 	const auto ImmuneSwing=FHALHookTestAccess::Snapshot(*B).Hook;
 	const auto Tangent=FVector::CrossProduct(FVector::UpVector,(ImmuneSwing.Anchor-ImmuneSwing.Pivot).GetSafeNormal2D())*FMath::Sign(ImmuneSwing.SwingRadians);
 	FHALHookTestAccess::FinishSwing(*H,*B);
@@ -220,6 +224,40 @@ bool FHALHookBoundaryTest::RunTest(const FString&)
 	TestTrue(TEXT("Changing caster Avatar destroys the action"),H->IsActorBeingDestroyed());
 	TestFalse(TEXT("Retirement cannot strand the target"),UHALAbilitySystemComponent::IsActorStunned(B));
 	TestNull(TEXT("Target claim cleaned"),B->FindComponentByClass<UHALHookComponent>()->GetCapturingHook());
+	return true;
+}
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALHookReachTest,"HAL.FutureCreation.HookThrow.ProductionRangeAndGrazingContact",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FHALHookReachTest::RunTest(const FString&)
+{
+	HALHookTests::FFixture F;
+	const auto* Saved=LoadObject<UHALHookThrowConfig>(nullptr,TEXT("/Game/Data/Abilities/DA_Ability_HookThrow"));
+	if (!TestNotNull(TEXT("Production hook tuning"),Saved)) { return false; }
+	F.Config->Rules=Saved->Rules;
+	auto* A=F.Car();
+	auto* B=F.Car();
+	const auto* Body=CastChecked<UPrimitiveComponent>(B->GetRootComponent());
+	const FVector Extent=Body->Bounds.BoxExtent;
+	auto CastAt=[&](double Forward, double Side, bool bShouldCatch)
+	{
+		auto* H=F.Hook(*A);
+		if (!TestNotNull(TEXT("Cast starts"),H)) { return; }
+		const FVector Start=H->Outlet();
+		B->SetActorLocation(Start+FVector(Forward,Side,0),false,nullptr,ETeleportType::TeleportPhysics);
+		FHALHookTestAccess::Sweep(*H,H->TipAt(H->ServerTime()+5.));
+		const bool bCaught=H->GetPhase()==EHALHookPhase::Choosing;
+		TestEqual(FString::Printf(TEXT("Forward %.0f cm, clearance from side %.0f cm"),Forward,Side-Extent.Y),bCaught,bShouldCatch);
+		if (bCaught)
+		{
+			FVector Nearest;
+			const float Distance=Body->GetClosestPointOnCollision(H->TipAt(H->ServerTime()),Nearest);
+			TestTrue(TEXT("Latched hook touches the target collider"),Distance>=0 && Distance<2.f);
+		}
+		H->Destroy();
+	};
+	const double Radius=F.Config->Rules.HitRadius;
+	CastAt(F.Config->Rules.Range*.9,Extent.Y+Radius*.85,true);
+	CastAt(F.Config->Rules.Range*.9,Extent.Y+Radius+8.,false);
+	CastAt(F.Config->Rules.Range+Extent.X+Radius+8.,0.,false);
 	return true;
 }
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALHookAssetsTest,"HAL.FutureCreation.HookThrow.SavedMetalAndSkillAssetContract",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)

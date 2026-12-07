@@ -11,6 +11,7 @@
 #include "VehicleNetPhysicsData.generated.h"
 
 class UArcadeVehicleMovementComponent;
+class ABasicBallActor;
 
 /** One continuous input sample for a Chaos physics frame. Launch remains a separate edge event. */
 USTRUCT()
@@ -40,6 +41,7 @@ struct HAL_FUTURE_CREATION_API FVehicleNetInputData
 	{
 		return InputSequence != 0 && !Cmd.bLaunch && !Cmd.bPrimarySkill
 			&& FMath::IsFinite(Cmd.Steering) && Cmd.Steering >= -1.0f && Cmd.Steering <= 1.0f
+			&& FMath::IsFinite(Cmd.ScreenStickSide) && FMath::Abs(Cmd.ScreenStickSide) <= 1.f
 			&& FMath::IsFinite(Cmd.Throttle) && Cmd.Throttle >= 0.0f && Cmd.Throttle <= 1.0f
 			&& FMath::IsFinite(Cmd.Brake) && Cmd.Brake >= 0.0f && Cmd.Brake <= 1.0f;
 	}
@@ -66,6 +68,10 @@ struct HAL_FUTURE_CREATION_API FVehicleLaunchRequest
 	/** The requested action frame on the shared server physics timeline. */
 	UPROPERTY()
 	int32 ServerPhysicsFrame = INDEX_NONE;
+
+	/** Ball identity and possession epoch observed on press; the server verifies both against its own held ball. */
+	UPROPERTY()
+	TObjectPtr<ABasicBallActor> ExpectedBall;
 
 	UPROPERTY()
 	uint32 ExpectedBallStateSequence = 0;

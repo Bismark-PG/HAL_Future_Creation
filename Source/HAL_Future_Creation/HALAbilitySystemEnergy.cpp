@@ -7,6 +7,7 @@
 #include "HALMatchFeverDefinition.h"
 #include "HALRoomComponent.h"
 #include "HALRoomConfig.h"
+#include "HALSideShiftAbility.h"
 #include "HALSideShiftComponent.h"
 #include "HALVehicleUltimateAbility.h"
 #include "TestVehiclePawn.h"
@@ -20,6 +21,21 @@ namespace
 		{
 			return !Spec.PendingRemove && Spec.Ability && Spec.GetDynamicSpecSourceTags().HasTagExact(HALGameplayTags::Input_Ability_Primary);
 		});
+	}
+	bool IsPrimarySkillEffect(const UHALAbilitySystemComponent& ASC, const ATestVehiclePawn* Pawn,
+		const FGameplayAbilitySpec& Ability, const FGameplayEffectSpec& Effect)
+	{
+		const auto& Context = Effect.GetContext();
+		if (Context.GetInstigatorAbilitySystemComponent() != &ASC || Context.GetEffectCauser() != Pawn) { return false; }
+		if (Context.GetAbility() == Ability.Ability.Get() && Context.GetSourceObject() == Ability.SourceObject.Get()) { return true; }
+		// Side shift creates its state inside its component, without an ability context.
+		if (Ability.Ability->IsA<UHALSideShiftAbility>() && Context.GetSourceObject() == Pawn)
+		{
+			FGameplayTagContainer GrantedTags;
+			Effect.GetAllGrantedTags(GrantedTags);
+			return GrantedTags.HasTagExact(HALGameplayTags::State_SideShift);
+		}
+		return false;
 	}
 }
 
@@ -40,23 +56,33 @@ void UHALAbilitySystemComponent::InitializeUltimateEnergy()
 void UHALAbilitySystemComponent::ClearUltimateEnergy()
 {
 	if (!GetOwner() || !GetOwner()->HasAuthority()) { return; }
+	const bool WasActive = bUltimateSkillActive;
 	if (GetWorld()) { GetWorld()->GetTimerManager().ClearTimer(UltimateTimer); }
 	if (EnergyRoom.IsValid()) { EnergyRoom->OnRoomChanged.RemoveDynamic(this, &ThisClass::RefreshUltimateEnergy); }
 	EnergyRoom.Reset();
 	EnergyReservation = 0;
 	EnergyRound = 0;
 	bFormalEnergy = bUltimateClockRunning = bUltimateActionReady = false;
+	bUltimateSkillActive = false;
+	UltimateActivitySpec = {};
+	UltimateSkillEffects.Reset();
 	if (UltimateFullRechargeSeconds > 0) { SetNumericAttributeBase(UHALUltimateEnergySet::GetEnergyAttribute(), 0); }
 	UltimateFullRechargeSeconds = 0;
+	if (WasActive) { GetOwner()->ForceNetUpdate(); }
 }
 
 void UHALAbilitySystemComponent::RefreshUltimateEnergy()
 {
 	const bool WasReady = bUltimateActionReady;
 	const bool WasRunning = bUltimateClockRunning;
+	const bool WasActive = bUltimateSkillActive;
 	UpdateUltimateBalance();
 	RefreshUltimateReadiness();
-	if ((WasReady != bUltimateActionReady || WasRunning != bUltimateClockRunning) && GetOwner() && GetOwner()->HasAuthority())
+	RefreshUltimateSkillActive();
+	UE_CLOG(WasActive != bUltimateSkillActive && HALAbilities::ShouldLog(), LogHALAbility, Log,
+		TEXT("Ultimate activity: Owner=%s Avatar=%s Active=%d"), *GetNameSafe(GetOwner()), *GetNameSafe(GetAvatarActor()), bUltimateSkillActive);
+	if ((WasReady != bUltimateActionReady || WasRunning != bUltimateClockRunning || WasActive != bUltimateSkillActive)
+		&& GetOwner() && GetOwner()->HasAuthority())
 	{
 		GetOwner()->ForceNetUpdate();
 	}
@@ -139,6 +165,49 @@ void UHALAbilitySystemComponent::RefreshUltimateReadiness()
 	else { bUltimateActionReady = Ability->CanActivateAbility(Spec->Handle, AbilityActorInfo.Get()); }
 }
 
+void UHALAbilitySystemComponent::TrackUltimateSkillEffect(UAbilitySystemComponent* Target, const FGameplayEffectSpec& Effect,
+	FActiveGameplayEffectHandle Handle)
+{
+	if (Target != this || !GetOwner() || !GetOwner()->HasAuthority() || !Handle.IsValid()) { return; }
+	const auto* Pawn = Cast<ATestVehiclePawn>(GetAvatarActor());
+	const auto* Spec = PrimarySpec(*this);
+	if (!IsValid(Pawn) || !Spec || !Spec->Ability->IsA<UHALVehicleUltimateAbility>()
+		|| !IsPrimarySkillEffect(*this, Pawn, *Spec, Effect)) { return; }
+	if (UltimateActivitySpec != Spec->Handle) { UltimateActivitySpec = Spec->Handle; UltimateSkillEffects.Reset(); }
+	UltimateSkillEffects.AddUnique(Handle);
+}
+
+void UHALAbilitySystemComponent::RefreshUltimateSkillActive()
+{
+	if (!GetOwner() || !GetOwner()->HasAuthority()) { return; }
+	bUltimateSkillActive = false;
+	const auto* Pawn = Cast<ATestVehiclePawn>(GetAvatarActor());
+	const auto* Spec = PrimarySpec(*this);
+	if (!bUltimateClockRunning || !IsValid(Pawn) || Pawn->IsActorBeingDestroyed() || !Spec
+		|| !Spec->Ability->IsA<UHALVehicleUltimateAbility>()) { return; }
+	if (UltimateActivitySpec != Spec->Handle) { UltimateActivitySpec = Spec->Handle; UltimateSkillEffects.Reset(); }
+	UltimateSkillEffects.RemoveAll([this](FActiveGameplayEffectHandle Handle)
+	{
+		const auto* Effect = GetActiveGameplayEffect(Handle);
+		return !Effect || Effect->IsPendingRemove;
+	});
+	// Sustained actor skills keep their primary GA alive until their gameplay process ends.
+	if (Spec->IsActive()) { bUltimateSkillActive = true; return; }
+	// Also covers effects already present when the refresh timer was initialized.
+	for (const auto Handle : GetActiveEffects(FGameplayEffectQuery()))
+	{
+		const auto* Effect = GetActiveGameplayEffect(Handle);
+		if (Effect && !Effect->IsPendingRemove && IsPrimarySkillEffect(*this, Pawn, *Spec, Effect->Spec))
+		{ UltimateSkillEffects.AddUnique(Handle); }
+	}
+	// A stacking refresh may replace the GE's context. Keep an accepted primary handle
+	// until it actually ends; an unrelated buff never enters this bounded set.
+	for (const auto Handle : UltimateSkillEffects)
+	{
+		if (!GetActiveGameplayEffect(Handle)->bIsInhibited) { bUltimateSkillActive = true; return; }
+	}
+}
+
 FHALUltimateEnergyView UHALAbilitySystemComponent::GetUltimateEnergyView() const
 {
 	FHALUltimateEnergyView View;
@@ -153,6 +222,7 @@ FHALUltimateEnergyView UHALAbilitySystemComponent::GetUltimateEnergyView() const
 	View.bHasEnergy = CanPayUltimate(View.Cost);
 	View.bRecharging = bUltimateClockRunning && View.Energy < HALUltimate::Capacity;
 	View.bCanActivate = View.bHasEnergy && bUltimateActionReady;
+	View.bSkillActive = bUltimateSkillActive;
 	return View;
 }
 

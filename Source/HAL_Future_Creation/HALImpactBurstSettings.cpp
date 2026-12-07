@@ -31,6 +31,10 @@ bool FHALImpactBurstConfig::Validate(FString& Error) const
 	{ Error = TEXT("Spark counts must ascend and stay between zero and sixty-four."); return false; }
 	if (bSparks && !SparkSystem.IsNull() && SparkCountParameter.IsNone())
 	{ Error = TEXT("Spark count parameter name must be set while a spark system is assigned."); return false; }
+	if (bSparks && (!FMath::IsFinite(RailMinSpeed) || RailMinSpeed < 1.f || !FMath::IsFinite(CarMinContactSpeed)
+		|| CarMinContactSpeed < 1.f || !FMath::IsFinite(RailSpacing) || RailSpacing < 1.f
+		|| !FMath::IsFinite(RailInterval) || RailInterval < .05f))
+	{ Error = TEXT("Contact spark speeds, spacing and interval must be finite and positive."); return false; }
 	if (MaximumConcurrent <= 0) { Error = TEXT("Maximum concurrent bursts must be at least one."); return false; }
 	if (!FMath::IsFinite(MaximumEventAgeSeconds) || MaximumEventAgeSeconds <= 0)
 	{ Error = TEXT("Maximum event age must be positive."); return false; }
@@ -49,13 +53,16 @@ bool UHALImpactBurstSettings::CollectCookPackages(TArray<FName>& Packages, FStri
 {
 	Error.Reset();
 	if (!Burst.Validate(Error)) { return false; }
-	if (!Burst.bEnabled || Burst.Material.IsNull()) { return true; }
-	const FString Package = Burst.Material.ToSoftObjectPath().GetLongPackageName();
-	if (!FPackageName::IsValidLongPackageName(Package) || Package.StartsWith(TEXT("/Engine/Transient")))
-	{ Error = TEXT("Impact burst material must point to a saved asset package."); return false; }
-	if (!Burst.Material.LoadSynchronous())
-	{ Error = FString::Printf(TEXT("Impact burst material %s: missing package or wrong asset class."), *Burst.Material.ToString()); return false; }
-	Packages.AddUnique(FName(*Package));
+	if (!Burst.bEnabled) { return true; }
+	if (!Burst.Material.IsNull())
+	{
+		const FString Package = Burst.Material.ToSoftObjectPath().GetLongPackageName();
+		if (!FPackageName::IsValidLongPackageName(Package) || Package.StartsWith(TEXT("/Engine/Transient")))
+		{ Error = TEXT("Impact burst material must point to a saved asset package."); return false; }
+		if (!Burst.Material.LoadSynchronous())
+		{ Error = FString::Printf(TEXT("Impact burst material %s: missing package or wrong asset class."), *Burst.Material.ToString()); return false; }
+		Packages.AddUnique(FName(*Package));
+	}
 	if (Burst.bSparks && !Burst.SparkSystem.IsNull())
 	{
 		const FString SparkPackage = Burst.SparkSystem.ToSoftObjectPath().GetLongPackageName();

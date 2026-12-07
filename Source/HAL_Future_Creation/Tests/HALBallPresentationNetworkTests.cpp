@@ -5,6 +5,8 @@
 #include "../HALHomingBall.h"
 #include "../HALPlayerController.h"
 #include "../HALMatchGameState.h"
+#include "../HALGameFlowPermissions.h"
+#include "../HALAbilitySystemComponent.h"
 #include "../HALDebugSettings.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/SphereComponent.h"
@@ -76,6 +78,9 @@ namespace
 			if (Match->GetMatchPhase()!=EHALMatchPhase::Playing) { if (Host) { PC->HALStartMatch(); } return false; }
 			if (Host && !bSetup)
 			{
+				if (!HALGameFlow::Permissions(World,Own).bBallControl || !HALGameFlow::Permissions(World,Other).bBallControl
+					|| UHALAbilitySystemComponent::IsActorStunned(Own) || UHALAbilitySystemComponent::IsActorStunned(Other)
+					|| !Own->IsConfigurationValid() || !Other->IsConfigurationValid()) { return false; }
 				FPacketSimulationSettings Lag; Lag.PktLag=80; World->GetNetDriver()->SetPacketSimulationSettings(Lag);
 				auto* BallClass=bHomingFacing ? AHALHomingBall::StaticClass() : GetDefault<UHALDebugSettings>()->DefaultBallClass.LoadSynchronous();
 				if (!BallClass) { Test->AddError(TEXT("Missing configured ball class")); return true; }
@@ -92,7 +97,14 @@ namespace
 					const FVector Pickup=bHomingFacing ? P->GetActorLocation()+FVector(310,0,60) : Target.GetLocation()+FVector(120,30,0);
 					auto* B=World->SpawnActor<ABasicBallActor>(BallClass,Pickup,SpawnRotation,Spawn);
 					if (!B) { Test->AddError(TEXT("Failed to spawn the test ball")); return true; }
-					if (!bHomingFacing && !FHALBallRelativeNetworkAccess::Acquire(P->FindComponentByClass<UBallControlComponent>(),B)) { Test->AddError(TEXT("Native constrained capture failed")); return true; }
+					if (!bHomingFacing && !FHALBallRelativeNetworkAccess::Acquire(P->FindComponentByClass<UBallControlComponent>(),B))
+					{
+						Test->AddError(FString::Printf(TEXT("Constrained capture failed for %s: ball %s, state=%d seq=%u ready=%d permission=%d stun=%d locks=%.2f/%.2f now=%.2f carSim=%d ballSim=%d"),
+							*P->GetName(),*B->GetName(),int32(B->GetBallState()),B->GetBallStateSequence(),B->IsConfigurationValid(),HALGameFlow::Permissions(World,P).bBallControl,
+							UHALAbilitySystemComponent::IsActorStunned(P),B->GetBallRepState().GlobalPickupLockEndServerTime,B->GetBallRepState().ReacquireLockEndServerTime,
+							World->GetTimeSeconds(),Body->IsSimulatingPhysics(),B->GetPhysicsRoot()->IsSimulatingPhysics()));
+						return true;
+					}
 					if (P==Own) { OwnBall=B; } else { RemoteBall=B; }
 				}
 				SpawnTime=World->GetTimeSeconds(); bSetup=true;
@@ -168,7 +180,11 @@ namespace
 				{
 					const auto* Ball=CastChecked<ABasicBallActor>(View->GetOwner());
 					const auto Mode=View->GetVisualMode();
-					if (Ball->GetBallState()==EBasicBallState::Controlled && Mode!=EHALBallVisualMode::Relative && Mode!=EHALBallVisualMode::RelativeHold)
+					// This driver has not fired yet. The remote driver can already have fired on the host;
+					// its flight mode is entered only by a newer authoritative event beating possession replication.
+					const bool bRemoteRelease = View==Remote && Mode==EHALBallVisualMode::Flight && Ball->GetControlledBy()==Other;
+					if (Ball->GetBallState()==EBasicBallState::Controlled && Mode!=EHALBallVisualMode::Relative
+						&& Mode!=EHALBallVisualMode::RelativeHold && !bRemoteRelease)
 					{ bLostHeldDisplay=true; }
 				}
 			}
@@ -197,11 +213,16 @@ namespace
 				}
 				FHALPresentationTestAccess::StartLaunch(Own); bShot=true;
 			}
+			const auto ReleaseDisplayed = [](const UHALBallPresentationComponent& View, const ABasicBallActor& Ball)
+			{
+				return View.GetVisualMode()==EHALBallVisualMode::Physics || (View.GetVisualMode()==EHALBallVisualMode::Flight
+					&& View.GetFlightSample().Segment && View.GetFlightSample().StateSequence==Ball.GetBallStateSequence());
+			};
 			if (bShot && Elapsed>4 && OwnBall->GetBallState()!=EBasicBallState::Controlled && RemoteBall->GetBallState()!=EBasicBallState::Controlled
-				&& (Host || (Local->GetVisualMode()==EHALBallVisualMode::Physics && Remote->GetVisualMode()==EHALBallVisualMode::Physics)))
+				&& (Host || (ReleaseDisplayed(*Local,*OwnBall.Get()) && ReleaseDisplayed(*Remote,*RemoteBall.Get()))))
 			{
 				Test->TestTrue(TEXT("Both ball physics roots remain alive after launch"),OwnBall->GetPhysicsRoot()->IsSimulatingPhysics() && RemoteBall->GetPhysicsRoot()->IsSimulatingPhysics());
-				if (!Host) { Test->TestFalse(TEXT("Local mesh attachment restored after handoff"),OwnBall->GetVisualMesh()->IsUsingAbsoluteLocation()); }
+				if (!Host) { Test->TestEqual(TEXT("Only an active confirmed flight owns the released mesh"),OwnBall->GetVisualMesh()->IsUsingAbsoluteLocation(),Local->GetVisualMode()==EHALBallVisualMode::Flight); }
 				UE_LOG(LogTemp,Display,TEXT("HAL BallRelative smoke: Host=%d Complete=1 OwnSamples=%u RemoteSamples=%u OwnRelativeFrames=%u RemoteRelativeFrames=%u Resimulations=%d HostOutgoingLag=80ms"),
 					Host,Host ? Local->GetPublishedSampleCount():Local->GetReceivedSampleCount(),Host ? Remote->GetPublishedSampleCount():Remote->GetReceivedSampleCount(),
 					Local->GetRelativeDisplayFrames(),Remote->GetRelativeDisplayFrames(),Own->FindComponentByClass<UArcadeVehicleMovementComponent>()->GetResimulationRunCount());

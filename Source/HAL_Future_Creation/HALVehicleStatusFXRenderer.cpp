@@ -1,5 +1,7 @@
 #include "HALVehicleStatusFXRenderer.h"
 #include "Components/MeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
 #include "HALVehicleStatusFXComponent.h"
 #include "HALVehicleStatusFXDefinition.h"
 #include "HALStatusFXSurfaceLayout.h"
@@ -61,7 +63,7 @@ namespace
 void UHALVehicleStatusFXRenderer::RenderSurfaces(const TArray<FHALStatusFXRenderRequest>& Requests)
 {
 	check(IsInGameThread()); RejectedSurfaces = 0; LastError.Reset();
-	for (auto& O : Owners) { O.Generic = nullptr; }
+	for (auto& O : Owners) { O.Generic = nullptr; O.ShellMesh = nullptr; }
 	TArray<const FHALStatusFXRenderRequest*> Candidates;
 	for (const auto& R : Requests)
 	{
@@ -126,6 +128,7 @@ void UHALVehicleStatusFXRenderer::RenderSurfaces(const TArray<FHALStatusFXRender
 			}
 		}
 		Owner.Generic = MID;
+		Owner.ShellMesh = Lead->Recipe->ShellMesh; Owner.ShellBounds = Lead->Target.LocalBounds;
 		Owner.GenericTag = Lead->State.Tag;
 		Owner.GenericPriority = Lead->Recipe->SurfacePriority;
 		Owner.bGenericResidue = Lead->State.Phase == EHALStatusFXPhase::Residue;
@@ -145,17 +148,43 @@ void UHALVehicleStatusFXRenderer::ApplyAndPrune()
 	check(IsInGameThread());
 	for (auto& O : Owners)
 	{
-		if (!O.Mesh.IsValid()) { continue; }
+		if (!O.Mesh.IsValid()) { UpdateShell(O, false); continue; }
 		// Vehicle assembly can seed a new base overlay before it broadcasts a mesh rebind.
 		if (O.Mesh->GetOverlayMaterial() != O.Applied) { O.Original = O.Mesh->GetOverlayMaterial(); }
 		UMaterialInterface* Desired = O.Original;
 		if (O.Legacy) { Desired = O.Legacy; }
 		else if (ShouldUseShock(O)) { Desired = O.Shock; }
-		else if (O.Generic) { Desired = O.Generic; }
+		else if (O.Generic && !O.ShellMesh) { Desired = O.Generic; }
 		if (O.Mesh->GetOverlayMaterial() != Desired) { O.Mesh->SetOverlayMaterial(Desired); }
 		O.Applied = Desired;
+		// A shell takes the overlay's turn: it shows exactly when the generic recipe would have been the overlay.
+		UpdateShell(O, O.Generic && O.ShellMesh && !O.Legacy && !ShouldUseShock(O));
 	}
 	Owners.RemoveAll([](const auto& O) { return !O.Mesh.IsValid() || (!O.Legacy && !O.Shock && !O.Generic); });
+}
+
+void UHALVehicleStatusFXRenderer::UpdateShell(FHALStatusFXSurfaceOwner& O, bool bShow)
+{
+	const FBox Source = bShow ? O.ShellMesh->GetBoundingBox() : FBox(ForceInit);
+	if (!bShow || !Source.IsValid || !O.ShellBounds.IsValid || Source.GetExtent().GetMin() <= KINDA_SMALL_NUMBER)
+	{
+		if (O.Shell) { O.Shell->DestroyComponent(); O.Shell = nullptr; }
+		return;
+	}
+	if (!O.Shell)
+	{
+		O.Shell = NewObject<UStaticMeshComponent>(O.Mesh->GetOwner(), NAME_None, RF_Transient);
+		O.Shell->ComponentTags.Add(HALStatusFXRender::ShellTag);
+		O.Shell->SetCollisionEnabled(ECollisionEnabled::NoCollision); O.Shell->SetGenerateOverlapEvents(false);
+		O.Shell->SetCanEverAffectNavigation(false); O.Shell->SetCastShadow(false); O.Shell->bReceivesDecals = false;
+		// No bounds scale: it would also enlarge the local bounds the material fits its shape to.
+		O.Shell->SetupAttachment(O.Mesh.Get()); O.Shell->RegisterComponent();
+	}
+	if (O.Shell->GetStaticMesh() != O.ShellMesh) { O.Shell->SetStaticMesh(O.ShellMesh); }
+	// Stretch the mesh's box onto the target's box, in the target mesh's own space.
+	const FVector Scale = O.ShellBounds.GetExtent() / Source.GetExtent();
+	O.Shell->SetRelativeTransform(FTransform(FQuat::Identity, O.ShellBounds.GetCenter() - Source.GetCenter() * Scale, Scale));
+	for (int32 I = 0; I < O.Shell->GetNumMaterials(); ++I) { if (O.Shell->GetMaterial(I) != O.Generic) { O.Shell->SetMaterial(I, O.Generic); } }
 }
 
 bool UHALVehicleStatusFXRenderer::ShouldUseShock(const FHALStatusFXSurfaceOwner& O)

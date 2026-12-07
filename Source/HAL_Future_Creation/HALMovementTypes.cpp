@@ -1,6 +1,51 @@
 #include "HALMovementTypes.h"
 #include "Serialization/Archive.h"
 
+bool FHALOilSpinMotion::IsValid(bool bStamped) const
+{
+	if (!Sequence) { return *this == FHALOilSpinMotion{}; }
+	return FMath::IsWithinInclusive(FMath::Abs(SignedDegrees), 90.f, 540.f)
+		&& Seconds >= .25f && Seconds <= 2.f && HandbackSeconds >= .02f && HandbackSeconds <= Seconds
+		&& Frames >= 0 && Frames <= 6000 && StartFrame >= INDEX_NONE
+		&& (!bStamped || (StartFrame >= 0 && Frames > 0));
+}
+bool FHALOilSpinMotion::IsActive(int32 Frame) const
+{
+	return Sequence && StartFrame >= 0 && Frame >= StartFrame && int64(Frame) - StartFrame < Frames;
+}
+void FHALOilSpinMotion::Stamp(const FHALOilSpinMotion* Previous, int32 Frame, float FixedDeltaSeconds)
+{
+	if (!Sequence) { return; }
+	if (Previous && Previous->Sequence == Sequence) { StartFrame = Previous->StartFrame; Frames = Previous->Frames; return; }
+	StartFrame = Frame;
+	Frames = FixedDeltaSeconds > 0 ? FMath::Clamp(FMath::RoundToInt(Seconds / FixedDeltaSeconds), 1, 6000) : 0;
+}
+float FHALOilSpinMotion::DriverWeight(int32 Frame) const
+{
+	if (!IsActive(Frame)) { return 1.f; }
+	const float TimeLeft = float(Frames - (Frame - StartFrame)) * Seconds / Frames;
+	return FMath::SmoothStep(0.f, 1.f, 1.f - TimeLeft / HandbackSeconds);
+}
+float FHALOilSpinMotion::TargetYawRate(int32 Frame, float FixedDeltaSeconds) const
+{
+	if (!IsActive(Frame) || FixedDeltaSeconds <= 0) { return 0.f; }
+	// Exact step difference of a smooth turn angle. A full pass integrates to the authored angle.
+	const float A = float(Frame - StartFrame) / Frames;
+	const float B = float(Frame - StartFrame + 1) / Frames;
+	return FMath::DegreesToRadians(SignedDegrees) * (FMath::SmoothStep(0.f, 1.f, B) - FMath::SmoothStep(0.f, 1.f, A)) / FixedDeltaSeconds;
+}
+void FHALOilSpinMotion::Serialize(FArchive& Ar)
+{
+	bool bPresent = Sequence != 0;
+	Ar.SerializeBits(&bPresent, 1);
+	if (bPresent)
+	{
+		Ar << Sequence << SignedDegrees << Seconds << HandbackSeconds << StartFrame << Frames;
+		if (!Sequence) { Ar.SetError(); }
+	}
+	else if (Ar.IsLoading()) { *this = {}; }
+}
+
 bool FHALWaterJetDrive::IsValid(bool bStamped) const
 {
 	if (!Activation.IsValid()) { return *this == FHALWaterJetDrive{}; }
@@ -135,9 +180,10 @@ void FHALMovementAreaChannel::Serialize(FArchive& Ar)
 }
 bool FHALMovementSnapshot::IsValidValues() const
 {
-	return Epoch.IsValid() && Revision != 0 && DriveTuning.IsValid() && FMath::IsFinite(AccelerationScale) && FMath::IsFinite(SpeedScale)
+	return Epoch.IsValid() && Revision != 0 && OilSpin.IsValid(false) && DriveTuning.IsValid() && FMath::IsFinite(AccelerationScale) && FMath::IsFinite(SpeedScale)
 		&& FMath::IsFinite(GripScale) && AccelerationScale >= 0 && AccelerationScale <= 3
 		&& SpeedScale >= 0 && SpeedScale <= 3 && GripScale >= 0 && GripScale <= 3
+		&& FMath::IsWithinInclusive(BattleTopSteeringMultiplier, .5f, 2.f) && (bHandbrakeBlocked || BattleTopSteeringMultiplier == 1.f)
 		&& WaterJet.IsValid(false) && Overdrive.IsValidState(false) && SideShift.IsValid(false) && GravityDrive.IsValid(false) && Hook.IsValid(false) && AreaSway.IsValid() && (bHasAreaState || AreaSway.Amplitude == 0)
 		&& (!bHasAreaState || (AreaAcceleration.IsValid(false) && AreaSpeed.IsValid(false) && AreaGrip.IsValid(false)));
 }
@@ -152,6 +198,7 @@ bool FHALMovementSnapshot::IsValid() const
 			|| (Overdrive.StunFrame >= Overdrive.StartFrame && Overdrive.StunFrame <= EffectiveServerFrame))));
 	return IsValidValues() && GravityDrive.IsValid(true) && (!GravityDrive.Source.IsValid() || GravityDrive.StartFrame <= EffectiveServerFrame)
 		&& WaterJet.IsValid(true) && WaterJet.StartFrame <= EffectiveServerFrame
+		&& OilSpin.IsValid(true) && OilSpin.StartFrame <= EffectiveServerFrame
 		&& Hook.IsValid(true) && (!Hook.Activation.IsValid() || int64(Hook.StartFrame) <= int64(EffectiveServerFrame)+((Hook.bThrow||Hook.bSwing)?1:0))
 		&& SideShift.IsValid(true) && (!SideShift.Activation.IsValid()
 			|| int64(SideShift.StartFrame)<=int64(EffectiveServerFrame)+SideShift.StartLeadFrames)
@@ -162,17 +209,18 @@ bool FHALMovementSnapshot::IsValid() const
 }
 bool FHALMovementSnapshot::IsUnset() const
 {
-	return DriveTuning.Values.IsEmpty() && WaterJet == FHALWaterJetDrive{} && !Epoch.IsValid() && Revision == 0 && EffectiveServerFrame == INDEX_NONE
-		&& AccelerationScale == 1 && SpeedScale == 1 && GripScale == 1 && !bHasAreaState && !bControlsBlocked && !bHandbrakeBlocked
+	return DriveTuning.Values.IsEmpty() && WaterJet == FHALWaterJetDrive{} && OilSpin == FHALOilSpinMotion{} && !Epoch.IsValid() && Revision == 0 && EffectiveServerFrame == INDEX_NONE
+		&& AccelerationScale == 1 && SpeedScale == 1 && GripScale == 1 && BattleTopSteeringMultiplier == 1.f && !bHasAreaState && !bControlsBlocked && !bHandbrakeBlocked
 		&& Overdrive == FHALOverdriveMotion{} && SideShift == FHALSideShiftMotion{} && GravityDrive == FHALGravityDrive{} && Hook == FHALHookMotion{} && AreaSway == FHALMovementAreaSway{} && SwayStartFrame == INDEX_NONE && SwayPeriodFrames == 0 && SwayRampFrames == 0;
 }
 bool FHALMovementSnapshot::Equals(const FHALMovementSnapshot& Other) const
 {
-	return DriveTuning == Other.DriveTuning && WaterJet == Other.WaterJet && Epoch == Other.Epoch && Revision == Other.Revision && EffectiveServerFrame == Other.EffectiveServerFrame
+	return DriveTuning == Other.DriveTuning && WaterJet == Other.WaterJet && OilSpin == Other.OilSpin && Epoch == Other.Epoch && Revision == Other.Revision && EffectiveServerFrame == Other.EffectiveServerFrame
 		&& FMath::IsNearlyEqual(AccelerationScale, Other.AccelerationScale, 1.e-4f)
 		&& FMath::IsNearlyEqual(SpeedScale, Other.SpeedScale, 1.e-4f)
 		&& FMath::IsNearlyEqual(GripScale, Other.GripScale, 1.e-4f) && bHasAreaState == Other.bHasAreaState
 		&& bControlsBlocked == Other.bControlsBlocked && bHandbrakeBlocked == Other.bHandbrakeBlocked
+		&& BattleTopSteeringMultiplier == Other.BattleTopSteeringMultiplier
 		&& (!bHasAreaState || (AreaAcceleration.Equals(Other.AreaAcceleration)
 			&& AreaSpeed.Equals(Other.AreaSpeed) && AreaGrip.Equals(Other.AreaGrip)))
 		&& Overdrive == Other.Overdrive && SideShift == Other.SideShift && GravityDrive == Other.GravityDrive && Hook == Other.Hook && AreaSway == Other.AreaSway && SwayStartFrame == Other.SwayStartFrame
@@ -182,11 +230,14 @@ void FHALMovementSnapshot::Serialize(FArchive& Ar)
 {
 	Ar << Epoch << Revision << EffectiveServerFrame << AccelerationScale << SpeedScale << bControlsBlocked << GripScale << bHasAreaState;
 	Ar << bHandbrakeBlocked;
+	if (bHandbrakeBlocked) { Ar << BattleTopSteeringMultiplier; }
+	else if (Ar.IsLoading()) { BattleTopSteeringMultiplier = 1.f; }
 	Overdrive.Serialize(Ar);
 	SideShift.Serialize(Ar);
 	GravityDrive.Serialize(Ar);
 	Hook.Serialize(Ar);
 	WaterJet.Serialize(Ar);
+	OilSpin.Serialize(Ar);
 	bool bTuningValid = true;
 	DriveTuning.NetSerialize(Ar, nullptr, bTuningValid);
 	if (bHasAreaState) { AreaAcceleration.Serialize(Ar); AreaSpeed.Serialize(Ar); AreaGrip.Serialize(Ar); }
@@ -209,6 +260,7 @@ void FHALMovementSnapshot::Stamp(const FHALMovementSnapshot* Previous, int32 Fra
 	GravityDrive.Stamp(Previous ? &Previous->GravityDrive : nullptr, Frame, FixedDeltaSeconds);
 	Hook.Stamp(Previous ? &Previous->Hook : nullptr, Frame, FixedDeltaSeconds);
 	WaterJet.Stamp(Previous ? &Previous->WaterJet : nullptr, Frame, FixedDeltaSeconds);
+	OilSpin.Stamp(Previous && Previous->Epoch == Epoch ? &Previous->OilSpin : nullptr, Frame, FixedDeltaSeconds);
 	SwayStartFrame = INDEX_NONE;
 	SwayPeriodFrames = SwayRampFrames = 0;
 	if (!bHasAreaState) { return; }

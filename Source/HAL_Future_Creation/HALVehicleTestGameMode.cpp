@@ -14,8 +14,129 @@
 #include "Engine/OverlapResult.h"
 #include "EngineUtils.h"
 #include "GameFramework/PlayerStart.h"
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+#include "ArcadeVehicleMovementComponent.h"
+#include "HALHealthAttributeSet.h"
+#include "HALRoomComponent.h"
+#include "HAL/IConsoleManager.h"
+#include "Camera/CameraActor.h"
+#include "Camera/CameraComponent.h"
+#include "Engine/Console.h"
+#include "Engine/GameViewportClient.h"
+#include "TimerManager.h"
+#endif
 
 DEFINE_LOG_CATEGORY_STATIC(LogHALVehicleTest, Log, All);
+
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+namespace
+{
+	constexpr float AirborneLeadSeconds = .20f;
+
+	void FrameTestLaunch(AHALVehicleTestPlayerController& PC, const ATestVehiclePawn& Car,
+		const FVehicleImpactAction& Launch, const UHALVehicleRecallStyle& Style)
+	{
+		auto* Camera = PC.IsObservationCameraActive() ? PC.GetObservationCamera() : nullptr;
+		const auto* Body = Cast<UPrimitiveComponent>(Car.GetRootComponent());
+		if (!Camera || !Body) { return; }
+		PC.FinishCameraNavigation();
+
+		// Keep the chosen side angle. Fit the car and its upcoming arc into the vertical field of view.
+		const FVector Velocity = Body->GetPhysicsLinearVelocity();
+		const double Duration = AirborneLeadSeconds + Style.ImpactLead + Style.ScanSeconds;
+		const double UpSpeed = FMath::Max(Velocity.Z, double(Launch.MinimumUpwardSpeed));
+		const double Gravity = FMath::Abs(double(Car.GetWorld()->GetGravityZ()));
+		const double PeakTime = FMath::Min(Duration, UpSpeed / FMath::Max(1., Gravity));
+		FVector HalfTravel = (Velocity + Launch.DeltaVelocity) * (.5 * Duration);
+		HalfTravel.Z = .5 * PeakTime * (UpSpeed - .5 * Gravity * PeakTime);
+		int32 Width = 0, Height = 0;
+		PC.GetViewportSize(Width, Height);
+		const double Aspect = Width > 0 && Height > 0 ? double(Width) / Height : 16. / 9.;
+		const double HalfFov = FMath::DegreesToRadians(Camera->GetCameraComponent()->FieldOfView * .5);
+		const double FitAngle = FMath::Atan(FMath::Tan(HalfFov) / FMath::Max(1., Aspect));
+		const double Radius = Body->Bounds.SphereRadius + HalfTravel.Size();
+		const double Distance = FMath::Max(FVector::Dist(Camera->GetActorLocation(), Body->Bounds.Origin), Radius / FMath::Sin(FitAngle));
+		Camera->SetActorLocation(Body->Bounds.Origin + HalfTravel - Camera->GetActorForwardVector() * Distance);
+	}
+
+	FAutoConsoleCommandWithWorld TestAirKO(TEXT("hal.TestAirKO"),
+		TEXT("Launch your own car, recall it mid-roll, then respawn the same model in the solo vehicle test."),
+		FConsoleCommandWithWorldDelegate::CreateLambda([](UWorld* World)
+		{
+			auto* Mode = World && World->IsGameWorld() ? World->GetAuthGameMode<AHALVehicleTestGameMode>() : nullptr;
+			if (Mode) { Mode->PreviewAirKnockout(); }
+			else { UE_LOG(LogHALVehicleTest, Display, TEXT("hal.TestAirKO requires Play in a local vehicle test such as Fred_TestScene.")); }
+		}), ECVF_Cheat);
+}
+
+void AHALVehicleTestGameMode::PreviewAirKnockout()
+{
+	if (GetWorldTimerManager().TimerExists(AirKnockoutTimer)) { return; }
+	auto* PC = TestController.Get();
+	auto* Car = PC ? PC->GetPawn<ATestVehiclePawn>() : nullptr;
+	auto* PS = PC ? PC->GetPlayerState<AHALPlayerState>() : nullptr;
+	auto* State = GetGameState<AHALMatchGameState>();
+	auto* Move = Car ? Car->FindComponentByClass<UArcadeVehicleMovementComponent>() : nullptr;
+	if (!HasAuthority() || !PC || !PC->IsLocalController() || !Move || !PS || !State || !State->GetRecallStyle()
+		|| !Car->IsConfigurationValid() || !PS->GetHALAbilitySystemComponent()->IsHealthInitialized())
+	{
+		UE_LOG(LogHALVehicleTest, Display, TEXT("hal.TestAirKO: wait for the local test vehicle and its recall style to load."));
+		return;
+	}
+
+	const FVector Forward = FRotator(0., Car->GetActorRotation().Yaw, 0.).Vector();
+	const FVector Right = FVector::CrossProduct(FVector::UpVector, Forward);
+	FVehicleImpactAction Launch;
+	Launch.EventSequence = PS->GetVehicleLifecycle().ChangeSerial;
+	Launch.DeltaVelocity = Right * 340. + Forward * 100.; // cm/s, side hit with a little carry
+	Launch.bMinimumUpwardSpeed = true;
+	Launch.MinimumUpwardSpeed = 720.f;
+	Launch.bSetPlanarAngularVelocity = true;
+	Launch.PlanarAngularVelocity = Forward * 5.6 + Right * 1.2; // rad/s, roll with some pitch
+	if (!Move->QueueImpact(Launch))
+	{
+		UE_LOG(LogHALVehicleTest, Display, TEXT("hal.TestAirKO: the vehicle physics body is not ready yet."));
+		return;
+	}
+	if (auto* Viewport = GetWorld()->GetGameViewport(); Viewport && Viewport->ViewportConsole && Viewport->ViewportConsole->ConsoleActive())
+	{ Viewport->ViewportConsole->FakeGotoState(NAME_None); }
+
+	FrameTestLaunch(*PC, *Car, Launch, *State->GetRecallStyle());
+	// Let Chaos advance the actual pawn so the scan inherits this impact's airborne pose.
+	GetWorldTimerManager().SetTimer(AirKnockoutTimer, FTimerDelegate::CreateUObject(this,
+		&ThisClass::RecallAirborneTestCar, TWeakObjectPtr<ATestVehiclePawn>(Car)), AirborneLeadSeconds, false);
+}
+
+void AHALVehicleTestGameMode::RecallAirborneTestCar(TWeakObjectPtr<ATestVehiclePawn> LaunchedCar)
+{
+	auto* Car = LaunchedCar.Get();
+	auto* PC = TestController.Get();
+	auto* PS = PC ? PC->GetPlayerState<AHALPlayerState>() : nullptr;
+	auto* State = GetGameState<AHALMatchGameState>();
+	if (!Car || !PS || !State || PC->GetPawn() != Car) { return; }
+
+	// Fred normally keeps zero-HP cars drivable. Only this explicit local command forces a retirement.
+	PS->GetHALAbilitySystemComponent()->SetNumericAttributeBase(UHALHealthAttributeSet::GetCurrentHPAttribute(), 0.f);
+	const auto& Driver = PS->GetRoomData();
+	const double ScanEnd = State->StartVehicleRecall(*Car, Driver.PlayerKey, State->GetRoom()->GetData().RoundId);
+	if (ScanEnd < 0.)
+	{
+		UE_LOG(LogHALVehicleTest, Warning, TEXT("hal.TestAirKO: could not capture the car for the recall."));
+		return;
+	}
+
+	const TSubclassOf<ATestVehiclePawn> Model = Car->GetClass();
+	Car->RetireForVehicleTransition();
+	PC->UnPossess();
+	Car->Destroy();
+	const float RespawnDelay = FMath::Max(0., ScanEnd - State->GetServerWorldTimeSeconds()) + .45f;
+	GetWorldTimerManager().SetTimer(AirKnockoutTimer, FTimerDelegate::CreateWeakLambda(this, [this, Model]
+	{
+		auto* LocalPC = TestController.Get();
+		if (LocalPC && !LocalPC->GetPawn()) { ChangeTestVehicle(LocalPC, Model); }
+	}), RespawnDelay, false);
+}
+#endif
 
 bool AHALVehicleTestGameMode::IsTestWorld(const UWorld* World)
 { return World && World->GetAuthGameMode<AHALVehicleTestGameMode>()!=nullptr; }
@@ -111,6 +232,10 @@ bool AHALVehicleTestGameMode::ChangeTestVehicle(AHALVehicleTestPlayerController*
 	PC->FinishCameraNavigation();
 	if (!PS->ChangeVehicleAvatar(Next,PS->GetVehicleLifecycle().ChangeSerial+1))
 	{ Next->Destroy(); return Fail(TEXT("Vehicle lifecycle transition failed. Select again or restart Play; see Output Log.")); }
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+	// A manual selection wins over both pending stages of a preview.
+	GetWorldTimerManager().ClearTimer(AirKnockoutTimer);
+#endif
 	PC->StartSpot=Start;
 	TestController=PC;
 	TArray<AActor*> Retire;

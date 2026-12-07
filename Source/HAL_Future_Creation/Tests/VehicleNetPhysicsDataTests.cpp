@@ -91,6 +91,25 @@ bool FVehiclePhysicsHistorySerializationTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Expired history input releases steering"), Read.Input.Cmd.Steering, 0.0f);
 	TestFalse(TEXT("Expired history input releases handbrake"), Read.Input.Cmd.bHandbrake);
 
+	const int32 ClassicBytes = Buffer.Num();
+	Source.Input.Cmd.bScreenStick = true;
+	Source.Input.Cmd.ScreenStickSide = .32f;
+	Buffer.Reset();
+	{
+		FMemoryWriter Writer(Buffer);
+		Source.NetSerialize(Writer, nullptr, bSuccess);
+	}
+	TestEqual(TEXT("Only active screen steering adds a lateral sample"), Buffer.Num(), ClassicBytes + int32(sizeof(float)));
+	{
+		FMemoryReader Reader(Buffer);
+		Read.NetSerialize(Reader, nullptr, bSuccess);
+	}
+	TestTrue(TEXT("Server receives the screen stick flag"), bSuccess && Read.Input.Cmd.bScreenStick);
+	TestEqual(TEXT("Wheel correction survives independently"), Read.Input.Cmd.Steering, -.5f);
+	TestEqual(TEXT("Driver's skill side survives prediction replay"), Read.Input.Cmd.LateralIntent(), .32f);
+	Read.DecayData(1.f);
+	TestEqual(TEXT("Expired screen input releases skill direction too"), Read.Input.Cmd.LateralIntent(), 0.f);
+
 	FVehiclePhysicsHistoryState StateSource;
 	StateSource.ServerFrame = 456;
 	StateSource.State.Position = FVector(120.0, -45.0, 18.0);

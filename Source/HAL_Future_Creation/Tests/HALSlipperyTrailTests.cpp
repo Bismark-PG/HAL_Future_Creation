@@ -32,6 +32,13 @@ bool FHALSlipperyTrailGroundMeshTest::RunTest(const FString&)
 	TestTrue(TEXT("Future samples do not draw ahead of the synchronized clock"),
 		FMath::IsNearlyEqual(First.GetBounds().Max.X, 30., .001));
 
+	FHALSlipperyTrailShape ConstantWidth = Shape;
+	ConstantWidth.MaximumHalfWidth = ConstantWidth.InitialHalfWidth;
+	const auto Between = AHALSlipperyTrail::BuildGroundMesh(Path, ConstantWidth, Look, 1.5f, .5f);
+	TestTrue(TEXT("The visible edge advances halfway along the confirmed segment"), FMath::IsNearlyEqual(Between.GetBounds().Max.X, 180., .001));
+	const auto BeforeBreak = AHALSlipperyTrail::BuildGroundMesh(Path, ConstantWidth, Look, 1.5f, 1.25f);
+	TestTrue(TEXT("A future disconnected stroke never pulls the visible edge across the gap"), FMath::IsNearlyEqual(BeforeBreak.GetBounds().Max.X, 330., .001));
+
 	const auto Mesh = AHALSlipperyTrail::BuildGroundMesh(Path, Shape, Look, 1.5f);
 	TestTrue(TEXT("Linked and disconnected sections produce valid triangles"), Mesh.CheckValidity());
 	const auto* UV = Mesh.Attributes()->PrimaryUV();
@@ -73,6 +80,34 @@ bool FHALSlipperyTrailGroundMeshTest::RunTest(const FString&)
 	Look.DissolveSeconds = 0;
 	TestEqual(TEXT("Zero visual retirement preserves immediate removal"),
 		AHALSlipperyTrail::BuildGroundMesh(Path, Shape, Look, Shape.LifetimeSeconds).TriangleCount(), 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALSlipperyTrailClientPathTest, "HAL.FutureCreation.SlipperyTrail.ClientPathDelivery",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FHALSlipperyTrailClientPathTest::RunTest(const FString&)
+{
+	TArray<FHALSlipperyTrailPoint> Authority;
+	for (int32 Index = 0; Index < 6; ++Index)
+	{
+		auto& Point = Authority.AddDefaulted_GetRef();
+		Point.Ground = FVector(Index * 100., 0., 0.);
+		Point.EmissionAge = .1f * Index;
+		Point.bLinked = Index != 0 && Index != 4; // Portal between samples 3 and 4.
+	}
+	const TConstArrayView<FHALSlipperyTrailPoint> All(Authority);
+	FHALSlipperyTrailClientPath Client;
+	TestFalse(TEXT("A window before origin waits for the anchor"), Client.Merge(2, All.Slice(2, 4)));
+	TestTrue(TEXT("The first point reveals newer received strokes"), Client.Merge(0, All.Left(1)));
+	const auto& Drawn = Client.GetPoints();
+	if (!TestEqual(TEXT("Only received points are shown"), Drawn.Num(), 5)) { return false; }
+	TestFalse(TEXT("Lost section isn't bridged"), Drawn[1].bLinked);
+	TestTrue(TEXT("Newer confirmed section stays visible"), Drawn[2].bLinked);
+	TestTrue(TEXT("Regular history fills the missing point"), Client.Merge(0, All));
+	if (!TestEqual(TEXT("Whole cast is recovered"), Drawn.Num(), 6)) { return false; }
+	TestTrue(TEXT("Recovered neighboring samples connect"), Drawn[2].bLinked);
+	TestFalse(TEXT("A portal break survives backfill"), Drawn[4].bLinked);
+	TestFalse(TEXT("Delayed duplicate cannot replay an old stroke"), Client.Merge(2, All.Slice(2, 2)));
 	return true;
 }
 
@@ -196,6 +231,44 @@ bool FHALSlipperyTrailSwayTest::RunTest(const FString&)
 		Received.Query(130, Replay) && Replay.Equals(Change) && Replay.EvaluateSway(130, FullSpeed) < -4.99f);
 	TestTrue(TEXT("Wire exit clears sway without clearing the grip curve"),
 		Received.Query(135, Replay) && Replay.Equals(Leave));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALOilSpinReplayTest, "HAL.FutureCreation.SlipperyTrail.OilSpinReplay",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FHALOilSpinReplayTest::RunTest(const FString&)
+{
+	constexpr float Step = 1.f / 60.f;
+	for (const float Angle : {-360.f, 360.f})
+	{
+		FHALMovementSnapshot Enter;
+		Enter.Epoch = FGuid::NewGuid(); Enter.Revision = 1;
+		Enter.bHasAreaState = true; Enter.AreaGrip.Target = .3f;
+		Enter.OilSpin.Sequence = 1; Enter.OilSpin.SignedDegrees = Angle;
+		Enter.OilSpin.Seconds = .75f; Enter.OilSpin.HandbackSeconds = .15f;
+		Enter.Stamp(nullptr, 100, Step);
+		auto Exit = Enter;
+		Exit.Revision++; Exit.AreaGrip.Target = 1;
+		Exit.Stamp(&Enter, 102, Step);
+		TestEqual(TEXT("A narrow strip cannot truncate or restart a turn"), Exit.OilSpin.StartFrame, 100);
+		TestEqual(TEXT("Driver control is fully suppressed initially"), Exit.OilSpin.DriverWeight(120), 0.f);
+		TestTrue(TEXT("Steering progressively returns in the last 150 ms"), Exit.OilSpin.DriverWeight(141) > 0.f && Exit.OilSpin.DriverWeight(141) < 1.f);
+		TestEqual(TEXT("Full control returns at expiry"), Exit.OilSpin.DriverWeight(145), 1.f);
+		float Turn = 0;
+		for (int32 Frame = 100; Frame < 145; ++Frame) { Turn += FMath::RadiansToDegrees(Exit.OilSpin.TargetYawRate(Frame, Step) * Step); }
+		TestTrue(TEXT("Yaw curve integrates to one signed revolution"), FMath::IsNearlyEqual(Turn, Angle, .01f));
+		auto Next = Exit; Next.Revision++; Next.OilSpin.Sequence++;
+		Next.Stamp(&Exit, 190, Step);
+		TestEqual(TEXT("Second event starts on its own frame"), Next.OilSpin.StartFrame, 190);
+		FHALMovementTimeline Timeline;
+		Timeline.Append(Enter, 150); Timeline.Append(Exit, 150); Timeline.Append(Next, 150);
+		TArray<uint8> Bytes;
+		{ FMemoryWriter Writer(Bytes); TestTrue(TEXT("Write oil spin timeline"), Timeline.Serialize(Writer)); }
+		FHALMovementTimeline Received;
+		{ FMemoryReader Reader(Bytes); TestTrue(TEXT("Read oil spin timeline"), Received.Serialize(Reader)); }
+		FHALMovementSnapshot Replay;
+		TestTrue(TEXT("Late receipt reconstructs the turn through the oil exit"), Received.Query(121, Replay) && Replay.Equals(Exit));
+	}
 	return true;
 }
 #endif

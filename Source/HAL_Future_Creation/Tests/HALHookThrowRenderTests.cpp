@@ -10,6 +10,7 @@
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "Engine/SceneCapture2D.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -54,6 +55,18 @@ bool FHALHookMetalRenderTest::RunTest(const FString&)
 		TArray<FColor> Pixels; Target->GameThread_GetRenderTargetResource()->ReadPixels(Pixels);
 		TestTrue(TEXT("Real render proof saved"),FFileHelper::CreateBitmap(*(Directory/Name),1024,512,Pixels.GetData())); return Pixels;
 	};
+	const auto LinkReachesSocket=[&]()
+	{
+		FTransform Link;
+		const int32 Last=H->Chain->GetInstanceCount()-1;
+		if (Last<0 || !H->Chain->GetInstanceTransform(Last,Link,true)) { return false; }
+		const FVector Socket=H->Hook->GetComponentTransform().TransformPosition(C->FX.HookChainOffset);
+		// Compare to the rendered link's longitudinal reach at its actual scale.
+		const double LinkReach=C->FX.ChainMesh->GetBounds().BoxExtent.X*Link.GetScale3D().X;
+		return FVector::Dist(Link.GetLocation(),Socket)<=LinkReach;
+	};
+	Sample(C->FX.EnterSeconds*.6,TEXT("Hook_Growing.bmp"));
+	TestTrue(TEXT("Growing head and chain share the same scaled socket"),LinkReachesSocket());
 	const auto Outbound=Sample(.5,TEXT("Hook_Outbound.bmp"));
 	TestTrue(TEXT("Actual ISM chain and hook rendered"),H->Chain->GetInstanceCount()>30&&H->Hook->GetStaticMesh()!=nullptr);
 	int32 Visible=0,Dark=0,Mid=0,Light=0;
@@ -65,8 +78,7 @@ bool FHALHookMetalRenderTest::RunTest(const FString&)
 	Captured->SetActorLocation(FVector(500,0,100)); Sample(.8,TEXT("Hook_Swing_A.bmp")); const FVector Before=H->Hook->GetComponentLocation();
 	Captured->SetActorLocationAndRotation(FVector(350,350,100),FRotator(0,30,0)); Sample(.9,TEXT("Hook_Swing_B.bmp"));
 	TestTrue(TEXT("Rendered hook follows the real target attachment during the full swing"),FVector::Dist(H->Hook->GetComponentLocation(),Captured->GetActorTransform().TransformPosition(H->State.TargetOffset))<.1&&FVector::Dist(Before,H->Hook->GetComponentLocation())>300);
-	FTransform LastLink; H->Chain->GetInstanceTransform(H->Chain->GetInstanceCount()-1,LastLink,true);
-	TestTrue(TEXT("The actual rendered chain stays connected to the moving head"),FVector::Dist(LastLink.GetLocation(),H->Hook->GetComponentLocation())<120);
+	TestTrue(TEXT("The actual rendered chain stays connected to the moving socket"),LinkReachesSocket());
 	H->State.Target=nullptr;
 	H->State.Phase=EHALHookPhase::Returning; H->State.Point=H->Outlet()+FVector(1000,0,0);
 	Sample(.1,TEXT("Hook_Returning.bmp")); TestTrue(TEXT("Reel-in retracts physical-looking links"),H->Chain->GetInstanceCount()<Count);
@@ -79,7 +91,7 @@ bool FHALHookMetalRenderTest::RunTest(const FString&)
 	FAssetCompilingManager::Get().FinishAllCompilation();
 	const FVector Point(200,0,140);
 	H->State.Phase=EHALHookPhase::Choosing;
-	H->State.Point=Point-FVector::ForwardVector*C->Rules.HitRadius;
+	H->State.Point=Point;
 	auto* Burst=H->SpawnCaptureSparks(Point,-FVector::ForwardVector,Sparks);
 	if(!TestNotNull(TEXT("Capture spawns Niagara at the surface"),Burst)) { return false; }
 	TestTrue(TEXT("Sparks start at the contact point"),Burst->GetComponentLocation().Equals(Point,.1));

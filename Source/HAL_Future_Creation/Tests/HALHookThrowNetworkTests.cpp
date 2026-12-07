@@ -2,6 +2,7 @@
 #include "Misc/AutomationTest.h"
 #include "HALVehicleAbilityTestSupport.h"
 #include "../HALHookThrow.h"
+#include "../HALHookDirectionPromptWidget.h"
 #include "../HALHookThrowAbility.h"
 #include "../HALHookComponent.h"
 #include "../HALMatchGameMode.h"
@@ -12,6 +13,7 @@
 #include "../ArcadeVehicleMovementComponent.h"
 #include "../VehicleHealthComponent.h"
 #include "Components/BoxComponent.h"
+#include "Blueprint/WidgetBlueprintLibrary.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -44,6 +46,7 @@ namespace
 		FAutomationTestBase* Test; double Deadline=FPlatformTime::Seconds()+120,Done=-1,PlacedAt=-1,Attempt=-1,ChoiceAt=-1,ThrowAt=-1,InterruptedAt=-1,Swing2At=-1;
 		bool Named=false,Floor=false,Placed=false,SawHook=false,SawTargetStun=false,SawOwnStun=false,SawThrow=false,Interrupted=false;
 		bool SawSwing=false,SawDetach=false,CheckedContinuity=false,AcknowledgedThrow=false; FVector Attachment=FVector::ZeroVector,LastSwingVelocity=FVector::ZeroVector;
+		bool SawLocalPrompt=false,WaitForReset=false;
 		int32 Stage=0; FGuid Choice,ObservedHook,FollowActivation; float InitialHP=-1,MinimumThrowY=0;
 	public:
 		explicit FHookNetworkRun(FAutomationTestBase* T):Test(T) {}
@@ -77,12 +80,19 @@ namespace
 				for(auto* P:{Source,Target})
 				{
 					P->SetActorLocationAndRotation(FVector(P==Source?20000:20750,0,155),FRotator::ZeroRotator,false,nullptr,ETeleportType::TeleportPhysics);
-					auto* B=CastChecked<UPrimitiveComponent>(P->GetRootComponent()); B->SetPhysicsLinearVelocity(FVector::ZeroVector); B->SetPhysicsAngularVelocityInRadians(FVector::ZeroVector); P->ForceNetUpdate();
+					auto* B=CastChecked<UPrimitiveComponent>(P->GetRootComponent()); B->SetPhysicsLinearVelocity(FVector::ZeroVector); B->SetPhysicsAngularVelocityInRadians(FVector::ZeroVector); B->WakeAllRigidBodies(); P->ForceNetUpdate();
 				}
 				PlacedAt=Now; Placed=true;
 			};
 			if(Host&&!Placed) { Place(); }
 			auto* H=Source->FindComponentByClass<UHALHookComponent>()->GetOwnedHook();
+			auto HasPrompt=[&]()
+			{
+				TArray<UUserWidget*> Widgets;
+				UWidgetBlueprintLibrary::GetAllWidgetsOfClass(W,Widgets,UHALHookDirectionPromptWidget::StaticClass(),true);
+				return Widgets.ContainsByPredicate([PC](const UUserWidget* Widget){ return Widget->GetOwningPlayer()==PC; });
+			};
+			if (IsValid(H) && H->GetPhase()==EHALHookPhase::Choosing) { SawLocalPrompt |= HasPrompt(); }
 			if(IsValid(H)&&ObservedHook!=H->GetActivation())
 			{ ObservedHook=H->GetActivation(); Test->AddInfo(FString::Printf(TEXT("Hook network observed Host=%d Stage=%d Local=%d Phase=%d Activation=%s"),Host,Stage,Source->IsLocallyControlled(),int32(H->GetPhase()),*ObservedHook.ToString())); }
 			if(TargetASC->IsStunned()&&!SawTargetStun)
@@ -117,7 +127,13 @@ namespace
 				{ if(FParse::Param(FCommandLine::Get(),TEXT("HALHookNetTrace"))) { GEngine->Exec(W,TEXT("Log LogNetTraffic VeryVerbose")); } PC->SetName(TEXT("HAL_Hook_Round1")); Stage=1; }
 				if(Stage==1&&SawTargetStun&&!IsValid(H)&&FParse::Param(FCommandLine::Get(),TEXT("HALHookNetTrace"))) { GEngine->Exec(W,TEXT("Log LogNetTraffic Warning")); }
 				if(Stage==1&&SawThrow&&!IsValid(H)&&Now-ThrowAt>1&&Other->GetPlayerState()->GetPlayerName()==TEXT("HAL_Hook_ThrownC"))
-				{ Place(); PC->SetName(TEXT("HAL_Hook_Round2")); Stage=2; }
+				{ Place(); PC->SetName(TEXT("HAL_Hook_Reset2")); WaitForReset=true; Stage=2; }
+				// Let both predicted bodies settle at the reset pose before the second cast.
+				if(Stage==2&&WaitForReset&&Other->GetPlayerState()->GetPlayerName()==TEXT("HAL_Hook_Set2")&&Now-PlacedAt>.85)
+				{
+					Test->AddInfo(FString::Printf(TEXT("Second cast settled source=%s target=%s"),*Source->GetActorLocation().ToString(),*Target->GetActorLocation().ToString()));
+					PC->SetName(TEXT("HAL_Hook_Round2")); WaitForReset=false;
+				}
 				if(Stage==2&&IsValid(H)&&H->GetPhase()==EHALHookPhase::Swinging&&Swing2At<0) { Swing2At=Now; }
 				if(Stage==2&&IsValid(H)&&H->GetPhase()==EHALHookPhase::Swinging&&Swing2At>=0&&Now-Swing2At>.1&&!Interrupted)
 				{
@@ -131,6 +147,7 @@ namespace
 					Test->TestTrue(TEXT("Client direction RPC produced real authority sideways displacement"),SawHook&&SawTargetStun&&SawThrow);
 					Test->TestTrue(TEXT("Connected swing and momentum-preserving detach observed"),SawSwing&&SawDetach&&CheckedContinuity);
 					Test->TestTrue(TEXT("External Stun interrupted the second capture"),Interrupted&&SawOwnStun);
+					Test->TestFalse(TEXT("The captured player's viewport never receives steering prompts"),SawLocalPrompt||HasPrompt());
 					Test->TestFalse(TEXT("Caster action lock cleaned"),SourceASC->HasMatchingGameplayTag(HALGameplayTags::State_HookCasting));
 					Test->TestEqual(TEXT("No hook damage"),V->FindComponentByClass<UVehicleHealthComponent>()->GetCurrentHP(),InitialHP); Done=FPlatformTime::Seconds();
 				}
@@ -141,6 +158,7 @@ namespace
 				// the first detach. Property groups can arrive in different packets.
 				if(Stage==1&&SawThrow&&!AcknowledgedThrow) { PC->SetName(TEXT("HAL_Hook_ThrownC")); AcknowledgedThrow=true; }
 				const FString Name=Other->GetPlayerState()->GetPlayerName();
+				if(Name==TEXT("HAL_Hook_Reset2")&&!WaitForReset) { Place(); PC->SetName(TEXT("HAL_Hook_Set2")); WaitForReset=true; }
 				const int32 Round=Name==TEXT("HAL_Hook_Round1")?1:Name==TEXT("HAL_Hook_Round2")?2:0;
 				if(Round>Stage&&FMath::Abs(Source->GetActorLocation().X-20000)<100&&Now-Attempt>.5&&AHALHookThrow::CanStart(*Source))
 				{ const bool Requested=Source->RequestPrimarySkill(); Test->AddInfo(FString::Printf(TEXT("Hook client request Round=%d Requested=%d"),Round,Requested)); if(Requested) { Stage=Round; } Attempt=Now; }
@@ -153,6 +171,8 @@ namespace
 				{
 					Test->AddInfo(FString::Printf(TEXT("Hook client minimum lateral position=%.2f cm"),MinimumThrowY));
 					Test->TestTrue(TEXT("Owner sees replicated hook"),SawHook);
+					Test->TestTrue(TEXT("Casting client receives the direction prompt"),SawLocalPrompt);
+					Test->TestFalse(TEXT("Interrupted cast removes the direction prompt"),HasPrompt());
 					Test->TestTrue(TEXT("Observer sees captured target Stun"),SawTargetStun);
 					Test->TestTrue(TEXT("Owner sees external interruption Stun"),SawOwnStun);
 					Test->TestTrue(TEXT("Observer sees real directional displacement after capture"),SawThrow);

@@ -9,11 +9,6 @@
 #include "TestVehiclePawn.h"
 #include "VehicleHealthComponent.h"
 
-UHALSlipperyTrailConfig::UHALSlipperyTrailConfig()
-{
-	Handling.Sway.Amplitude = 5.f;
-}
-
 bool UHALSlipperyTrailConfig::Validate(FString& Error) const
 {
 	const auto InRange = [](float Value, float Min, float Max) { return Value >= Min && Value <= Max; };
@@ -25,7 +20,7 @@ bool UHALSlipperyTrailConfig::Validate(FString& Error) const
 	}
 	if (!InRange(Emission.UpdateInterval, .02f, .2f) || !InRange(Emission.SampleSpacing, 10, 250)
 		|| !InRange(Emission.MaximumLinkDistance, Emission.SampleSpacing, 1500)
-		|| !InRange(Emission.MaximumPoints, 1, 256) || !InRange(Emission.TailOffset, 0, 300)
+		|| !InRange(Emission.MaximumPoints, 1, FHALSlipperyTrailEmission::PointLimit) || !InRange(Emission.TailOffset, 0, 300)
 		|| !InRange(Emission.GroundProbeDepth, 20, 350) || !InRange(Emission.MinimumGroundNormalZ, .1f, 1.f)
 		|| !InRange(Shape.GroundHeightTolerance, 5, 200))
 	{
@@ -35,7 +30,7 @@ bool UHALSlipperyTrailConfig::Validate(FString& Error) const
 	if (!InRange(Shape.InitialHalfWidth, 20, 1000) || !InRange(Shape.MaximumHalfWidth, Shape.InitialHalfWidth, 1200)
 		|| !InRange(Shape.ExpansionSeconds, .05f, 30.f) || !InRange(Shape.OutlineLift, 0, 30)
 		|| !InRange(Shape.OutlineThickness, .5f, 10.f) || !InRange(Handling.LateralGripMultiplier, 0, 1)
-		|| !InRange(Handling.RecoverySeconds, 0, 10) || !Handling.Sway.IsValid())
+		|| !InRange(Handling.RecoverySeconds, 0, 10))
 	{
 		Error = TEXT("Use finite shape/handling/outline values in the editor ranges. Maximum Half Width must be at least Initial Half Width.");
 		return false;

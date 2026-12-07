@@ -20,6 +20,11 @@ struct HAL_FUTURE_CREATION_API FVehicleInputCmd
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Vehicle Input")
 	float Steering = 0.0f;
 
+	/** With screen steering the wheel correction and the driver's deliberate lateral input can differ. */
+	UPROPERTY() bool bScreenStick = false;
+	UPROPERTY() float ScreenStickSide = 0.f;
+	float LateralIntent() const { return bScreenStick ? ScreenStickSide : Steering; }
+
 	/** Forward throttle input in the range [0, 1]. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Vehicle Input")
 	float Throttle = 0.0f;
@@ -45,6 +50,7 @@ struct HAL_FUTURE_CREATION_API FVehicleInputCmd
 	void Sanitize()
 	{
 		Steering = FMath::IsFinite(Steering) ? FMath::Clamp(Steering, -1.0f, 1.0f) : 0.0f;
+		ScreenStickSide = bScreenStick && FMath::IsFinite(ScreenStickSide) ? FMath::Clamp(ScreenStickSide,-1.f,1.f) : 0.f;
 		Throttle = FMath::IsFinite(Throttle) ? FMath::Clamp(Throttle, 0.0f, 1.0f) : 0.0f;
 		Brake = FMath::IsFinite(Brake) ? FMath::Clamp(Brake, 0.0f, 1.0f) : 0.0f;
 	}

@@ -13,11 +13,15 @@ struct FHALCameraTarget
 	FVector Position = FVector::ZeroVector;
 	float Weight = 0, ZoomInfluence = 0;
 	FString Label;
+	/** Only the designated primary ball outside the local vehicle's possession affects rear framing. */
+	bool bProtectRearBall = false;
 };
 struct FHALCameraState
 {
 	FVector AutoFocus = FVector::ZeroVector, PreviousOwn = FVector::ZeroVector;
 	FVector2D ManualOffset = FVector2D::ZeroVector;
+	FVector2D FilteredDriveVelocity = FVector2D::ZeroVector;
+	double RearBallInfluence = 0;
 	float Distance = 0, IdleSeconds = 0;
 	bool bSeeded = false;
 	uint8 InputDevice = 0; // 0 none, 1 mouse, 2 gamepad
@@ -53,5 +57,6 @@ namespace HALCamera
 	HAL_FUTURE_CREATION_API float RequiredDistance(const UHALCameraConfig& Config, const FVector& Focus, const FVector& Point, float Aspect);
 	HAL_FUTURE_CREATION_API FHALCameraFrame Advance(const UHALCameraConfig& Config, const FVector& Own,
 		const TArray<FHALCameraTarget>& Targets, const FVector2D& Viewport, float DeltaSeconds,
-		const FVector2D& MouseDelta, const FVector2D& Stick, bool bAcceptInput, bool bDynamic, FHALCameraState& State);
+		const FVector2D& MouseDelta, const FVector2D& Stick, bool bAcceptInput, bool bDynamic, FHALCameraState& State,
+		const FVector& OwnVelocity = FVector::ZeroVector);
 }

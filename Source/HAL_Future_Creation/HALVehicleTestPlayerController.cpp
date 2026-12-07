@@ -1,4 +1,5 @@
 #include "HALVehicleTestPlayerController.h"
+#include "HALDrivingControls.h"
 
 #include "HALVehicleTestGameMode.h"
 #include "HALDynamicCameraComponent.h"
@@ -92,6 +93,10 @@ namespace
 								.Text_Lambda([this]{ const auto* PC=Controller.Get(); return FText::FromString(PC && PC->IsObservationCameraActive()?TEXT("Switch to vehicle camera [F2]"):TEXT("Switch to observation camera [F2]")); })
 								.OnClicked_Lambda([this]{ if (auto* PC=Controller.Get()) { PC->ToggleTestCamera(); } return FReply::Handled(); })]
 							+SVerticalBox::Slot().AutoHeight().Padding(0,0,0,8)
+							[SNew(SButton).Tag(TEXT("HALVehicleTest.DrivingMode")).IsFocusable(false)
+								.Text_Lambda([this]{ auto* Options=UHALDrivingControls::For(Controller.Get()); return Options ? Options->OptionLabel() : FText::GetEmpty(); })
+								.OnClicked_Lambda([this]{ if (auto* Options=UHALDrivingControls::For(Controller.Get())) { Options->Toggle(); } return FReply::Handled(); })]
+							+SVerticalBox::Slot().AutoHeight().Padding(0,0,0,8)
 							[SNew(SButton).Tag(TEXT("HALVehicleTest.Focus")).IsFocusable(false).Text(FText::FromString(TEXT("Focus vehicle from the side")))
 								.OnClicked_Lambda([this]{ if (auto* PC=Controller.Get()) { if (!PC->IsObservationCameraActive()) { PC->ToggleTestCamera(); } else { PC->FocusObservationCamera(); } } return FReply::Handled(); })]
 							+SVerticalBox::Slot().AutoHeight().Padding(0,0,0,8)
@@ -149,8 +154,9 @@ void AHALVehicleTestPlayerController::BeginPlay()
 
 void AHALVehicleTestPlayerController::SetupInputComponent()
 {
-	// The local test panel owns UI input; do not register HAL's room-menu bindings.
+	// Fred uses its own camera and test tools, plus the same local menu keys as the arena.
 	APlayerController::SetupInputComponent();
+	BindLocalMenuKeys();
 #if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
 	InputComponent->BindKey(EKeys::F6,IE_Pressed,this,&ThisClass::HALDriveTuner);
 	InputComponent->BindKey(EKeys::F5,IE_Pressed,this,&ThisClass::HALDriveCompare);
@@ -190,8 +196,11 @@ bool AHALVehicleTestPlayerController::AllowsVehicleCameraMouseInput(const AContr
 
 void AHALVehicleTestPlayerController::TickActor(float Dt,ELevelTick TickType,FActorTickFunction& ThisTickFunction)
 {
-	// Engine ticking still dispatches PlayerTick/input; the match-spectator update is intentionally excluded.
+	// A solo test has no match roster. Only run the camera handoff while its own car is being recalled.
 	APlayerController::TickActor(Dt,TickType,ThisTickFunction);
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+	if (!GetPawn() && IsWatchingElimination()) { UpdateRoundSpectator(Dt); }
+#endif
 }
 
 void AHALVehicleTestPlayerController::PostSeamlessTravel()
@@ -292,7 +301,14 @@ void AHALVehicleTestPlayerController::FocusObservationCamera()
 }
 
 void AHALVehicleTestPlayerController::OnPossess(APawn* NewPawn)
-{ Super::OnPossess(NewPawn); RefreshTestView(); }
+{
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+	ClearRoundSpectator();
+	bAutoManageActiveCameraTarget = false;
+#endif
+	Super::OnPossess(NewPawn);
+	RefreshTestView();
+}
 
 void AHALVehicleTestPlayerController::RefreshTestView()
 {

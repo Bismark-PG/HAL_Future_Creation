@@ -39,6 +39,7 @@ public:
 		UPhysicsConstraintComponent* InBallConstraint);
 
 	bool LaunchHeldBall(FVector& OutRecoilDeltaVelocity);
+	bool GetNormalShotVelocity(FVector& OutVelocity) const;
 	bool LaunchBattleTopHeldBall(float LaunchSpeed);
 	bool LaunchSkillHeldBall(float LaunchSpeed);
 	bool LaunchWaterJetHeldBall(class AHALWaterCannon& Source, ABasicBallActor& Contact, const FVector& Velocity);
@@ -59,8 +60,8 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Ball Control|State")
 	ABasicBallActor* GetHeldBall() const { return HeldBall; }
 
-	/** Read-only target for the remote ball's collisionless presentation follower. */
-	bool GetControlTargetWorldTransform(FTransform& OutTransform) const;
+	/** Includes the given ball's nose clearance. Omitting the ball returns the authored mount. */
+	bool GetControlTargetWorldTransform(FTransform& OutTransform, const ABasicBallActor* Ball = nullptr) const;
 
 protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Ball Control|Acquisition", meta = (ClampMin = "0.0", Units = "cm"))
@@ -135,6 +136,7 @@ private:
 	friend struct FHALRecoveryTestAccess;
 	friend struct FHALBattleTopTestAccess;
 	friend struct FHALBallRelativeNetworkAccess;
+	friend struct FHALCaptureOnsetFixture;
 	friend class FHALMatchBallLifecycleTest;
 #endif
 	void EvaluateBallControl();
@@ -145,6 +147,7 @@ private:
 	friend struct FHALWaterCannonTestAccess;
 #endif
 	void ConfigureConstraint(ABasicBallActor* Ball);
+	FVector GetControlTargetLocation(const ABasicBallActor* Ball) const;
 	void ReleaseConstraint();
 	void ReleaseHeldBall(const FVector& ReleaseDirection, bool bApplyReleaseImpulse, FName Reason = NAME_None);
 	bool LaunchHeldBallWithVelocity(const FVector& InitialVelocity);

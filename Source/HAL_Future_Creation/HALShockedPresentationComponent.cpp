@@ -53,7 +53,7 @@ namespace HALShockedOverlay
 	/** Mesh is a candidate when it is a drawn body part, not the hidden physics root. */
 	static bool IsOverlayTarget(const UMeshComponent& Mesh, const USceneComponent* Root)
 	{
-		if (&Mesh == Root || Mesh.bHiddenInGame || !Mesh.GetVisibleFlag()) { return false; }
+		if (&Mesh == Root || Mesh.bHiddenInGame || !Mesh.GetVisibleFlag() || Mesh.ComponentHasTag(HALStatusFXRender::ShellTag)) { return false; }
 		if (const UStaticMeshComponent* Static = Cast<UStaticMeshComponent>(&Mesh)) { return Static->GetStaticMesh() != nullptr; }
 		if (const USkeletalMeshComponent* Skeletal = Cast<USkeletalMeshComponent>(&Mesh)) { return Skeletal->GetSkeletalMeshAsset() != nullptr; }
 		return false;

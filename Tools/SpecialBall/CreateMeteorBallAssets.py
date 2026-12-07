@@ -241,7 +241,7 @@ def seed():
                       ('marker_core',core),('marker_jaws',jaws),('marker_size',96.),('core_color',u.LinearColor(*CORE,1.)),
                       ('current_color',u.LinearColor(*CURRENT,1.)),('corona_color',u.LinearColor(*CORONA,1.)),
                       ('glow',1.25),('surface_flow_speed',.8),('arrival_seconds',.62),('expiration_seconds',.65),
-                      ('impact_seconds',.80),('ready_for_use',True)]:
+                      ('fall_seconds',.75),('damage_radius',650.),('impact_seconds',.80),('ready_for_use',True)]:
         ball.set_editor_property(key,value)
     save(ball)
     return ball

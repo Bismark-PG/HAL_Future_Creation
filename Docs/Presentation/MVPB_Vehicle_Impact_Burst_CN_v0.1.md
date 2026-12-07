@@ -1,7 +1,7 @@
 # MVP-B 车辆受击漫画打击特效（Impact Burst）v0.1
 
 > 一句话：**每一次被权威接受的撞击，都会在真正的接触点上画一记漫画爆点，力道越强爆点越大、尖刺越多、颜色越烫。**
-> 全程程序化——没有贴图、没有图集、没有 Niagara，整个造型由一个 Custom HLSL 节点从精灵 UV 算出来。
+> 漫画爆点由材质根据精灵 UV 绘制。车身擦撞和高速擦护栏另用 Niagara 渲染金属火星。
 
 ---
 
@@ -92,25 +92,20 @@ C++ 把 `EHALImpactTier` 的列舉值（1／2／3）寫進材質參數 `FX_Tier`
 - **兩車互撞會有兩個爆點**（兩台車各是對方的被撞方），位置幾乎重合，兩個都是同一組雙色；重疊後的實機觀感尚未驗收。
 - 純外觀，不參與任何玩法判定。
 
-### 車對車火花粒子（2026-11-17）
+### 护栏与车身的金属火花
 
-兩台車直接相撞時，從接觸點噴出幾顆火花粒子。沿用甩尾胎痕的那種火花（`NS_VehicleTireSkid` 的 `Sparks` 發射器：橘色、沿速度方向拉長的條狀、`M_SparkAdditive`、受重力與阻力），但**單顆更大、數量更少**，數量跟著撞擊力道走。
+| 接触情境 | 玩家看到的反馈 | 首版触发条件 |
+|---|---|---|
+| 高速擦护栏 | 细长的暖金色火星沿护栏向车后拖开，随实际接触位置移动 | 沿护栏速度达到 12 m/s（43.2 km/h）。之后每移动至少 1.5 m、且距上次至少 0.13 秒，再喷一簇 |
+| 两车抢位擦撞 | 两车接缝处喷一簇短而宽的火星。并行擦撞向后甩，正面顶撞向侧面喷 | 车身相对滑动速度或撞击造成的速度变化达到 1.5 m/s。同一对车要实际分开，才能再次触发 |
 
-- **資產**：`/Game/Assets/FX/NS_VehicleImpactSparks`，由 `NS_VehicleTireSkid` 複製後修改，原系統未動。與原版的差別：
-  - 只留 `Sparks` 發射器（移除 `TireSkid` 胎痕帶與 `DriftSmoke`）。
-  - `SpawnRate`（每秒 50 顆、持續發射）換成 `SpawnBurst_Instantaneous`，數量綁定 `User.SparkCount`；Emitter State 的 Loop Behavior 改為 `Once`。
-  - 單顆尺寸由 1×4～1×15 cm 放大為 **5×24～9×48 cm**。
-  - 噴射方向由車尾窄錐（軸 -1,0,0.25、20°）改為**朝上的寬錐（軸 0,0,1、150°）**，向四周散開；移除繼承車速的第二個 `AddVelocity`。
-  - 移除胎痕用的七個 User 參數，只留 `SparkCount`。
-- **只有車對車才有**：來源 Actor 是另一台車（含對手車／技能木樁）才出火花；球、機關、牆壁沒有。與車輛代表色無關。
-- **數量**：權威端以強度 0..1 在 `MinimumSparks`(2) ～ `MaximumSparks`(6) 之間取整數，放進 `FHALImpactBurstEvent::Sparks`（多 1 個位元組）。強度與爆點尺寸同源，接近「三檔＋少量變化」。客戶端收到後再以自己的 `MaximumSparks` 夾限。
-- **兩車互撞時兩台車各發一個事件**，所以畫面上是兩組火花疊在同一個接觸點附近；預設數量已因此壓低。
-- **生成方式**：客戶端在爆點開始時於同一個世界座標 `SpawnSystemAtLocation`，使用 Niagara 物件池（`AutoRelease`），一次性爆發播完自行回收；沒有新增 Tick。系統在 `BeginPlay` 與爆點材質一起解析一次，撞擊當下不同步載入。
-- **設定**：Project Settings → Game → Vehicle Impact Burst FX → Sparks（`bSparks`、`SparkSystem`、`MinimumSparks`、`MaximumSparks`、`SparkCountParameter`）。`SparkSystem` 的路徑寫在 `Config/DefaultGame.ini`，清空即關閉火花；Cook 時會連同爆點材質一起收進根集合。
-- **調造型**：直接改 `NS_VehicleImpactSparks`（尺寸在 `InitializeParticle` 的 Sprite Size Min／Max，速度與散開角度在 `AddVelocity`）。
-- 純外觀，不參與任何玩法判定。
+两种火花共用暖白芯、橙色尾端的 Niagara 粒子。每簇 5～9 颗，护栏最长 0.24 秒，车身最长 0.21 秒。服务器从车身物理接触发布世界坐标、方向和强度，主机和客户端在接触位置播放。原有漫画爆点继续表达受击强度。球权、伤害和反弹遵循各自的玩法规则。
 
-形狀仍由 `FX_Seed` 決定，**所有客戶端對同一次撞擊畫出一樣的碎片**。
+调参入口为 **Project Settings → Game → Vehicle Impact Burst FX → Sparks**。可调整数量、护栏起始速度、最短间隔、行驶间距和两车接触门槛。正式图使用可见护网网格 `SM_ArenaDeck_ShieldBoundary`。其他场景可以给护栏组件或其 Actor 添加 `ContactSparkRail` 标签。
+
+### 漫画爆点的材质参数
+
+漫画碎片的形状由 `FX_Seed` 决定，同一次撞击在各客户端使用相同的造型。
 
 | 參數 | 預設 | 作用 |
 |---|---|---|
@@ -155,7 +150,7 @@ Burst=(bEnabled=True,Material="/Game/Assets/FX/Materials/MI_FX_ImpactBurst.MI_FX
 ```
 
 - `bEnabled=False` 一键关掉整条路径（连广播都不发）
-- `Material` 清空 → 逻辑照跑但什么都不画，可以用来隔离问题
+- 清空 `Material` 可单独隐藏漫画爆点。关闭 `bSparks` 可单独隐藏金属火花。
 - 造型微调改 `MI_FX_ImpactBurst` 的参数；尺寸、颜色、寿命、数量改 Project Settings
 - 设定是在 `BeginPlay` 读一次的，**改完要重开 PIE 才生效**
 
@@ -206,7 +201,8 @@ powershell -ExecutionPolicy Bypass -File "C:\UEProjects\HAL_Future_Creation\Tool
 | 想做的事 | 动作 |
 |---|---|
 | 暂时关掉 | Project Settings 里 `bEnabled=False`，或 ini 改一行 |
-| 只关画面、留逻辑 | `Material` 清空 |
+| 只关漫画爆点 | 清空 `Material` |
+| 只关擦栏和车身金属火花 | 关闭 `bSparks` |
 | 完全移除 | 删 `HALImpactBurstSettings.*`、`HALVehicleImpactBurst.cpp`、`Tests/HALVehicleImpactBurstTests.cpp`、两份材质资产；把 `PublishAcceptedImpact` 的第三个参数和 `FHALImpactBurst*` 三个结构体拿掉 |
 
 车身回弹、伤害、冲量、球规则完全没有被这次改动碰过。

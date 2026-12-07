@@ -95,6 +95,7 @@ class HAL_FUTURE_CREATION_API AHALMeteorBall : public AHALSpecialBall
 protected:
 	virtual UHALSpecialBallDefinition* DefaultType() const override;
 	virtual bool DeliverLaunch(const FHALAttackSourceSnapshot& Attack, AActor* Launcher, const FVector& Velocity, const AActor* FrameSource) override;
+	virtual bool SupportsBallisticPresentation() const override { return false; } // A shot becomes a separate strike actor.
 };
 
 UENUM()
@@ -136,6 +137,7 @@ private:
 	void OnTargetHealth(const FOnAttributeChangeData& Change);
 	UFUNCTION() void OnMatchPhase(EHALMatchPhase Phase);
 	UFUNCTION() void RefreshPresentation();
+	double GetFlightPresentationAge(float DeltaSeconds);
 	void DrawFlight(double Age);
 	void DrawDescentSmoke(double SecondsSinceLock);
 	void PrepareImpactFX();
@@ -162,6 +164,8 @@ private:
 	UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> CloudMIDs;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> ImpactGroundMID;
 	bool bUsesVolumeClouds = false;
+	double ClientFlightAge = -1.;
+	bool bReceivedGroundLock = false;
 	TArray<FTransform> PuffTransforms;
 	TArray<FTransform> PreviousPuffTransforms;
 };

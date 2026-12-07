@@ -6,6 +6,8 @@
 #include "HALVehicleStatusFXRenderer.generated.h"
 
 class UMeshComponent;
+class UStaticMesh;
+class UStaticMeshComponent;
 class UMaterialInterface;
 class UHALVehicleStatusFXDefinition;
 struct FHALStatusFXRenderRequest;
@@ -13,6 +15,8 @@ namespace HALStatusFXRender
 {
 	HAL_FUTURE_CREATION_API bool UsesShockDriver(FGameplayTag Tag);
 	HAL_FUTURE_CREATION_API float ResidueWeight(const FHALStatusFXRenderRequest& Request);
+	/** Component tag on a recipe's shell mesh, so nothing treats it as part of the car's body. */
+	inline const FName ShellTag(TEXT("HALStatusFXShell"));
 }
 
 USTRUCT()
@@ -25,6 +29,10 @@ struct FHALStatusFXSurfaceOwner
 	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> Shock;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> Generic;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> Applied;
+	/** Set while the generic recipe draws on its own shell mesh instead of on Mesh. */
+	UPROPERTY(Transient) TObjectPtr<UStaticMesh> ShellMesh;
+	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> Shell;
+	FBox ShellBounds = FBox(ForceInit);
 	TWeakObjectPtr<UMaterialInterface> PreviousGeneric;
 	TArray<TWeakObjectPtr<const UHALVehicleStatusFXDefinition>> Contributors;
 	FGameplayTag GenericTag;
@@ -53,6 +61,7 @@ private:
 	FHALStatusFXSurfaceOwner& FindOrAdd(UMeshComponent* Mesh);
 	static bool ShouldUseShock(const FHALStatusFXSurfaceOwner& Owner);
 	void ApplyAndPrune();
+	static void UpdateShell(FHALStatusFXSurfaceOwner& Owner, bool bShow);
 	UPROPERTY(Transient) TArray<FHALStatusFXSurfaceOwner> Owners;
 	TMap<TWeakObjectPtr<const UHALVehicleStatusFXDefinition>, FString> Contracts;
 };

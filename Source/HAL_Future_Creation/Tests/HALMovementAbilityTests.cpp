@@ -105,8 +105,13 @@ bool FHALMovementAbilityRefreshTest::RunTest(const FString& Parameters)
 		TestFalse(TEXT("Active boost cannot be recast even at full energy"),F->Activate());
 		TestTrue(TEXT("Second press leaves original duration intact"),F->Remaining()>2.7f && F->Remaining()<3.2f);
 		TestTrue(TEXT("GA again ended immediately"),F->ActionEnded());
+		TestTrue(TEXT("Owner view reports the primary boost after its GA ended"),F->ASC->GetUltimateEnergyView().bSkillActive);
 	});
-	After(this,F,3.2f,[this,F]{ TestFalse(TEXT("Original boost expires on schedule"),F->Boosted()); });
+	After(this,F,3.2f,[this,F]
+	{
+		TestFalse(TEXT("Original boost expires on schedule"),F->Boosted());
+		TestFalse(TEXT("Owner view clears the expired primary boost"),F->ASC->GetUltimateEnergyView().bSkillActive);
+	});
 	After(this,F,2,[this,F]
 	{
 		TestFalse(TEXT("Boost remains expired until recast"),F->Boosted());
@@ -130,6 +135,7 @@ bool FHALMovementAbilityLifecycleTest::RunTest(const FString& Parameters)
 	auto* Old=F->Vehicle; auto* Next=F->SpawnVehicle(); if (!TestNotNull(TEXT("Replacement loads"),Next)) { return false; }
 	F->Vehicle=Next; F->Controller->Possess(Next); Next->DispatchBeginPlay();
 	TestFalse(TEXT("Avatar replacement clears boost"),F->Boosted());
+	TestFalse(TEXT("Avatar replacement clears the previous skill view"),F->ASC->GetUltimateEnergyView().bSkillActive);
 	TestTrue(TEXT("Movement skill remains exactly one Primary"),HALMovementAbilityTests::HasMovementPrimary(F->ASC));
 	TestEqual(TEXT("HP preserved"),F->ASC->GetSet<UHALHealthAttributeSet>()->GetCurrentHP(),75.f);
 	TestTrue(TEXT("Other cooldown preserved"),F->ASC->HasMatchingGameplayTag(HALGameplayTags::Cooldown_ImpactImmunity));

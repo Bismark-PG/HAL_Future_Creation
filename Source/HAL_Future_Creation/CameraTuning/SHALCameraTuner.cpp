@@ -117,7 +117,7 @@ namespace
 				.ToolTipText(FText::FromString(Source->GetPathName())).ColorAndOpacity(FLinearColor(.6f,.72f,.8f))];
 			auto Scroll = SNew(SScrollBox);
 			Right->AddSlot().FillHeight(1)[Scroll];
-			for (const TCHAR* Group : {TEXT("构图"), TEXT("目标"), TEXT("跟随"), TEXT("观察")})
+			for (const TCHAR* Group : {TEXT("构图"), TEXT("驾驶前视"), TEXT("目标"), TEXT("跟随"), TEXT("观察")})
 			{
 				auto Rows = SNew(SVerticalBox);
 				for (const auto& Field : FHALCameraTuningSession::Fields())
@@ -224,7 +224,7 @@ namespace
 			const auto& Settings = bCurrent ? Session->Source() : Session->Trial();
 			if (!Settings.Validate(Error))
 			{
-				Message = TEXT("参数无效，预览停在上次有效构图。请检查最近／基础／最远距离、目标距离和软硬框的大小关系。");
+				Message = TEXT("参数无效，预览停在上次有效构图。请检查前视全量车速是否高于起始车速，以及距离与软硬框的大小关系。");
 				bPlaying = false;
 				return;
 			}

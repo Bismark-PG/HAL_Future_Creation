@@ -6,11 +6,12 @@
 #include "HALBallPresentationComponent.generated.h"
 
 class ABasicBallActor;
+class APawn;
 class UStaticMeshComponent;
 class FHALBallPoseCapture;
 namespace Chaos { class FPBDRigidsSolver; }
 
-/** Authority PostSolve relative samples; client PostPhysics mesh-only display. */
+/** Held-ball relative poses and sequenced fast-flight presentation for simulated proxies. */
 UCLASS(ClassGroup=(Ball))
 class HAL_FUTURE_CREATION_API UHALBallPresentationComponent : public UActorComponent
 {
@@ -25,7 +26,17 @@ public:
 	void Configure(const FHALBallPresentationConfig& InConfig);
 	/** Called at the existing authority state commit, before a holder's physics body can be removed. */
 	void NotifyStateChanged();
-	void ResetPortalDisplay() { RestoreVisual(); }
+	void ResetPortalDisplay(uint32 LastEntrySegment, uint32 EntryCaptureSequence = 0);
+	/** Predict only the mesh, then match the input to the vehicle's sequenced reply. */
+	bool PredictLocalShot(const APawn& Holder, uint32 Request, const FVector& Velocity);
+	void ResolveLocalShot(uint32 Request, bool bAccepted, const FHALBallFlightSample& Sample);
+	void PublishLaunch(const FVector& Velocity);
+	void ReceiveFlight(const FHALBallFlightSample& Sample);
+	void ReceiveRelativePose(const FHALBallRelativePose& Sample);
+	bool IsPublishingFastFlight() const { return bObserveFastFlight; }
+	bool HasFlightAfter(uint32 Sequence) const { return AcceptedFlight.Segment && int32(AcceptedFlight.StateSequence - Sequence) > 0; }
+	const FHALBallFlightSample& GetFlightSample() const { return ReplicatedFlight; }
+	FVector GetDisplayedVelocity() const;
 	EHALBallVisualMode GetVisualMode() const { return Mode; }
 	uint32 GetPublishedSampleCount() const { return PublishedCount; }
 	uint32 GetReceivedSampleCount() const { return ReceivedCount; }
@@ -42,11 +53,18 @@ private:
 	void PollCapture();
 	void UpdateClient(float DeltaTime);
 	void ApplyVisualFacing();
-	void BlendRelativeSample(const FTransform& HolderPose, bool bContinuingPossession, float DeltaTime);
+	void BlendRelativeSample(const FTransform& HolderPose, bool bContinuingPossession, float DeltaTime, float CaptureAge);
 	void RestoreVisual();
+	void ApplyDisplayPose();
+	void SampleAuthorityFlight();
+	void PublishFlight(const FVector& Velocity, bool bNewSegment);
+	bool UpdateFlight(float DeltaTime, const FTransform& PhysicsPose);
+	FVector ProjectFlight(const FHALBallFlightSample& Sample, float Age, const AActor* Ignore, FVector& OutVelocity, bool& bClipped) const;
+	UFUNCTION() void OnRep_Flight();
 	void SetMode(EHALBallVisualMode Next);
 	UFUNCTION() void OnRep_RelativePose();
 	UPROPERTY(ReplicatedUsing=OnRep_RelativePose) FHALBallRelativePose ReplicatedPose;
+	UPROPERTY(ReplicatedUsing=OnRep_Flight) FHALBallFlightSample ReplicatedFlight;
 	UPROPERTY(Transient) FHALBallRelativePose AcceptedPose;
 	FHALBallPresentationConfig Config;
 	TWeakObjectPtr<ABasicBallActor> Ball;
@@ -55,6 +73,8 @@ private:
 	FHALBallPoseCapture* Capture=nullptr;
 	Chaos::FPBDRigidsSolver* CaptureSolver=nullptr;
 	uint32 CaptureSequence=0, DisplaySequence=0;
+	bool bSentCaptureMotion = false;
+	uint32 LastPortalCaptureSequence = 0;
 	uint32 PublishedCount=0, ReceivedCount=0, RelativeFrames=0;
 	float LastPublishSeconds=-1, LastReceiveSeconds=-1, SampleAge=0, HandoffAge=0, LogAge=0;
 	EHALBallVisualMode Mode=EHALBallVisualMode::Physics;
@@ -64,4 +84,14 @@ private:
 	float EntryAge=0;
 	bool bVisualOverride=false, bAuthoredAbsoluteLocation=false, bAuthoredAbsoluteRotation=false;
 	bool bHadVisualFacing = false;
+	FVector PreviousFlightVelocity = FVector::ZeroVector;
+	bool bObserveFastFlight = false;
+	double FlightBurstEnd = -1.;
+	FHALBallFlightSample AcceptedFlight, PredictedFlight;
+	uint32 PendingShot = 0, SeededSegment = 0, PortalBarrier = 0;
+	TWeakObjectPtr<const APawn> PredictedHolder;
+	double PredictionStart = -1., FlightReceiveTime = -1.;
+	float ReceivedFlightAge = 0.f;
+	FVector DisplayVelocity = FVector::ZeroVector, FlightOffset = FVector::ZeroVector;
+	bool bReconcileFlight = false;
 };

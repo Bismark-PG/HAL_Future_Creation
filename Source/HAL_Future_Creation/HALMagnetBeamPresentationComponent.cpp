@@ -72,6 +72,7 @@ void UHALMagnetBeamPresentationComponent::BeginPlay()
 	if (Ball.IsValid())
 	{
 		BallPresentation = Ball->FindComponentByClass<UHALBallPresentationComponent>();
+		if (BallPresentation.IsValid()) { AddTickPrerequisiteComponent(BallPresentation.Get()); }
 		SyncToBallState(Ball->GetBallState(), Ball->GetControlledBy());
 	}
 }
@@ -94,14 +95,23 @@ void UHALMagnetBeamPresentationComponent::SyncToBallState(EBasicBallState State,
 
 	if (State == EBasicBallState::Controlled)
 	{
+		if (!IsValid(Holder)) { return; } // NetGUID resolution can deliver the holder after the state.
 		const bool bNewHolder = BeamHolder.Get() != Holder;
 		const bool bNotRunning = Phase == EHALMagnetBeamPhase::Idle
 			|| Phase == EHALMagnetBeamPhase::Release || Phase == EHALMagnetBeamPhase::Launch;
-		if (bNewHolder || bNotRunning)
+		const float CaptureAge = Ball.IsValid() ? Ball->GetCaptureAge() : -1.f;
+		const bool bNewCapture = CaptureAge >= 0.f && AttachSequence != Ball->GetPresentationState().StateSequence;
+		if (bNewHolder || bNotRunning || bNewCapture)
 		{
 			BeamHolder = Holder;
 			ResolvedColor = ResolveHolderColor(Holder);
 			BeginPhase(EHALMagnetBeamPhase::Attach);
+			if (CaptureAge >= 0.f)
+			{
+				AttachSequence = Ball->GetPresentationState().StateSequence;
+				PhaseSeconds = HeldSeconds = CaptureAge;
+				if (CaptureAge >= AttachSeconds) { BeginPhase(EHALMagnetBeamPhase::Hold); }
+			}
 		}
 		return;
 	}
@@ -339,12 +349,21 @@ void UHALMagnetBeamPresentationComponent::TickComponent(float DeltaTime, ELevelT
 	if (Phase == EHALMagnetBeamPhase::Idle) { SetComponentTickEnabled(false); return; }
 	PhaseSeconds += DeltaTime;
 	HelixPhase += DeltaTime * DriftTurnsPerSecond * UE_TWO_PI;
+	if (Phase == EHALMagnetBeamPhase::Attach || Phase == EHALMagnetBeamPhase::Hold)
+	{
+		const float Age = Ball.IsValid() ? Ball->GetCaptureAge() : -1.f;
+		HeldSeconds = Age >= 0.f ? Age : HeldSeconds + DeltaTime;
+		if (Age >= 0.f)
+		{
+			if (Phase == EHALMagnetBeamPhase::Attach) { PhaseSeconds = Age; }
+			HelixPhase = FMath::Fmod(Age * DriftTurnsPerSecond, 1.f) * UE_TWO_PI;
+		}
+	}
 
 	switch (Phase)
 	{
 	case EHALMagnetBeamPhase::Attach:
 	{
-		HeldSeconds += DeltaTime;
 		const float Alpha = AttachSeconds > 0.f
 			? FMath::Clamp(PhaseSeconds / AttachSeconds, 0.f, 1.f) : 1.f;
 		// Sweeps in from the roof, so the ball end is the part still missing.
@@ -354,7 +373,6 @@ void UHALMagnetBeamPresentationComponent::TickComponent(float DeltaTime, ELevelT
 		return;
 	}
 	case EHALMagnetBeamPhase::Hold:
-		HeldSeconds += DeltaTime;
 		PushBeam(1.f, true);
 		PushShell(1.f);
 		return;

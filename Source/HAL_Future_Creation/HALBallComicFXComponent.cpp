@@ -1,4 +1,5 @@
 #include "HALBallComicFXComponent.h"
+#include "HALBallPresentationComponent.h"
 #include "HALBallComicFXSettings.h"
 #include "HALHoldOutlineSubsystem.h"
 #include "HALMagnetBeamPresentationComponent.h"
@@ -30,7 +31,8 @@ FHALBallComicFXTransition HALBallComicFX::ResolveTransition(const FHALBallComicF
 	Out.bStopTrail = bTrailWas && (!bTrailWanted || Out.bStartTrail);
 	const bool bAimWas = Previous.bValid && Previous.State == EBasicBallState::Controlled;
 	const bool bAimWanted = Next.State == EBasicBallState::Controlled && Next.Holder != nullptr;
-	Out.bStartAim = bAimWanted && (!bAimWas || Previous.Holder.Get() != Next.Holder.Get());
+	Out.bStartAim = bAimWanted && (!bAimWas || Previous.Holder.Get() != Next.Holder.Get()
+		|| (Next.CaptureStart.IsValid() && Previous.Sequence != Next.StateSequence));
 	Out.bStopAim = bAimWas && (!bAimWanted || Out.bStartAim);
 	return Out;
 }
@@ -260,6 +262,7 @@ void UHALBallComicFXComponent::BeginPlay()
 		return;
 	}
 	MagnetBeam = Ball->FindComponentByClass<UHALMagnetBeamPresentationComponent>();
+	AddTickPrerequisiteComponent(Ball->GetBallPresentation());
 	// Resolved once outside the state path; a state change never loads an asset synchronously.
 	if (Settings.bTrail && !Settings.TrailSystem.IsNull()) { TrailSystem = Settings.TrailSystem.LoadSynchronous(); }
 	if (Settings.bTrail && !Settings.TrailWedgeMaterial.IsNull())
@@ -627,7 +630,7 @@ void UHALBallComicFXComponent::UpdateTrailWedge(const FHALBallComicFXConfig& Com
 	FVector DrawnCentre;
 	float DrawnRadius = 0;
 	const bool bDrawn = ResolveDrawnBall(DrawnCentre, DrawnRadius);
-	const FVector Velocity = Ball->GetVelocity();
+	const FVector Velocity = Ball->GetBallPresentation()->GetDisplayedVelocity();
 	const bool bQuad = IsValid(TrailWedgeComponent) && IsValid(TrailWedgeInstance);
 	// Only a ball above the trail's speed gate has a direction worth keeping. The trail starts in the frame the state turns
 	// Launched, when the ball can still be all but at rest; the direction of that drift, compared with the shot one frame
@@ -756,7 +759,7 @@ void UHALBallComicFXComponent::StartAim(const FHALBallComicFXConfig& ComicConfig
 	AimInstance->SetVectorParameterValue(ComicConfig.AimColorParameter, ResolveColor(State.Holder, INDEX_NONE));
 	AimInstance->SetScalarParameterValue(ComicConfig.AimAspectParameter, ComicConfig.AimLengthWidthFraction / ComicConfig.AimWidthWidthFraction);
 	AimHolder = State.Holder;
-	AimSeconds = 0;
+	AimSeconds = FMath::Max(0.f, Ball->GetCaptureAge());
 	bAimActive = true;
 	RefreshTick();
 	UpdateAim(ComicConfig);
@@ -831,7 +834,7 @@ void UHALBallComicFXComponent::StartHold(const FHALBallComicFXConfig& ComicConfi
 	}
 	if (IsValid(HoldRoofInstance)) { HoldRoofInstance->SetVectorParameterValue(ComicConfig.HoldColorParameter, Colour); }
 	HoldHolder = State.Holder;
-	HoldSeconds = 0;
+	HoldSeconds = FMath::Max(0.f, Ball->GetCaptureAge());
 	HoldPhase = EHALBallHoldRingPhase::Shown;
 	RefreshTick();
 	UpdateHold(ComicConfig);
@@ -949,14 +952,15 @@ void UHALBallComicFXComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 	if (bElectricChargeHintActive) { UpdateElectricChargeHint(*ComicConfig); }
 	if (bTrailWedgeActive) { UpdateTrailWedge(*ComicConfig, DeltaTime); }
 	if (bTrailGhosts || bShellFading) { UpdateTrailFades(*ComicConfig, DeltaTime); }
+	const float CaptureAge = Ball.IsValid() ? Ball->GetCaptureAge() : -1.f;
 	if (bAimActive)
 	{
-		AimSeconds += DeltaTime;
+		AimSeconds = CaptureAge >= 0.f ? CaptureAge : AimSeconds + DeltaTime;
 		UpdateAim(*ComicConfig);
 	}
 	if (HoldPhase != EHALBallHoldRingPhase::Off)
 	{
-		HoldSeconds += DeltaTime;
+		HoldSeconds = HoldPhase == EHALBallHoldRingPhase::Shown && CaptureAge >= 0.f ? CaptureAge : HoldSeconds + DeltaTime;
 		UpdateHold(*ComicConfig);
 	}
 	RefreshTick();

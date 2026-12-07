@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "TestVehiclePawn.h"
+#include "HALBallPresentationComponent.h"
 #include "HALMatchAudio.h"
 #include "SpringPunchGimmick.h"
 #include "HALBatarang.h"
@@ -452,6 +453,10 @@ void ATestVehiclePawn::SetupPlayerInputComponent(UInputComponent* PlayerInputCom
 		return;
 	}
 
+	PrepareScreenDriveMapping();
+	EnhancedInput->BindAction(ScreenDriveAction,ETriggerEvent::Triggered,this,&ThisClass::OnScreenStick);
+	EnhancedInput->BindAction(ScreenDriveAction,ETriggerEvent::Completed,this,&ThisClass::OnScreenStickReleased);
+	EnhancedInput->BindAction(ScreenDriveAction,ETriggerEvent::Canceled,this,&ThisClass::OnScreenStickReleased);
 	if (SteeringAction)
 	{
 		EnhancedInput->BindAction(SteeringAction, ETriggerEvent::Triggered, this, &ThisClass::OnSteeringInput);
@@ -528,6 +533,8 @@ void ATestVehiclePawn::AddDefaultInputContext()
 		FModifyContextOptions Options;
 		Options.bIgnoreAllPressedKeysUntilRelease=true;
 		InputSubsystem->AddMappingContext(DefaultMappingContext, 0, Options);
+		DrivingInputSubsystem = InputSubsystem;
+		RefreshDrivingControls();
 	}
 }
 
@@ -593,6 +600,12 @@ bool ATestVehiclePawn::ApplyDefinition(bool bPreview)
 
 void ATestVehiclePawn::RemoveDefaultInputContext()
 {
+	if (auto* Subsystem = DrivingInputSubsystem.Get(); Subsystem && bScreenContextActive)
+	{
+		Subsystem->RemoveMappingContext(ScreenDriveContext);
+	}
+	bScreenContextActive = false;
+	DrivingInputSubsystem.Reset();
 	APlayerController* PlayerController = Cast<APlayerController>(GetController());
 	ULocalPlayer* LocalPlayer = PlayerController ? PlayerController->GetLocalPlayer() : nullptr;
 	if (!LocalPlayer)
@@ -623,9 +636,15 @@ void ATestVehiclePawn::OnCameraStickCompleted(const FInputActionValue& Value) { 
 
 void ATestVehiclePawn::PushInputCommand()
 {
-	if (!HALGameFlow::Permissions(GetWorld(),this).bDrive) { CurrentInputCommand.Reset(); }
+	if (bScreenContextActive) { ComposeScreenDrive(); }
+	if (!HALGameFlow::Permissions(GetWorld(),this).bDrive)
+	{
+		CurrentInputCommand.Reset();
+		ManualThrottle = ManualSteering = ManualBrake = 0.f;
+		bStickRequestsReverse = false;
+	}
 	CurrentInputCommand.Sanitize();
-	HookThrow->ObserveSteering(CurrentInputCommand.Steering);
+	PollHookSelection();
 	SideShift->ObserveHandbrake(CurrentInputCommand.bHandbrake);
 	if ((HasAuthority() || bNetworkPhysicsHistoryActive) && ArcadeMovement)
 	{
@@ -710,6 +729,7 @@ void ATestVehiclePawn::ProcessLaunchRequest(const FVehicleLaunchRequest& Request
 	LastProcessedLaunchSequence = Request.LaunchSequence;
 	ABasicBallActor* HeldBall = BallControl ? BallControl->GetHeldBall() : nullptr;
 	const bool bMatchingBall = IsValid(HeldBall)
+		&& HeldBall == Request.ExpectedBall
 		&& Request.ExpectedBallStateSequence != 0
 		&& HeldBall->GetBallState() == EBasicBallState::Controlled
 		&& HeldBall->GetControlledBy() == this
@@ -739,8 +759,10 @@ void ATestVehiclePawn::ProcessLaunchRequest(const FVehicleLaunchRequest& Request
 	if (bAccepted && VehiclePresentation) { VehiclePresentation->PublishAcceptedLaunch(Request.LaunchSequence, LaunchServerTime); }
 	if (!IsLocallyControlled())
 	{
+		const bool bSurvivingBall = bAccepted && IsValid(HeldBall);
 		ClientLaunchResult(Request.LaunchSequence, bAccepted,
-			bAccepted && IsValid(HeldBall) ? HeldBall->GetBallStateSequence() : 0, LaunchServerTime);
+			bSurvivingBall ? HeldBall->GetBallStateSequence() : 0, LaunchServerTime,
+			bSurvivingBall && HeldBall->SupportsBallisticPresentation() ? HeldBall->GetBallPresentation()->GetFlightSample() : FHALBallFlightSample{});
 	}
 #if !UE_BUILD_SHIPPING
 	if (CVarHALVehicleNetLog.GetValueOnGameThread() > 0)
@@ -757,10 +779,11 @@ void ATestVehiclePawn::ProcessLaunchRequest(const FVehicleLaunchRequest& Request
 }
 
 void ATestVehiclePawn::ClientLaunchResult_Implementation(
-	uint32 LaunchSequence, bool bAccepted, uint32 BallStateSequence, float ServerTimeSeconds)
+	uint32 LaunchSequence, bool bAccepted, uint32 BallStateSequence, float ServerTimeSeconds, const FHALBallFlightSample& Flight)
 {
 	if (!FVehicleNetInputData::IsNewerSequence(LaunchSequence, LastReceivedLaunchResultSequence)) { return; }
 	LastReceivedLaunchResultSequence = LaunchSequence;
+	if (PredictedShotBall.IsValid()) { PredictedShotBall->GetBallPresentation()->ResolveLocalShot(LaunchSequence,bAccepted,Flight); }
 	if (VehiclePresentation) { VehiclePresentation->ReceiveLaunchResult(LaunchSequence, bAccepted, ServerTimeSeconds); }
 #if !UE_BUILD_SHIPPING
 	if (CVarHALVehicleNetLog.GetValueOnGameThread() > 0)
@@ -777,6 +800,10 @@ void ATestVehiclePawn::ClientLaunchResult_Implementation(
 void ATestVehiclePawn::ResetInputCommand()
 {
 	CurrentInputCommand.Reset();
+	ManualSteering = ManualThrottle = ManualBrake = 0.f;
+	ScreenStick = FVector2D::ZeroVector;
+	bStickRequestsReverse = false;
+	LastScreenTurnSide = 1.f;
 	SideShift->ObserveHandbrake(false);
 	if (ArcadeMovement)
 	{
@@ -786,37 +813,37 @@ void ATestVehiclePawn::ResetInputCommand()
 
 void ATestVehiclePawn::OnSteeringInput(const FInputActionValue& Value)
 {
-	CurrentInputCommand.Steering = Value.Get<float>();
+	ManualSteering = CurrentInputCommand.Steering = Value.Get<float>();
 	PushInputCommand();
 }
 
 void ATestVehiclePawn::OnSteeringCompleted(const FInputActionValue& Value)
 {
-	CurrentInputCommand.Steering = 0.0f;
+	ManualSteering = CurrentInputCommand.Steering = 0.0f;
 	PushInputCommand();
 }
 
 void ATestVehiclePawn::OnThrottleStarted(const FInputActionValue& Value)
 {
-	CurrentInputCommand.Throttle = 1.0f;
+	ManualThrottle = CurrentInputCommand.Throttle = 1.0f;
 	PushInputCommand();
 }
 
 void ATestVehiclePawn::OnThrottleCompleted(const FInputActionValue& Value)
 {
-	CurrentInputCommand.Throttle = 0.0f;
+	ManualThrottle = CurrentInputCommand.Throttle = 0.0f;
 	PushInputCommand();
 }
 
 void ATestVehiclePawn::OnBrakeStarted(const FInputActionValue& Value)
 {
-	CurrentInputCommand.Brake = 1.0f;
+	ManualBrake = CurrentInputCommand.Brake = 1.0f;
 	PushInputCommand();
 }
 
 void ATestVehiclePawn::OnBrakeCompleted(const FInputActionValue& Value)
 {
-	CurrentInputCommand.Brake = 0.0f;
+	ManualBrake = CurrentInputCommand.Brake = 0.0f;
 	PushInputCommand();
 }
 
@@ -855,10 +882,16 @@ void ATestVehiclePawn::OnLaunchStarted(const FInputActionValue& Value)
 		}
 	}
 	if (IsValid(ObservedBall) && !ObservedBall->AllowsNormalLaunch()) { return; }
+	Request.ExpectedBall = ObservedBall;
 	Request.ExpectedBallStateSequence = IsValid(ObservedBall)
 		? ObservedBall->GetBallStateSequence() : 0;
-	if (!HasAuthority() && IsLocallyControlled() && IsValid(ObservedBall) && BallControl && VehiclePresentation)
-	{ VehiclePresentation->PredictLaunchRebound(Request.LaunchSequence); }
+	if (!HasAuthority() && IsLocallyControlled() && IsValid(ObservedBall) && BallControl)
+	{
+		FVector Velocity;
+		if (BallControl->GetNormalShotVelocity(Velocity) && ObservedBall->GetBallPresentation()->PredictLocalShot(*this,Request.LaunchSequence,Velocity))
+		{ PredictedShotBall = ObservedBall; }
+		if (VehiclePresentation) { VehiclePresentation->PredictLaunchRebound(Request.LaunchSequence); }
+	}
 	if (bNetworkPhysicsHistoryActive && NetworkPhysicsHistory && Request.ClientPhysicsFrame >= 0
 		&& NetworkPhysicsHistory->IsNetworkPhysicsTickOffsetAssigned())
 	{
@@ -898,11 +931,11 @@ bool ATestVehiclePawn::DispatchAbilityInput(const FVehicleInputCmd& Request)
 	// Discrete gameplay is dispatched once on the GT; it never enters the Chaos history/RPC payload.
 	const auto* State=GetPlayerState<AHALPlayerState>();
 	if(!ASC||!State||!State->AreVehicleAbilitiesReady(this)) { return false; }
-	if(SideShift->UsesPrimary()) { return SideShift->Request(Request.Steering,Request.bHandbrake); }
+	if(SideShift->UsesPrimary()) { return SideShift->Request(SkillSide(Request),Request.bHandbrake); }
 	if (UHALBatarangAbility::ConfigFor(this))
 	{
 		if (ActiveBatarang && ActiveBatarang->GetState().Phase != EHALDartPhase::Pinned) { return false; }
-		const int8 Mirror = Request.Steering < -.15f ? -1 : 1;
+		const int8 Mirror = SkillSide(Request) < -.15f ? -1 : 1;
 		if (HasAuthority()) { ServerBatarangInput_Implementation(Mirror,ActiveBatarang != nullptr,ActiveBatarang); }
 		else { ServerBatarangInput(Mirror,ActiveBatarang != nullptr,ActiveBatarang); }
 		return true;
@@ -958,6 +991,10 @@ void ATestVehiclePawn::OnCollisionRootHit(
 	FVector NormalImpulse,
 	const FHitResult& Hit)
 {
+	if (HasAuthority() && VehiclePresentation)
+	{
+		VehiclePresentation->HandleSparkContact(OtherComponent, NormalImpulse, Hit);
+	}
 	if (HasAuthority() && HitComponent && IsValid(OtherActor) && !OtherActor->IsA<ABasicBallActor>() && FMath::Abs(Hit.ImpactNormal.Z)<.74f
 		&& (!OtherActor->IsA<ATestVehiclePawn>() || GetUniqueID()<OtherActor->GetUniqueID()))
 	{

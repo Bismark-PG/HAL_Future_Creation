@@ -37,8 +37,14 @@
 #include "UObject/UnrealType.h"
 #include "WorldPartition/WorldPartitionSubsystem.h"
 #include "Misc/App.h"
+#include "HAL/IConsoleManager.h"
+#include "HAL/PlatformTime.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/SBoxPanel.h"
+
+// Diagnostics only: never changes the preload barrier, only reports why it is still closed.
+static TAutoConsoleVariable<float> CVarHALMatchPreloadDiag(TEXT("hal.MatchPreloadDiag"),5.f,
+	TEXT("Seconds a match preload may wait before logging its blocking stage, repeated at the same interval. 0 disables."),ECVF_Default);
 
 namespace HALMatchLoading
 {
@@ -140,14 +146,25 @@ void UHALNetworkGameInstance::FailMatchResources(const FString& Reason)
 	UE_LOG(LogTemp,Error,TEXT("Match preload failed: %s. Keeping Map Loading until travel recovery."),*Reason);
 }
 
+bool UHALNetworkGameInstance::ShouldLogMatchPreloadWait()
+{
+	const float Interval=CVarHALMatchPreloadDiag.GetValueOnGameThread();
+	const double Now=FPlatformTime::Seconds();
+	if (Interval<=0 || MatchResourceStartTime<=0 || Now<MatchResourceNextDiagTime) { return false; }
+	MatchResourceNextDiagTime=Now+Interval; return true;
+}
+
 void UHALNetworkGameInstance::BeginMatchResources(const FString& DestinationURL)
 {
 	const auto* State=GetWorld()?GetWorld()->GetGameState<AHALMatchGameState>():nullptr;
 	if (!State || !State->GetRoom()->GetData().bPracticeRoom) { return; } // Native legacy travel keeps its old behavior.
 	bMatchResourcesActive=true;
+	MatchResourceStartTime=FPlatformTime::Seconds();
+	MatchResourceNextDiagTime=MatchResourceStartTime+FMath::Max(0.f,CVarHALMatchPreloadDiag.GetValueOnGameThread());
 	MatchResourceMap=UWorld::RemovePIEPrefix(FURL(nullptr,*DestinationURL,TRAVEL_Absolute).Map);
 	const auto& Room=State->GetRoom()->GetData(); MatchCatalogPath=Room.Catalog.ToSoftObjectPath();
 	AddMatchResourcePath(MatchCatalogPath);
+	AddMatchResourcePath(State->GetRecallStylePath());
 	for (const auto& Player:Room.Members)
 	{
 		if (!Player) { continue; }
@@ -247,9 +264,20 @@ bool UHALNetworkGameInstance::UpdateMatchResources(APlayerController* PC)
 	if (!bMatchResourcesActive) { return true; }
 	if (!MatchResourceError.IsEmpty()) { return false; }
 	if (bMatchResourcesReady) { return true; }
+	const double Waited=FPlatformTime::Seconds()-MatchResourceStartTime;
+	auto Wait=[this,Waited](const FString& Stage)
+	{ UE_LOG(LogTemp,Warning,TEXT("Match preload waiting %.1fs: %s"),Waited,*Stage); return false; };
 	if (MatchResourceLoad)
 	{
-		if (!MatchResourceLoad->HasLoadCompleted()) { return false; }
+		if (!MatchResourceLoad->HasLoadCompleted())
+		{
+			if (ShouldLogMatchPreloadWait())
+			{
+				int32 Requested=0,Loaded=0; MatchResourceLoad->GetLoadedCount(Loaded,Requested);
+				return Wait(FString::Printf(TEXT("async asset load %d/%d"),Loaded,Requested));
+			}
+			return false;
+		}
 		TArray<UObject*> Loaded;
 		for (const auto& Path:MatchLoadingPaths)
 		{
@@ -282,14 +310,24 @@ bool UHALNetworkGameInstance::UpdateMatchResources(APlayerController* PC)
 		return false;
 	}
 	UWorld* World=PC?PC->GetWorld():GetWorld();
-	if (!World || UWorld::RemovePIEPrefix(World->GetOutermost()->GetName())!=MatchResourceMap || !bMatchRosterCollected) { return false; }
-	if (World->IsVisibilityRequestPending()) { return false; }
-	for (ULevelStreaming* Level:World->GetStreamingLevels()) { if (Level && Level->IsStreamingStatePending()) { return false; } }
-	if (auto* Partition=World->GetSubsystem<UWorldPartitionSubsystem>(); Partition && !Partition->IsAllStreamingCompleted()) { return false; }
+	if (!World || UWorld::RemovePIEPrefix(World->GetOutermost()->GetName())!=MatchResourceMap || !bMatchRosterCollected)
+	{
+		return ShouldLogMatchPreloadWait() ? Wait(FString::Printf(TEXT("world/roster World=%s Expected=%s Roster=%d"),
+			World?*UWorld::RemovePIEPrefix(World->GetOutermost()->GetName()):TEXT("None"),*MatchResourceMap,int32(bMatchRosterCollected))) : false;
+	}
+	if (World->IsVisibilityRequestPending()) { return ShouldLogMatchPreloadWait() ? Wait(TEXT("level visibility request pending")) : false; }
+	for (ULevelStreaming* Level:World->GetStreamingLevels())
+	{
+		if (Level && Level->IsStreamingStatePending())
+		{ return ShouldLogMatchPreloadWait() ? Wait(FString::Printf(TEXT("streaming level %s pending"),*Level->GetWorldAssetPackageName())) : false; }
+	}
+	if (auto* Partition=World->GetSubsystem<UWorldPartitionSubsystem>(); Partition && !Partition->IsAllStreamingCompleted())
+	{ return ShouldLogMatchPreloadWait() ? Wait(TEXT("world partition streaming")) : false; }
 	if (!bMatchWorldCollected)
 	{
 		const auto* State=World->GetGameState<AHALMatchGameState>();
-		if (!State || State->GetRoom()->GetData().Phase!=EHALRoomPhase::Loading) { return false; }
+		if (!State || State->GetRoom()->GetData().Phase!=EHALRoomPhase::Loading)
+		{ return ShouldLogMatchPreloadWait() ? Wait(FString::Printf(TEXT("room phase is not Loading (GameState=%d)"),int32(State!=nullptr))) : false; }
 		TArray<UObject*> Roots;
 		for (TActorIterator<AActor> It(World);It;++It)
 		{
@@ -302,21 +340,42 @@ bool UHALNetworkGameInstance::UpdateMatchResources(APlayerController* PC)
 	if (FApp::CanEverRender())
 	{
 		bool bTexturesReady=true;
+		// The texture wait starts once every other gate is open; only full mip residency may be given up on.
+		if (MatchTextureWaitStart<=0) { MatchTextureWaitStart=FPlatformTime::Seconds(); }
+		const double TextureWaited=FPlatformTime::Seconds()-MatchTextureWaitStart;
+		const bool bTextureTimedOut=MatchTextureWaitLimitSeconds>0 && TextureWaited>=MatchTextureWaitLimitSeconds;
+		const bool bDiag=bTextureTimedOut || ShouldLogMatchPreloadWait();
+		int32 NotReady=0; FString Detail;
+		auto Note=[&](const UTexture2D* Texture,const FString& Why)
+		{ if (bDiag && ++NotReady<=10) { Detail+=FString::Printf(TEXT("\n    %s: %s"),*Texture->GetPathName(),*Why); } };
 		for (UTexture2D* Texture:MatchResidentTextures)
 		{
 #if WITH_EDITOR
-			if (Texture->IsCompiling()) { bTexturesReady=false; continue; }
+			if (Texture->IsCompiling()) { bTexturesReady=false; Note(Texture,TEXT("compiling")); continue; }
 #endif
-			if (!Texture->GetResource() || Texture->HasPendingInitOrStreaming()) { bTexturesReady=false; continue; }
+			if (!Texture->GetResource() || Texture->HasPendingInitOrStreaming())
+			{ bTexturesReady=false; Note(Texture,Texture->GetResource()?TEXT("pending init/streaming"):TEXT("no render resource")); continue; }
 			const auto& State=Texture->GetStreamableResourceState();
 			const int32 Wanted=FMath::Max(0,int32(State.MaxNumLODs)-Texture->NumCinematicMipLevels);
 			if (State.IsValid() && State.bSupportsStreaming && State.NumResidentLODs<Wanted)
-			{ Texture->StreamIn(Wanted,true); bTexturesReady=false; }
+			{
+				Texture->StreamIn(Wanted,true); bTexturesReady=false;
+				Note(Texture,FString::Printf(TEXT("resident mips %d/%d (%dx%d)"),int32(State.NumResidentLODs),Wanted,Texture->GetSizeX(),Texture->GetSizeY()));
+			}
 		}
-		if (!bTexturesReady) { return false; }
+		if (!bTexturesReady && bTextureTimedOut)
+		{
+			// Leases stay in place, so late mips keep streaming in during Countdown.
+			UE_LOG(LogTemp,Warning,TEXT("Match preload texture wait limit %.1fs reached; continuing with %d of %d textures not fully resident (first 10 listed)%s"),
+				MatchTextureWaitLimitSeconds,NotReady,MatchResidentTextures.Num(),*Detail);
+		}
+		else if (!bTexturesReady)
+		{
+			return bDiag ? Wait(FString::Printf(TEXT("%d of %d textures not fully resident (first 10 listed)%s"),NotReady,MatchResidentTextures.Num(),*Detail)) : false;
+		}
 	}
 	bMatchResourcesReady=true;
-	UE_LOG(LogTemp,Display,TEXT("Match preload ready: Map=%s Roots=%d Textures=%d RenderChecks=%d"),*MatchResourceMap,MatchResourcePaths.Num(),MatchResidentTextures.Num(),FApp::CanEverRender());
+	UE_LOG(LogTemp,Display,TEXT("Match preload ready: Map=%s Roots=%d Textures=%d RenderChecks=%d Waited=%.1fs"),*MatchResourceMap,MatchResourcePaths.Num(),MatchResidentTextures.Num(),FApp::CanEverRender(),Waited);
 	EndTravelPresentation(); return true;
 }
 
@@ -328,4 +387,5 @@ void UHALNetworkGameInstance::ResetMatchResources()
 	MatchResourcePaths.Reset(); MatchPendingPaths.Reset(); MatchLoadingPaths.Reset(); MatchVehicleIds.Reset();
 	MatchCatalogPath.Reset(); MatchResourceMap.Reset(); MatchResourceError.Reset();
 	bMatchResourcesActive=bMatchResourcesReady=bMatchWorldCollected=bMatchRosterCollected=false;
+	MatchResourceStartTime=MatchResourceNextDiagTime=MatchTextureWaitStart=0;
 }

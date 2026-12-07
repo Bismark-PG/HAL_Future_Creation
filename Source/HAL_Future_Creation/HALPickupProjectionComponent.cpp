@@ -7,6 +7,13 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/App.h"
+#include "TimerManager.h"
+
+namespace
+{
+	/** BurstStart below this means "not bursting"; the material compares against the same number. */
+	const float NoBurst = -1000.f;
+}
 
 UHALPickupProjectionComponent::UHALPickupProjectionComponent()
 {
@@ -17,7 +24,7 @@ UHALPickupProjectionComponent::UHALPickupProjectionComponent()
 FVector2D UHALPickupProjectionComponent::PanelSize(float IconSizeCm)
 {
 	const double Icon = FMath::Clamp(FMath::IsFinite(IconSizeCm) ? double(IconSizeCm) : 110., 10., 1000.);
-	return FVector2D(Icon*1.5, Icon*4.);
+	return FVector2D(Icon*1.5, Icon*1.5);
 }
 
 void UHALPickupProjectionComponent::SetKind(EHALPickupProjectionKind NewKind)
@@ -27,11 +34,33 @@ void UHALPickupProjectionComponent::SetKind(EHALPickupProjectionKind NewKind)
 	if (IsRegistered()) { Rebuild(); }
 }
 
+void UHALPickupProjectionComponent::SetPreview(bool bNewPreview)
+{
+	bPreview = bNewPreview;
+	for (UMaterialInstanceDynamic* MID : {PanelMID.Get(), GroundMID.Get()}) { if (MID) { MID->SetScalarParameterValue(TEXT("Blink"), bPreview ? 1.f : 0.f); } }
+}
+
 void UHALPickupProjectionComponent::SetProjectionShown(bool bNewShown)
 {
 	bShown = bNewShown;
+	if (const UWorld* World = GetWorld()) { World->GetTimerManager().ClearTimer(BurstTimer); }
+	if (PanelMID) { PanelMID->SetScalarParameterValue(TEXT("BurstStart"), NoBurst); }
 	if (Panel) { Panel->SetVisibility(bShown); }
 	if (Ground) { Ground->SetVisibility(bShown); }
+}
+
+void UHALPickupProjectionComponent::PlayCollected()
+{
+	const UWorld* World = GetWorld();
+	const bool bWasShown = bShown;
+	SetProjectionShown(false);
+	if (!bWasShown || !World || !Panel || !PanelMID) { return; }
+	// The material plays the burst from this moment on its own clock; nothing ticks here.
+	const float Seconds = FMath::Clamp(GetDefault<UHALPickupProjectionSettings>()->BurstSeconds, .05f, 2.f);
+	PanelMID->SetScalarParameterValue(TEXT("BurstStart"), World->GetTimeSeconds());
+	PanelMID->SetScalarParameterValue(TEXT("BurstSeconds"), Seconds);
+	Panel->SetVisibility(true);
+	World->GetTimerManager().SetTimer(BurstTimer, FTimerDelegate::CreateWeakLambda(this, [this] { if (Panel && !bShown) { Panel->SetVisibility(false); } }), Seconds, false);
 }
 
 void UHALPickupProjectionComponent::OnRegister()
@@ -56,6 +85,7 @@ void UHALPickupProjectionComponent::PostEditChangeProperty(FPropertyChangedEvent
 
 void UHALPickupProjectionComponent::Clear()
 {
+	if (const UWorld* World = GetWorld()) { World->GetTimerManager().ClearTimer(BurstTimer); }
 	if (Panel) { Panel->DestroyComponent(); Panel = nullptr; }
 	if (Ground) { Ground->DestroyComponent(); Ground = nullptr; }
 	PanelMID = nullptr; GroundMID = nullptr;
@@ -67,8 +97,7 @@ void UHALPickupProjectionComponent::Rebuild()
 	const UWorld* World = GetWorld();
 	if (!World || IsTemplate() || World->GetNetMode() == NM_DedicatedServer || !FApp::CanEverRender()) { return; }
 	const auto* Settings = GetDefault<UHALPickupProjectionSettings>();
-	const bool bRecovery = IsRecovery(Kind);
-	const FLinearColor Accent = bRecovery ? Settings->RecoveryColor : Settings->BoostColor;
+	const FLinearColor Accent = Settings->ColorOf(Kind);
 	// Sizes are world cm whatever the pickup's own scale is, so every pickup reads the same from the match camera.
 	const FVector Scale = GetComponentScale().GetAbs().ComponentMax(FVector(KINDA_SMALL_NUMBER));
 	// Unsynchronised bob and pulse between neighbouring pickups; any stable per-instance number will do.
@@ -86,6 +115,7 @@ void UHALPickupProjectionComponent::Rebuild()
 		MID->SetVectorParameterValue(TEXT("FrameColor"), Settings->FrameColor);
 		MID->SetVectorParameterValue(TEXT("AccentColor"), Accent);
 		MID->SetScalarParameterValue(TEXT("Phase"), Phase);
+		MID->SetScalarParameterValue(TEXT("Blink"), bPreview ? 1.f : 0.f);
 	};
 
 	if (UMaterialInterface* Material = Settings->PanelMaterial.LoadSynchronous())
@@ -95,7 +125,8 @@ void UHALPickupProjectionComponent::Rebuild()
 		Tint(PanelMID);
 		PanelMID->SetVectorParameterValue(TEXT("PanelSize"), FLinearColor(Size.X, Size.Y, 0, 0));
 		PanelMID->SetScalarParameterValue(TEXT("IconSize"), Size.X/1.5);
-		PanelMID->SetScalarParameterValue(TEXT("Shape"), bRecovery ? 0.f : 1.f);
+		// The material draws each kind's own extra around the ball; the order is the enum's.
+		PanelMID->SetScalarParameterValue(TEXT("Kind"), float(uint8(Kind)));
 		const TSoftObjectPtr<UTexture2D>& Icon = Kind == EHALPickupProjectionKind::Heal ? Settings->HealIcon
 			: Kind == EHALPickupProjectionKind::Energy ? Settings->EnergyIcon
 			: Kind == EHALPickupProjectionKind::Guard ? Settings->GuardIcon : Settings->BoostIcon;
@@ -105,7 +136,7 @@ void UHALPickupProjectionComponent::Rebuild()
 		// The engine sprite maps U (our width) to BaseSizeY and V (our height) to BaseSizeX; same as the generator's forecast row.
 		Element.BaseSizeX = Size.Y*.5f; Element.BaseSizeY = Size.X*.5f;
 		Panel->SetElements({Element});
-		Panel->SetRelativeLocation(FVector(0, 0, Settings->BeamLift/Scale.Z));
+		Panel->SetRelativeLocation(FVector(0, 0, Settings->BallLift/Scale.Z));
 		Dress(Panel);
 	}
 

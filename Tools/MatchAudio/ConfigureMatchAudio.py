@@ -2,6 +2,7 @@
 import json
 import math
 import re
+import runpy
 from pathlib import Path
 import unreal as u
 
@@ -177,7 +178,8 @@ def configure():
     grant('10','HookThrow')
     grant('11','SlipperyTrail')
     stage()
-    u.log(f'MATCH_AUDIO_AUTHORED {len(waves)} sounds, {len(slots)} configurable slots plus 4 established fields, four stage fountains')
+    runpy.run_path(str(ROOT/'Tools/MatchAudio/ConfigureInfieldFireworks.py'))['configure']()
+    u.log(f'MATCH_AUDIO_AUTHORED {len(waves)} sounds, {len(slots)} configurable slots plus 4 established fields, four grandstand and four infield fountains')
 
 
 if __name__ == '__main__':

@@ -488,9 +488,15 @@ void AHALSpecialBallCue::Draw(float T)
 			}
 			if (EruptionMID)
 			{
-				// The first flash marks the real boundary. A single low ripple then follows the arches.
-				if (T < .28f) { Band(1.f, .013f, Tint(Type.CoronaColor, 1.55f, (1.f - T/.28f) * .85f)); }
-				if (L == Rings.Num()-1) { Band(FMath::Max(.025f, Front), .022f, Tint(Type.CurrentColor, 1.55f, .73f*(1.f-T))); }
+				// Telegraph the actual reach first, then sweep one gold-edged red wave across the open floor.
+				if (T < .35f) { Band(1.f, .023f, Tint(Type.CoronaColor, 1.55f, (1.f - T/.35f) * .90f)); }
+				if (L == Rings.Num()-1)
+				{
+					const float Edge = FMath::Max(.025f, Front);
+					const float Fade = 1.f - T;
+					Band(Edge - .015f, .040f, Tint(Type.CurrentColor, 1.45f, .88f * Fade));
+					Band(Edge, .015f, Tint(Type.CoronaColor, 1.75f, Fade));
+				}
 				continue;
 			}
 			if (T < .28f) { Band(1.f, .018f, Tint(Type.CoronaColor, 2.f, (1.f - T / .28f) * (L == 0 ? .9f : .46f))); }

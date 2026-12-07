@@ -3,20 +3,92 @@
 #include "HALLegacyCombatTestRules.h"
 #include "../HALBallPresentationComponent.h"
 #include "../BasicBallActor.h"
+#include "Components/BoxComponent.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
+#include "GameFramework/GameStateBase.h"
+#include "TimerManager.h"
 #include <limits>
 
 struct FHALBallPresentationTestAccess
 {
 	static void State(ABasicBallActor* B,EBasicBallState State,uint32 Sequence,AActor* Holder)
 	{ B->RepState.State=State; B->RepState.StateSequence=Sequence; B->RepState.Holder=Holder; B->OnRep_BallRepState(); }
+	static void Capture(ABasicBallActor& Ball, AActor& Holder, uint32 Sequence, const FHALBallCaptureStart& Start)
+	{ Ball.RepState.CaptureStart = Start; State(&Ball, EBasicBallState::Controlled, Sequence, &Holder); }
 	static void Receive(UHALBallPresentationComponent* C,const FHALBallRelativePose& Pose)
 	{ C->ReplicatedPose=Pose; C->OnRep_RelativePose(); }
 	static void Tick(UHALBallPresentationComponent* C,float Delta) { C->UpdateClient(Delta); }
+	static void Flight(UHALBallPresentationComponent* C,const FHALBallFlightSample& Sample) { C->ReceiveFlight(Sample); }
+	static FVector Project(UHALBallPresentationComponent* C,const FHALBallFlightSample& Sample,bool& bClipped)
+	{ FVector Velocity; return C->ProjectFlight(Sample,.15f,nullptr,Velocity,bClipped); }
+	static void SetRequest(UHALBallPresentationComponent* C,uint32 Request) { C->PendingShot=Request; }
+	static uint32 Request(UHALBallPresentationComponent* C) { return C->PendingShot; }
 };
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALBallCaptureClockTest,"HAL.FutureCreation.Ball.ConfirmedCaptureClock",
+	EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FHALBallCaptureClockTest::RunTest(const FString&)
+{
+	const auto Options = UWorld::InitializationValues().CreatePhysicsScene(true).CreateNavigation(false)
+		.CreateAISystem(false).CreateFXSystem(false).ShouldSimulatePhysics(false);
+	auto* W = UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Options);
+	GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(W);
+	W->SetGameState(W->SpawnActor<AGameStateBase>());
+	auto* Holder = W->SpawnActor<AActor>();
+	auto* Anchor = NewObject<USphereComponent>(Holder);
+	Holder->AddInstanceComponent(Anchor); Holder->SetRootComponent(Anchor); Anchor->RegisterComponent();
+	auto* Ball = W->SpawnActor<ABasicBallActor>();
+	Ball->DispatchBeginPlay(); Ball->SetRole(ROLE_SimulatedProxy);
+	auto* Display = Ball->GetBallPresentation();
+	const FVector Root = Ball->GetActorLocation();
+	W->TimeSeconds = 2.;
+	FHALBallCaptureStart Start;
+	Start.ServerSeconds = 1.94; Start.Position = FVector(200,0,0);
+	FHALBallRelativePose First;
+	First.Holder = Holder; First.StateSequence = 1; First.PhysicsFrame = 10;
+	First.ServerPublishSeconds = 1.97f; First.Position = FVector(199,0,0); First.LinearVelocity = FVector(-30,0,0);
+	TestTrue(TEXT("Before Host confirmation only the physics display is active"), Ball->GetCaptureAge() < 0.f && Display->GetVisualMode() == EHALBallVisualMode::Physics);
+	Display->ReceiveRelativePose(First);
+	FHALBallPresentationTestAccess::Tick(Display,.016f);
+	TestEqual(TEXT("A motion sample alone cannot announce a capture"), Display->GetVisualMode(), EHALBallVisualMode::Physics);
+	Ball->ReceiveConfirmedCapture(Holder, 1, Start);
+	FHALBallPresentationTestAccess::Tick(Display,.016f);
+	TestEqual(TEXT("First solved motion can display before gameplay replication"), Display->GetVisualMode(), EHALBallVisualMode::Relative);
+	TestTrue(TEXT("First Host sample is drawn at its elapsed age"), Display->GetDisplayedRootPose().GetLocation().Equals(FVector(198.1,0,0),.01));
+	TestTrue(TEXT("Early cue grants neither ball ownership nor physical movement"), Ball->GetBallState() == EBasicBallState::Free && Ball->GetActorLocation().Equals(Root));
+	W->TimeSeconds += .025;
+	Ball->ReceiveConfirmedCapture(Holder, 1, Start);
+	// The actor's state can arrive after the held-pose extrapolation window has expired.
+	W->TimeSeconds += .6;
+	W->GetTimerManager().Tick(.625f);
+	TestTrue(TEXT("Confirmed effects survive late gameplay replication"), Ball->GetPresentationState().Holder == Holder && Ball->GetBallState() == EBasicBallState::Free);
+	FHALBallPresentationTestAccess::Capture(*Ball, *Holder, 1, Start);
+	TestTrue(TEXT("Duplicate and property confirmation preserve the capture clock"), FMath::IsNearlyEqual(Ball->GetCaptureAge(), .685f, .001f));
+	FHALBallPresentationTestAccess::State(Ball, EBasicBallState::Free, 2, nullptr);
+	Ball->ReceiveConfirmedCapture(Holder, 1, Start);
+	TestTrue(TEXT("Late capture cannot restore released ownership marks"), Ball->GetCaptureAge() < 0.f && Ball->GetPresentationState().State == EBasicBallState::Free);
+	W->TimeSeconds += 1.;
+	FHALBallPresentationTestAccess::Capture(*Ball, *Holder, 3, Start);
+	FHALBallRelativePose Sample;
+	Sample.Holder = Holder; Sample.StateSequence = 3; Sample.PhysicsFrame = 72;
+	Sample.ServerPublishSeconds = W->GetTimeSeconds(); Sample.Position = FVector(120,0,0);
+	FHALBallPresentationTestAccess::Receive(Display, Sample);
+	FHALBallPresentationTestAccess::Tick(Display,.016f);
+	TestTrue(TEXT("When the fast cue is lost a late property joins the solved pose without replay"), Display->GetDisplayedRootPose().GetLocation().Equals(Sample.Position,.01));
+	Start.ServerSeconds = W->GetTimeSeconds(); Start.Velocity = FVector(20,0,0);
+	FHALBallPresentationTestAccess::Capture(*Ball, *Holder, 5, Start);
+	W->TimeSeconds += .05;
+	FHALBallPresentationTestAccess::Tick(Display,.016f);
+	TestTrue(TEXT("State-first arrival carries existing free-ball motion from the Host world position"), Display->GetDisplayedRootPose().GetLocation().Equals(FVector(201,0,0),.01));
+	Display->ResetPortalDisplay(0, 5);
+	FHALBallPresentationTestAccess::Tick(Display,.016f);
+	TestEqual(TEXT("Portal exit cannot replay the entrance world anchor"), Display->GetVisualMode(), EHALBallVisualMode::Physics);
+	W->DestroyWorld(false); GEngine->DestroyWorldContext(W);
+	return true;
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALBallRelativeMathTest,"HAL.FutureCreation.Ball.RelativePoseContract",
 	EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
@@ -41,6 +113,15 @@ bool FHALBallRelativeMathTest::RunTest(const FString&)
 	TestTrue(TEXT("Long stall extrapolation is bounded to 10cm"),Predicted.GetLocation().Equals(FVector(210,0,0),.001));
 	TestTrue(TEXT("Authoritative angular motion keeps ball rolling"),FMath::IsNearlyEqual(Predicted.Rotator().Yaw,18.,.01));
 	TestTrue(TEXT("Negative age cannot rewind the sample"),HALBallPresentation::Extrapolate(Motion,-1,.1f).GetLocation().Equals(Motion.Position));
+	FHALBallFlightSample First; First.Segment=MAX_uint32; First.ServerSeconds=12.;
+	auto Bounce=First; Bounce.Segment=1;
+	TestTrue(TEXT("Two impacts in one frame remain ordered across wrap"),Bounce.IsNewerThan(First));
+	TestFalse(TEXT("Late pre-bounce packet rejected"),First.IsNewerThan(Bounce));
+	TestFalse(TEXT("RPC and property for the same sample deduplicate"),Bounce.IsNewerThan(Bounce));
+	auto Advance=Bounce; Advance.ServerSeconds+=.04;
+	TestTrue(TEXT("New periodic point in the same flight accepted"),Advance.IsNewerThan(Bounce));
+	Advance.ServerSeconds=std::numeric_limits<double>::quiet_NaN();
+	TestFalse(TEXT("Nonfinite flight clock rejected"),Advance.IsNewerThan(Bounce));
 	return true;
 }
 
@@ -169,6 +250,38 @@ bool FHALBallRelativeLifecycleTest::RunTest(const FString&)
 	NextHolder->Destroy();
 	for (int I=0;I<15;++I) { FHALBallPresentationTestAccess::Tick(C,.02f); }
 	TestEqual(TEXT("Holder destruction cannot leave absolute visual stuck"),C->GetVisualMode(),EHALBallVisualMode::Physics);
+	// The launch event may beat possession replication; it can move only the displayed mesh until release is confirmed.
+	FHALBallPresentationTestAccess::State(B,EBasicBallState::Controlled,7,Holder);
+	const FVector HeldCenter=B->GetActorLocation();
+	FHALBallFlightSample Flight; Flight.Segment=11; Flight.StateSequence=8; Flight.ServerSeconds=W->GetTimeSeconds();
+	Flight.Position=HeldCenter+FVector(130,0,0); Flight.Velocity=FVector(2000,0,0);
+	FHALBallPresentationTestAccess::Flight(C,Flight); Tick();
+	TestEqual(TEXT("Flight event precedes replicated release"),C->GetVisualMode(),EHALBallVisualMode::Flight);
+	TestTrue(TEXT("Early event leaves held sphere where it was"),B->GetActorLocation().Equals(HeldCenter,.01));
+	TestTrue(TEXT("Early event advances displayed mesh"),C->GetDisplayedRootPose().GetLocation().X>=HeldCenter.X+120.);
+	C->ResetPortalDisplay(11); Flight.ServerSeconds+=.05;
+	FHALBallPresentationTestAccess::Flight(C,Flight); Tick();
+	TestEqual(TEXT("Delayed sample from portal entrance stays retired"),C->GetVisualMode(),EHALBallVisualMode::Physics);
+	Flight.Segment=12; FHALBallPresentationTestAccess::Flight(C,Flight); Tick();
+	C->ResetPortalDisplay(11); Tick();
+	TestEqual(TEXT("Late portal confirmation preserves exit-side flight"),C->GetVisualMode(),EHALBallVisualMode::Flight);
+	FHALBallPresentationTestAccess::State(B,EBasicBallState::Controlled,9,Holder); Tick();
+	TestTrue(TEXT("A new possession supersedes delayed flight"),C->GetVisualMode()!=EHALBallVisualMode::Flight);
+	FHALBallPresentationTestAccess::SetRequest(C,23);
+	C->ResolveLocalShot(22,false,{});
+	TestEqual(TEXT("Rejection from an older press cannot cancel a new shot"),FHALBallPresentationTestAccess::Request(C),23u);
+	C->ResolveLocalShot(23,false,{});
+	TestEqual(TEXT("Matching rejection ends the tentative trajectory"),FHALBallPresentationTestAccess::Request(C),0u);
+	TestEqual(TEXT("A rejected prediction does not change gameplay possession"),B->GetControlledBy(),Holder);
+
+	auto* Wall=W->SpawnActor<AActor>();
+	auto* Box=NewObject<UBoxComponent>(Wall); Wall->AddInstanceComponent(Box); Wall->SetRootComponent(Box);
+	Box->SetBoxExtent(FVector(10,300,300)); Box->SetCollisionProfileName(TEXT("BlockAll"));
+	Box->SetWorldLocation(FVector(5250,0,1500)); Box->RegisterComponent();
+	Flight.Position=FVector(5000,0,1500); Flight.Velocity=FVector(5000,0,0);
+	bool bClipped=false;
+	const FVector Blocked=FHALBallPresentationTestAccess::Project(C,Flight,bClipped);
+	TestTrue(TEXT("50 m/s extrapolation stops the sphere at the near wall face"),bClipped && Blocked.X>5100 && Blocked.X<=5241-B->GetPhysicsRoot()->GetScaledSphereRadius());
 	W->DestroyWorld(false); GEngine->DestroyWorldContext(W);
 	return true;
 }

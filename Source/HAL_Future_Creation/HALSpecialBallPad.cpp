@@ -69,6 +69,8 @@ void AHALSpecialBallPad::ApplyMesh()
 	const auto* Config = GetDefault<UHALMatchBallSettings>()->SpecialBallSupply.LoadSynchronous();
 	if (!Config || !Config->PadMesh) { return; }
 	Surface->SetStaticMesh(Config->PadMesh);
+	// Slot 3 selects the special-ball charge on the casting shared with item pads.
+	Surface->SetCustomPrimitiveDataFloat(3, 1.f);
 	const FBox Box = Config->PadMesh->GetBoundingBox();
 	const FVector Size = Box.GetSize();
 	if (Size.GetMin() < UE_SMALL_NUMBER) { return; }

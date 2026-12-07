@@ -13,7 +13,7 @@ static TAutoConsoleVariable<int32> CVarHALMovementEffectLog(TEXT("hal.MovementEf
 static bool NeedsPreviousPhysicsFrame(const FHALMovementSnapshot& Value)
 {
 	return Value.bHasAreaState || Value.Overdrive.Activation.IsValid() || Value.SideShift.Activation.IsValid()
-		|| Value.GravityDrive.Source.IsValid() || Value.WaterJet.Activation.IsValid();
+		|| Value.GravityDrive.Source.IsValid() || Value.WaterJet.Activation.IsValid() || Value.OilSpin.Sequence != 0;
 }
 
 void UArcadeVehicleMovementComponent::ConfigureMovementEffects(FGuid Epoch, UNetworkPhysicsComponent* History, bool bAuthority, int32 PlayerId)

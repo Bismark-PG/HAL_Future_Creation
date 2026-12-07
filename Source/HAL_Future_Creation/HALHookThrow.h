@@ -11,6 +11,7 @@ class UInstancedStaticMeshComponent;
 class UStaticMeshComponent;
 class UMaterialInstanceDynamic;
 class UNiagaraComponent;
+class UHALHookDirectionPromptWidget;
 
 USTRUCT()
 struct FHALHookState
@@ -24,6 +25,8 @@ struct FHALHookState
 	UPROPERTY() FVector Point=FVector::ZeroVector;
 	UPROPERTY() FVector Forward=FVector::ForwardVector;
 	UPROPERTY() FVector Right=FVector::RightVector;
+	/** Signed steering accepted by the server for this swing. */
+	UPROPERTY() int8 SwingSide=0;
 	UPROPERTY() TObjectPtr<ATestVehiclePawn> Target;
 	UPROPERTY() FVector TargetOffset=FVector::ZeroVector;
 };
@@ -42,6 +45,8 @@ public:
 	void TargetLost();
 	bool LocksCaster() const;
 	EHALHookPhase GetPhase() const { return State.Phase; }
+	const FVector& GetChoiceRight() const { return State.Right; }
+	float GetChoiceThreshold() const { return Rules.DirectionThreshold; }
 	FGuid GetActivation() const { return State.Activation; }
 	double ServerTime() const;
 	FVector TipAt(double Now) const;
@@ -66,6 +71,7 @@ private:
 	void Sweep(const FVector& From,const FVector& To);
 	void CasterStun(FGameplayTag Tag,int32 Count);
 	void UpdateVisual();
+	void RefreshDirectionPrompt(double Now);
 	UFUNCTION(NetMulticast,Reliable) void MulticastCaptureSparks(FVector_NetQuantize10 Point,FVector_NetQuantizeNormal Normal,FHALHookCaptureSparks Settings);
 	UNiagaraComponent* SpawnCaptureSparks(const FVector& Point,const FVector& Normal,const FHALHookCaptureSparks& Settings);
 	void PublishState(bool Reliable=false);
@@ -79,6 +85,7 @@ private:
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Chain;
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> Hook;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> Metal;
+	UPROPERTY(Transient) TObjectPtr<UHALHookDirectionPromptWidget> DirectionPrompt;
 	TWeakObjectPtr<UHALAbilitySystemComponent> CasterASC,TargetASC;
 	FActiveGameplayEffectHandle CastingEffect,CaptureEffect;
 	FDelegateHandle StunHandle;

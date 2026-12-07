@@ -32,6 +32,7 @@ void UHALMatchLobbyWidget::RefreshInputMode()
 {
 	APlayerController* Controller = GetOwningPlayer();
 	const AHALMatchGameState* MatchState = GetWorld() ? GetWorld()->GetGameState<AHALMatchGameState>() : nullptr;
+	if (const auto* PC = Cast<AHALPlayerController>(Controller); PC && PC->IsLocalDrivingMenuOpen()) { return; }
 #if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
 	if (const auto* PC = Cast<AHALPlayerController>(Controller); PC && PC->IsDriveTunerEditing()) { return; }
 #endif
