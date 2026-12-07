@@ -1,5 +1,6 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
+#include "../HALMatchBallLifecycle.h"
 #include "../HALMeteorBall.h"
 #include "../HALPolicePursuitAbility.h"
 #include "Components/StaticMeshComponent.h"
@@ -17,11 +18,12 @@ namespace
 		FAutomationTestBase& Test;
 		TArray<TWeakObjectPtr<UPrimitiveComponent>> Bodies;
 		FVector Origin;
+		double DriveRadius;
 		double Start;
 		double LargestRadius=0;
 	public:
-		FCheckOutgoingBodies(FAutomationTestBase& InTest,UWorld& World,const FVector& InOrigin)
-			: Test(InTest), Origin(InOrigin), Start(World.GetTimeSeconds())
+		FCheckOutgoingBodies(FAutomationTestBase& InTest,UWorld& World,const FVector& InOrigin,double InDriveRadius)
+			: Test(InTest), Origin(InOrigin), DriveRadius(InDriveRadius), Start(World.GetTimeSeconds())
 		{
 			// Launch a ball and a chassis across a panel joint or face at actual Chaos speeds.
 			for(int32 I=0;I<4;++I)
@@ -33,7 +35,7 @@ namespace
 				else { auto* Sphere=NewObject<USphereComponent>(Actor); Sphere->InitSphereRadius(40); Body=Sphere; }
 				Actor->AddInstanceComponent(Body); Actor->SetRootComponent(Body);
 				Body->SetCollisionProfileName(TEXT("PhysicsActor")); Body->BodyInstance.bUseCCD=true;
-				Body->SetWorldLocation(Origin+D*6500.+FVector(0,0,450.+600.*I));
+				Body->SetWorldLocation(Origin+D*(DriveRadius-500.)+FVector(0,0,450.+600.*I));
 				Body->SetEnableGravity(false); Body->SetSimulatePhysics(true); Body->RegisterComponent();
 				Body->SetPhysicsLinearVelocity(D*9000.); Bodies.Add(Body);
 			}
@@ -47,7 +49,7 @@ namespace
 				LargestRadius=FMath::Max(LargestRadius,FVector::Dist2D(Body->GetComponentLocation(),Origin));
 			}
 			if(World && World->GetTimeSeconds()-Start<.45) { return false; }
-			Test.TestTrue(TEXT("Fast CCD bodies reach the side barrier and remain within the driving disc"),LargestRadius>6750 && LargestRadius<7000);
+			Test.TestTrue(TEXT("Fast CCD bodies reach the side barrier and remain within the driving disc"),LargestRadius>DriveRadius-250. && LargestRadius<DriveRadius);
 			for(const auto& Weak:Bodies) if(auto* Body=Weak.Get()) { Body->GetOwner()->Destroy(); }
 			Test.AddInfo(FString::Printf(TEXT("Four 90 m/s outward launches, maximum radius %.1f cm"),LargestRadius));
 			return true;
@@ -86,6 +88,12 @@ bool FHALMatchDeckTest::RunTest(const FString&)
 	if(!TestNotNull(TEXT("Saved flat driving surface"),Floor) || !TestNotNull(TEXT("Saved perimeter actor"),Boundary)) { return false; }
 	if(!TestNotNull(TEXT("Saved visible center steel"),CenterSteel)) { return false; }
 	FVector Center=Floor->Bounds.Origin; Center.Z=Floor->Bounds.GetBox().Max.Z;
+	const double DriveRadius=Floor->Bounds.BoxExtent.X;
+	const FString Map=UWorld::RemovePIEPrefix(W->GetOutermost()->GetName());
+	const auto* Arena=GetDefault<UHALMatchBallSettings>()->Arenas.FindByPredicate(
+		[&Map](const FHALMatchBallArena& Entry) { return Entry.MatchMap.ToSoftObjectPath().GetLongPackageName()==Map; });
+	if (!TestNotNull(TEXT("The match has ball boundary settings"),Arena)) { return false; }
+	TestTrue(TEXT("Ball recovery follows the saved driving disc"),Center.Equals(Arena->FloorCenter,.1) && FMath::IsNearlyEqual(DriveRadius,double(Arena->PlayableRadius),.1));
 	TestTrue(TEXT("Center steel sits flush with the driving surface"),FMath::IsNearlyEqual(CenterSteel->Bounds.GetBox().Max.Z,Center.Z,0.1));
 	const auto* Police=LoadObject<UHALPolicePursuitConfig>(nullptr,TEXT("/Game/Data/Abilities/DA_Ability_Car06_PolicePursuit.DA_Ability_Car06_PolicePursuit"));
 	const auto* Meteor=LoadObject<UHALMeteorBallDefinition>(nullptr,TEXT("/Game/Data/Balls/DA_Ball_Meteor.DA_Ball_Meteor"));
@@ -105,13 +113,13 @@ bool FHALMatchDeckTest::RunTest(const FString&)
 		const FVector D=FRotator(0,I*180./Panels,0).Vector();
 		const FVector Axis=Center+FVector(0,0,Height);
 		const bool bChassis=(I&1)!=0;
-		if(W->SweepSingleByChannel(Hit,Axis+D*6500.,Axis+D*7500.,D.ToOrientationQuat(),bChassis?ECC_Pawn:ECC_PhysicsBody,
+		if(W->SweepSingleByChannel(Hit,Axis+D*(DriveRadius-500.),Axis+D*(DriveRadius+500.),D.ToOrientationQuat(),bChassis?ECC_Pawn:ECC_PhysicsBody,
 			bChassis?FCollisionShape::MakeBox(FVector(110,65,42)):FCollisionShape::MakeSphere(40.f),Query)
 			&& Hit.GetComponent()==Boundary) { ++Blocked; }
 	}
 	TestEqual(TEXT("Vehicle and ball sweeps block on every panel and joint at three heights"),Blocked,6*Panels);
 	TestFalse(TEXT("Interior of the ring has no floor or ceiling"),Boundary->LineTraceComponent(Hit,Center-FVector(0,0,100),Center+FVector(0,0,4000),Query));
-	FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<FCheckOutgoingBodies>(*this,*W,Center));
+	FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<FCheckOutgoingBodies>(*this,*W,Center,DriveRadius));
 	return true;
 }
 #endif

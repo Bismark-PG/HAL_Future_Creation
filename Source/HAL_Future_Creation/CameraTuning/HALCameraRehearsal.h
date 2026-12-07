@@ -23,7 +23,7 @@ class FHALCameraRehearsal
 public:
 	static constexpr int32 FramesPerSecond = 60;
 	static constexpr int32 LastFrame = 8 * FramesPerSecond;
-	static constexpr float Radius = 6900.f;
+	static constexpr float Radius = 6210.f; // Approximate inner face of the match sideline net, in cm.
 	static const TCHAR* Name(EHALCameraPreset Preset);
 	static const TCHAR* Cue(EHALCameraPreset Preset);
 	static FHALCameraStaging Stage(EHALCameraPreset Preset, float Seconds);

@@ -1,6 +1,8 @@
 #include "ArcadeVehicleMovementComponent.h"
 
 #include "VehicleWallEscapeMath.h"
+#include "Algo/AnyOf.h"
+#include "Chaos/CollisionFilterData.h"
 #include "Chaos/ContactModification.h"
 #include "Components/PrimitiveComponent.h"
 #include "HAL/IConsoleManager.h"
@@ -74,9 +76,14 @@ void UArcadeVehicleMovementComponent::ModifyDrivingContacts(Chaos::FCollisionCon
 		bool bCar = false;
 		if (!bWall && bPushing)
 		{
-			const uint32 Id = Shape->GetCombinedShapeFilterData().GetInstanceData().GetComponentId();
+			const Chaos::Filter::FInstanceData ShapeIdentity = Shape->GetFilterInstanceData();
+			const uint32 OwnerId = ShapeIdentity.GetOwnerId();
 			FReadScopeLock Lock(ChassisLock);
-			bCar = ChassisIds.Contains(Id);
+			// Match the registered component even when a welded shape has a different physics owner.
+			bCar = Algo::AnyOf(ChassisIds, [&ShapeIdentity, OwnerId](uint32 ChassisId)
+			{
+				return ShapeIdentity == Chaos::Filter::FInstanceData(OwnerId, ChassisId);
+			});
 		}
 		if (!bWall && !bCar) { continue; }
 

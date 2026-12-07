@@ -20,8 +20,8 @@ bool IsPursuitValueInRange(float V,float A,float B) { return FMath::IsFinite(V)&
 bool FHALPursuitRules::IsValid() const
 {
 	return IsPursuitValueInRange(Duration,1,30)&&IsPursuitValueInRange(Radius,100,3000)&&IsPursuitValueInRange(ExitBuffer,0,100)&&IsPursuitValueInRange(MaximumHeightDifference,50,1000)
-		&&IsPursuitValueInRange(Threshold,1,1000)&&IsPursuitValueInRange(GainPerSecond,1,1000)&&IsPursuitValueInRange(DecayPerSecond,1,1000)&&IsPursuitValueInRange(StunSeconds,.1,10)
-		&&IsPursuitValueInRange(ProtectionSeconds,.1,10)&&IsPursuitValueInRange(ScanInterval,.02,.2);
+		&&IsPursuitValueInRange(Threshold,1,1000)&&IsPursuitValueInRange(GainPerSecond,1,1000)&&IsPursuitValueInRange(DecayPerSecond,1,1000)&&IsPursuitValueInRange(StunSeconds,.1f,10)
+		&&IsPursuitValueInRange(ProtectionSeconds,.1f,10)&&IsPursuitValueInRange(ScanInterval,.02f,.2f);
 }
 float FHALPursuitRules::Integrate(float V,float Dt,bool Inside,bool Stunned,bool Protected) const
 { return FMath::Clamp(V+FMath::Max(0.f,Dt)*(Protected||!Inside?-DecayPerSecond:Stunned?0:GainPerSecond),0.f,Threshold); }
@@ -29,10 +29,10 @@ bool FHALPursuitFX::IsValid() const
 {
 	for(auto C:{Red,Blue,StarColor,StarOutline}) if(!FMath::IsFinite(C.R)||!FMath::IsFinite(C.G)||!FMath::IsFinite(C.B)||!FMath::IsFinite(C.A)) { return false; }
 	return RoofMount.IsValid()&&IsPursuitValueInRange(RoofLift,0,100)&&IsPursuitValueInRange(LightSpacing,5,100)&&IsPursuitValueInRange(BeaconRadius,2,30)
-		&&IsPursuitValueInRange(FlashHalfPeriod,.1,2)&&IsPursuitValueInRange(LightIntensity,0,10000)&&IsPursuitValueInRange(LightRadius,50,500)&&IsPursuitValueInRange(SignalGlow,0,10)
-		&&IsPursuitValueInRange(RangeOpacity,0,1)&&IsPursuitValueInRange(RangeRingOpacity,0,1)&&IsPursuitValueInRange(ScanSpeed,.05,4)&&IsPursuitValueInRange(ScanWidth,.02,.5)
-		&&IsPursuitValueInRange(ScanOpacity,0,1)&&IsPursuitValueInRange(RingWidth,.005,.1)&&IsPursuitValueInRange(SirenInnerRadius,50,1000)&&IsPursuitValueInRange(SirenFalloff,100,5000)
-		&&IsPursuitValueInRange(GroundLift,1,30)&&IsPursuitValueInRange(ArrestSize,10,150)&&IsPursuitValueInRange(ArrestHeight,10,200)&&IsPursuitValueInRange(ArrestPulseSpeed,.1,5)
+		&&IsPursuitValueInRange(FlashHalfPeriod,.1f,2)&&IsPursuitValueInRange(LightIntensity,0,10000)&&IsPursuitValueInRange(LightRadius,50,500)&&IsPursuitValueInRange(SignalGlow,0,10)
+		&&IsPursuitValueInRange(RangeOpacity,0,1)&&IsPursuitValueInRange(RangeRingOpacity,0,1)&&IsPursuitValueInRange(ScanSpeed,.05f,4)&&IsPursuitValueInRange(ScanWidth,.02f,.5)
+		&&IsPursuitValueInRange(ScanOpacity,0,1)&&IsPursuitValueInRange(RingWidth,.005f,.1f)&&IsPursuitValueInRange(SirenInnerRadius,50,1000)&&IsPursuitValueInRange(SirenFalloff,100,5000)
+		&&IsPursuitValueInRange(GroundLift,1,30)&&IsPursuitValueInRange(ArrestSize,10,150)&&IsPursuitValueInRange(ArrestHeight,10,200)&&IsPursuitValueInRange(ArrestPulseSpeed,.1f,5)
 		&&StarCount>=1&&StarCount<=10&&IsPursuitValueInRange(StarSize,8,40)&&IsPursuitValueInRange(StarGap,0,15)&&IsPursuitValueInRange(StarsAboveHealth,20,150)&&IsPursuitValueInRange(SirenVolume,0,2);
 }
 AHALPolicePursuit::AHALPolicePursuit()

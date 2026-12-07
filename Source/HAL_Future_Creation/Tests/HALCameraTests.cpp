@@ -160,10 +160,10 @@ bool FHALCameraFrameTest::RunTest(const FString&)
 		TestTrue(TEXT("Distance respects limits"),F.Distance >= C->MinimumDistance && F.Distance <= C->MaximumDistance);
 	}
 	FHALCameraState A,B;
-	const auto Empty = HALCamera::Advance(*C,{}, {},FVector2D(960,540),.02,{}, {},true,true,A);
-	const auto Ignored = HALCamera::Advance(*C,{},{{FVector(50000,0,0),0,1,TEXT("Far")}},FVector2D(960,540),.02,{}, {},true,true,B);
+	const auto Empty = HALCamera::Advance(*C,{}, {},FVector2D(960,540),.02f,{}, {},true,true,A);
+	const auto Ignored = HALCamera::Advance(*C,{},{{FVector(50000,0,0),0,1,TEXT("Far")}},FVector2D(960,540),.02f,{}, {},true,true,B);
 	TestEqual(TEXT("Zero weight outlier cannot force zoom"),Empty.DesiredDistance,Ignored.DesiredDistance);
-	S = {}; Step(*C,S); const auto Low = HALCamera::Advance(*C,{},{{FVector(50000,0,0),.001f,1,TEXT("Weak")}},FVector2D(960,540),.02,{}, {},true,true,S);
+	S = {}; Step(*C,S); const auto Low = HALCamera::Advance(*C,{},{{FVector(50000,0,0),.001f,1,TEXT("Weak")}},FVector2D(960,540),.02f,{}, {},true,true,S);
 	TestTrue(TEXT("Tiny weight has bounded zoom contribution"),Low.DesiredDistance < C->BaseCamera.TargetArmLength+2);
 	return true;
 }
@@ -288,17 +288,17 @@ bool FHALCameraInputTest::RunTest(const FString&)
 	for (int32 I = 0; I < 120; ++I) { Step(*C,B,1.f/120,{},FVector2D(.4,0)); }
 	TestTrue(TEXT("Stick speed integrates time"),A.ManualOffset.Equals(B.ManualOffset,1.e-5));
 	const auto Before = A.ManualOffset;
-	for (int32 I = 0; I < 20; ++I) { Step(*C,A,.02); }
+	for (int32 I = 0; I < 20; ++I) { Step(*C,A,.02f); }
 	TestTrue(TEXT("Delay before return"),A.ManualOffset.Equals(Before,1.e-6));
-	for (int32 I = 0; I < 80; ++I) { Step(*C,A,.02); }
+	for (int32 I = 0; I < 80; ++I) { Step(*C,A,.02f); }
 	TestTrue(TEXT("Smooth return reaches near zero"),A.ManualOffset.Size() < Before.Size()*.02);
-	for (int32 I = 0; I < 120; ++I) { Step(*C,A,.02,FVector2D(100,100)); }
-	const auto AtLimit = A.ManualOffset; const auto Reverse = Step(*C,A,.02,FVector2D(-2,-2));
+	for (int32 I = 0; I < 120; ++I) { Step(*C,A,.02f,FVector2D(100,100)); }
+	const auto AtLimit = A.ManualOffset; const auto Reverse = Step(*C,A,.02f,FVector2D(-2,-2));
 	TestTrue(TEXT("Boundary feedback reverses immediately"),Reverse.ManualOffset.X < AtLimit.X && Reverse.ManualOffset.Y > AtLimit.Y);
-	Step(*C,A,.02,{}, {},false); TestTrue(TEXT("UI/focus gate clears offset"),A.ManualOffset.IsNearlyZero());
-	Step(*C,A,.02,FVector2D(20,0)); Step(*C,A,.5); TestTrue(TEXT("Hitch clears stale observation"),A.ManualOffset.IsNearlyZero());
-	Step(*C,A,.02,FVector2D(20,0));
-	HALCamera::Advance(*C,FVector(10000,0,0),{},FVector2D(960,540),.02,{}, {},true,true,A);
+	Step(*C,A,.02f,{}, {},false); TestTrue(TEXT("UI/focus gate clears offset"),A.ManualOffset.IsNearlyZero());
+	Step(*C,A,.02f,FVector2D(20,0)); Step(*C,A,.5); TestTrue(TEXT("Hitch clears stale observation"),A.ManualOffset.IsNearlyZero());
+	Step(*C,A,.02f,FVector2D(20,0));
+	HALCamera::Advance(*C,FVector(10000,0,0),{},FVector2D(960,540),.02f,{}, {},true,true,A);
 	TestTrue(TEXT("Teleport reseeds observation"),A.ManualOffset.IsNearlyZero());
 	return true;
 }
@@ -312,26 +312,26 @@ bool FHALCameraLocalTest::RunTest(const FString&)
 	auto* Config = FHALCameraTestAccess::Enable(A); FHALCameraTestAccess::Enable(B,70,1500);
 	auto* Ball = F.Ball(FVector(800,0,80)); auto* Distractor = F.Ball(FVector(-800,0,80));
 	Ball->SetPrimaryCameraTarget(true); FMinimalViewInfo VA,VB;
-	TestTrue(TEXT("Local view computed"),FHALCameraTestAccess::Compute(CA,.02,VA));
-	FHALCameraTestAccess::Compute(CB,.02,VB);
+	TestTrue(TEXT("Local view computed"),FHALCameraTestAccess::Compute(CA,.02f,VA));
+	FHALCameraTestAccess::Compute(CB,.02f,VB);
 	TestEqual(TEXT("Only explicitly marked ball"),CA->GetDebugFrame().MainBallCandidates,1);
 	TestEqual(TEXT("Own/player/mainball candidates"),CA->GetDebugFrame().Targets.Num(),3);
 	TestEqual(TEXT("Local FOV A"),VA.FOV,90.f); TestEqual(TEXT("Local FOV B independent"),VB.FOV,70.f);
-	CA->AddMouseDelta(FVector2D(40,0)); FHALCameraTestAccess::Compute(CA,.02,VA); FHALCameraTestAccess::Compute(CB,.02,VB);
+	CA->AddMouseDelta(FVector2D(40,0)); FHALCameraTestAccess::Compute(CA,.02f,VA); FHALCameraTestAccess::Compute(CB,.02f,VB);
 	TestTrue(TEXT("Manual state is local"),!CA->GetDebugFrame().ManualOffset.IsNearlyZero() && CB->GetDebugFrame().ManualOffset.IsNearlyZero());
 	Config->BaseCamera.FieldOfView = 65; Config->BaseCamera.TargetArmLength = 1800; Config->OtherPlayers.Weight = 0;
 	Config->MainBall.Weight = 0; Config->DistanceDeadZone = 0;
-	for (int32 I = 0; I < 250; ++I) { FHALCameraTestAccess::Compute(CA,.02,VA); }
+	for (int32 I = 0; I < 250; ++I) { FHALCameraTestAccess::Compute(CA,.02f,VA); }
 	TestEqual(TEXT("Live FOV in actual output"),VA.FOV,65.f);
 	TestTrue(TEXT("Live base distance in actual output"),FMath::IsNearlyEqual(CA->GetDebugFrame().Distance,1800.f,1.f));
-	Distractor->SetPrimaryCameraTarget(true); FHALCameraTestAccess::Compute(CA,.02,VA);
+	Distractor->SetPrimaryCameraTarget(true); FHALCameraTestAccess::Compute(CA,.02f,VA);
 	TestEqual(TEXT("Duplicate marks are diagnosed"),CA->GetDebugFrame().MainBallCandidates,2);
 	TestNull(TEXT("No arbitrary ball on duplicate"),CA->GetDebugFrame().Targets.FindByPredicate([](const FHALCameraTarget& T) { return T.Label == TEXT("MainBall"); }));
-	Ball->Destroy(); Distractor->Destroy(); FHALCameraTestAccess::Compute(CA,.02,VA);
+	Ball->Destroy(); Distractor->Destroy(); FHALCameraTestAccess::Compute(CA,.02f,VA);
 	TestEqual(TEXT("Destroyed primary clears"),CA->GetDebugFrame().MainBallCandidates,0);
-	TestFalse(TEXT("No viewport safely uses legacy"),CA->CalculateView(.02,VA));
+	TestFalse(TEXT("No viewport safely uses legacy"),CA->CalculateView(.02f,VA));
 	Cast<APlayerController>(A->GetController())->UnPossess();
-	TestFalse(TEXT("Unpossessed view not evaluated"),FHALCameraTestAccess::Compute(CA,.02,VA));
+	TestFalse(TEXT("Unpossessed view not evaluated"),FHALCameraTestAccess::Compute(CA,.02f,VA));
 	return true;
 }
 

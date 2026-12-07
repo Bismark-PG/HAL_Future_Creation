@@ -29,7 +29,7 @@ int32 UHALSkillTestDummyWidget::NativePaint(const FPaintArgs& A,const FGeometry&
 	const auto Rect=[&](FVector2D At,FVector2D Ext,FLinearColor Color,int32 Layer)
 	{ FSlateDrawElement::MakeBox(E,Layer,G.ToPaintGeometry(Ext,FSlateLayoutTransform(At)),Brush,ESlateDrawEffect::None,Color); };
 	Rect(FVector2D(Size.X*.1,30),FVector2D(Size.X*.8,10),FLinearColor::Black,Base+1);
-	Rect(FVector2D(Size.X*.1+1,31),FVector2D((Size.X*.8-2)*FMath::Clamp(V.HP/FMath::Max(1.f,V.MaxHP),0.f,1.f),8),V.bStunned?FLinearColor(1,.65,.05):FLinearColor(.1,.9,.3),Base+2);
+	Rect(FVector2D(Size.X*.1+1,31),FVector2D((Size.X*.8-2)*FMath::Clamp(V.HP/FMath::Max(1.f,V.MaxHP),0.f,1.f),8),V.bStunned?FLinearColor(1,.65f,.05f):FLinearColor(.1f,.9f,.3f),Base+2);
 	FSlateDrawElement::MakeText(E,Base+2,G.ToPaintGeometry(FVector2D(1),FSlateLayoutTransform(FVector2D(15,5))),V.Label,FCoreStyle::GetDefaultFontStyle("Bold",13),ESlateDrawEffect::None,FLinearColor::White);
 	const FString HP=V.bReady?FString::Printf(TEXT("%.0f / %.0f"),V.HP,V.MaxHP):TEXT("GAS not ready");
 	FSlateDrawElement::MakeText(E,Base+2,G.ToPaintGeometry(FVector2D(1),FSlateLayoutTransform(FVector2D(15,43))),HP,FCoreStyle::GetDefaultFontStyle("Regular",10),ESlateDrawEffect::None,FLinearColor::White);

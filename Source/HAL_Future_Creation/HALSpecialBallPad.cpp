@@ -155,13 +155,11 @@ void UHALSpecialBallSupply::SetPlaying(bool bPlaying)
 	Room->OnFeverChanged.RemoveAll(this);
 	PendingInterval = 0.f;
 	IntervalMultiplier = 1.f;
-	GetWorld()->GetTimerManager().ClearTimer(Timer);
-	if (AnnouncedPad.IsValid()) { AnnouncedPad->SetWarning(EHALPadBall::None); }
-	AnnouncedPad.Reset();
+	ClearDrops();
 	Pads.Reset();
 	Bag.Reset();
 	Settings = nullptr;
-	LastDelivered = EHALPadBall::None;
+	LastDrawn = EHALPadBall::None;
 	NextPad = 0;
 	if (!bPlaying) { return; }
 	TArray<AHALSpecialBallPad*> Sorted;
@@ -185,8 +183,22 @@ void UHALSpecialBallSupply::SetPlaying(bool bPlaying)
 void UHALSpecialBallSupply::EndPlay(EEndPlayReason::Type Reason)
 {
 	if (const auto* Match = Cast<AHALMatchGameState>(GetOwner())) { Match->GetRoom()->OnFeverChanged.RemoveAll(this); }
-	GetWorld()->GetTimerManager().ClearTimer(Timer);
+	ClearDrops();
 	Super::EndPlay(Reason);
+}
+
+void UHALSpecialBallSupply::ClearDrops()
+{
+	auto& Timers = GetWorld()->GetTimerManager();
+	Timers.ClearTimer(Timer);
+	Timers.ClearTimer(RetryTimer);
+	for (const auto& Site : Pads)
+	{
+		auto* Pad = Site.Get();
+		if (Pad && Pad->GetWarning().Ball != EHALPadBall::None) { Pad->SetWarning(EHALPadBall::None); }
+	}
+	Wave.Reset();
+	BlockedDrops.Reset();
 }
 
 bool UHALSpecialBallSupply::CanSupply() const
@@ -221,84 +233,127 @@ void UHALSpecialBallSupply::BeginCycle()
 {
 	PendingInterval = 0.f;
 	if (!CanSupply()) { if (Settings) { ScheduleCycle(Settings->DropInterval); } return; }
-	if (Bag.IsEmpty())
-	{
-		for (EHALPadBall Kind : Settings->BallPool)
-		{
-			UClass* Class = SupplyBallClass(Kind);
-			const auto* Type = Class ? Class->GetDefaultObject<AHALSpecialBall>()->GetSpawnDefinition() : nullptr;
-			FString Error;
-			if (Type && Type->bReadyForUse && Type->Validate(Error)) { Bag.AddUnique(Kind); }
-			else { UE_LOG(LogHALSpecialBallSupply, Warning, TEXT("Skipping unavailable supply type %s. %s"), *UEnum::GetValueAsString(Kind), *Error); }
-		}
-		if (Bag.IsEmpty()) { UE_LOG(LogHALSpecialBallSupply, Warning, TEXT("No ready ball types in the supply pool.")); return; }
-		Algo::RandomShuffle(Bag);
-		if (Bag.Num() > 1 && Bag.Last() == LastDelivered) { Bag.Swap(0, Bag.Num() - 1); }
-	}
-	const auto* Type = SupplyBallClass(Bag.Last())->GetDefaultObject<AHALSpecialBall>()->GetSpawnDefinition();
-	SpawnRadius = Type->GetScaledPhysicsRadius();
-	RetryUntil = GetWorld()->GetTimeSeconds() + Settings->BlockedGrace;
+	SelectionDeadline = GetWorld()->GetTimeSeconds() + Settings->BlockedGrace;
 	Announce();
+}
+
+EHALPadBall UHALSpecialBallSupply::PeekNextBall()
+{
+	if (!Bag.IsEmpty()) { return Bag.Last(); }
+	for (EHALPadBall Kind : Settings->BallPool)
+	{
+		UClass* Class = SupplyBallClass(Kind);
+		const auto* Type = Class ? Class->GetDefaultObject<AHALSpecialBall>()->GetSpawnDefinition() : nullptr;
+		FString Error;
+		if (Type && Type->bReadyForUse && Type->Validate(Error)) { Bag.AddUnique(Kind); }
+		else { UE_LOG(LogHALSpecialBallSupply, Warning, TEXT("Skipping unavailable supply type %s. %s"), *UEnum::GetValueAsString(Kind), *Error); }
+	}
+	if (Bag.IsEmpty()) { return EHALPadBall::None; }
+	Algo::RandomShuffle(Bag);
+	if (Bag.Num() > 1 && Bag.Last() == LastDrawn) { Bag.Swap(0, Bag.Num() - 1); }
+	return Bag.Last();
 }
 
 void UHALSpecialBallSupply::Announce()
 {
-	if (!CanSupply()) { FinishCycle(); return; }
-	for (int32 Step = 0; Step < Pads.Num(); ++Step)
+	if (!CanSupply()) { if (Settings) { ScheduleCycle(Settings->DropInterval); } return; }
+	const int32 Start = NextPad;
+	const int32 Count = FMath::Clamp(Settings->PadsPerWave, 1, Pads.Num());
+	for (int32 Step = 0; Step < Pads.Num() && Wave.Num() < Count; ++Step)
 	{
-		const int32 Index = (NextPad + Step) % Pads.Num();
+		const int32 Index = (Start + Step) % Pads.Num();
 		auto* Pad = Pads[Index].Get();
-		FVector Center;
-		if (!Pad || !Pad->FindSpawnCenter(SpawnRadius, Settings->SpawnClearance, Center)) { continue; }
-		AnnouncedPad = Pad;
+		// A pad still retrying an earlier wave already owns its warning and reserved ball.
+		if (!Pad || Pad->GetWarning().Ball != EHALPadBall::None) { continue; }
+		const EHALPadBall Kind = PeekNextBall();
+		if (Kind == EHALPadBall::None)
+		{
+			UE_LOG(LogHALSpecialBallSupply, Warning, TEXT("No ready ball types in the supply pool."));
+			break;
+		}
+		const auto* Type = SupplyBallClass(Kind)->GetDefaultObject<AHALSpecialBall>()->GetSpawnDefinition();
+		const float Radius = Type->GetScaledPhysicsRadius();
+		// Single-drop tuning keeps its original preference for the next clear pad.
+		if (Settings->PadsPerWave <= 1)
+		{
+			FVector Center;
+			if (!Pad->FindSpawnCenter(Radius, Settings->SpawnClearance, Center)) { continue; }
+		}
+		Wave.Add({Pad, Kind, Radius});
+		LastDrawn = Bag.Pop();
 		NextPad = (Index + 1) % Pads.Num();
-		Pad->SetWarning(Bag.Last(), WarningDuration);
-		RetryUntil = GetWorld()->GetTimeSeconds() + WarningDuration + Settings->BlockedGrace;
+		Pad->SetWarning(Kind, WarningDuration);
+	}
+	if (!Wave.IsEmpty())
+	{
 		GetWorld()->GetTimerManager().SetTimer(Timer, this, &ThisClass::Deliver, WarningDuration);
 		return;
 	}
-	if (GetWorld()->GetTimeSeconds() < RetryUntil)
+	if (Settings->PadsPerWave <= 1 && !Bag.IsEmpty() && GetWorld()->GetTimeSeconds() < SelectionDeadline)
 	{
 		GetWorld()->GetTimerManager().SetTimer(Timer, this, &ThisClass::Announce, RetrySeconds);
 		return;
 	}
-	NextPad = (NextPad + 1) % Pads.Num();
-	UE_LOG(LogHALSpecialBallSupply, Verbose, TEXT("Skipping blocked turn; the bag keeps its next ball."));
+	NextPad = (Start + 1) % Pads.Num();
 	// No warning could start. Include this cycle's unplayed warning in the interval between due dates.
 	ScheduleCycle(Settings->DropInterval, WarningDuration);
 }
 
 void UHALSpecialBallSupply::Deliver()
 {
-	auto* Pad = AnnouncedPad.Get();
-	if (!CanSupply() || !Pad) { FinishCycle(); return; }
+	const double Now = GetWorld()->GetTimeSeconds();
+	for (FPadDrop& Drop : Wave)
+	{
+		Drop.ExpiresAt = Now + Settings->BlockedGrace;
+		if (!ResolveDrop(Drop, Now)) { BlockedDrops.Add(Drop); }
+	}
+	Wave.Reset();
+	if (!GetWorld()->GetTimerManager().IsTimerActive(RetryTimer)) { ScheduleRetry(); }
+	ScheduleCycle(Settings->DropInterval);
+}
+
+bool UHALSpecialBallSupply::ResolveDrop(const FPadDrop& Drop, double Now)
+{
+	auto* Pad = Drop.Pad.Get();
+	const bool bCanDeliver = Pad && CanSupply();
 	FVector Center;
-	if (Pad->FindSpawnCenter(SpawnRadius, Settings->SpawnClearance, Center))
+	// The timer runs on frames. Sample once on the frame that crosses the deadline.
+	const bool bWithinGrace = Now - GetWorld()->GetDeltaSeconds() <= Drop.ExpiresAt;
+	if (bCanDeliver && bWithinGrace && Pad->FindSpawnCenter(Drop.Radius, Settings->SpawnClearance, Center))
 	{
 		FActorSpawnParameters Spawn;
 		Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::DontSpawnIfColliding;
-		auto* Ball = GetWorld()->SpawnActor<AHALSpecialBall>(SupplyBallClass(Bag.Last()), Center, FRotator::ZeroRotator, Spawn);
+		auto* Ball = GetWorld()->SpawnActor<AHALSpecialBall>(SupplyBallClass(Drop.Kind), Center, FRotator::ZeroRotator, Spawn);
 		if (IsValid(Ball) && Ball->IsConfigurationValid())
 		{
-			LastDelivered = Bag.Pop();
 			Ball->NotifySupplyDelivered();
-			UE_LOG(LogHALSpecialBallSupply, Log, TEXT("Drop %s at pad %d, center %s."), *Ball->GetName(), Pad->RotationOrder, *Center.ToCompactString());
-			FinishCycle();
-			return;
+			Pad->SetWarning(EHALPadBall::None);
+			UE_LOG(LogHALSpecialBallSupply, Log, TEXT("Drop %s at %s, center %s."), *Ball->GetName(), *Pad->GetName(), *Center.ToCompactString());
+			return true;
 		}
 	}
-	if (GetWorld()->GetTimeSeconds() < RetryUntil)
+	if (bCanDeliver && Now < Drop.ExpiresAt) { return false; }
+	if (Pad)
 	{
-		GetWorld()->GetTimerManager().SetTimer(Timer, this, &ThisClass::Deliver, RetrySeconds);
-		return;
+		Pad->SetWarning(EHALPadBall::None);
+		UE_LOG(LogHALSpecialBallSupply, Verbose, TEXT("Skipping %s; returning its reserved ball to the bag."), *Pad->GetName());
 	}
-	UE_LOG(LogHALSpecialBallSupply, Verbose, TEXT("Announced pad stayed occupied; skipping this turn."));
-	FinishCycle();
+	Bag.Add(Drop.Kind);
+	return true;
 }
 
-void UHALSpecialBallSupply::FinishCycle()
+void UHALSpecialBallSupply::RetryBlockedDrops()
 {
-	if (AnnouncedPad.IsValid()) { AnnouncedPad->SetWarning(EHALPadBall::None); }
-	AnnouncedPad.Reset();
-	if (Settings) { ScheduleCycle(Settings->DropInterval); }
+	const double Now = GetWorld()->GetTimeSeconds();
+	BlockedDrops.RemoveAll([this, Now](const FPadDrop& Drop) { return ResolveDrop(Drop, Now); });
+	ScheduleRetry();
+}
+
+void UHALSpecialBallSupply::ScheduleRetry()
+{
+	if (BlockedDrops.IsEmpty()) { GetWorld()->GetTimerManager().ClearTimer(RetryTimer); return; }
+	double Delay = RetrySeconds;
+	const double Now = GetWorld()->GetTimeSeconds();
+	for (const FPadDrop& Drop : BlockedDrops) { Delay = FMath::Min(Delay, Drop.ExpiresAt - Now); }
+	GetWorld()->GetTimerManager().SetTimer(RetryTimer, this, &ThisClass::RetryBlockedDrops, static_cast<float>(FMath::Max(.001, Delay)));
 }

@@ -52,11 +52,11 @@ namespace
 }
 bool FHALTornadoRules::IsValid() const
 {
-	return IsTornadoValueInRange(GatherSeconds,.1,5) && IsTornadoValueInRange(ActiveSeconds,.1,20) && IsTornadoValueInRange(DissipateSeconds,.1,5)
+	return IsTornadoValueInRange(GatherSeconds,.1f,5) && IsTornadoValueInRange(ActiveSeconds,.1f,20) && IsTornadoValueInRange(DissipateSeconds,.1f,5)
 		&& IsTornadoValueInRange(Speed,0,2000) && IsTornadoValueInRange(FrontOffset,0,300) && IsTornadoValueInRange(Radius,30,400) && IsTornadoValueInRange(Height,60,600)
-		&& IsTornadoValueInRange(GroundProbe,20,300) && IsTornadoValueInRange(MaximumGroundStep,5,100) && IsTornadoValueInRange(MinimumGroundNormalZ,.2,1)
-		&& IsTornadoValueInRange(TargetCooldownSeconds,.1,5) && HALImpact::IsValidPushPreset(PushPreset)
-		&& IsTornadoValueInRange(BallSpeed,100,12000) && IsTornadoValueInRange(BallUpwardSpeed,0,2000) && IsTornadoValueInRange(BallCooldownSeconds,.1,2) && IsTornadoValueInRange(DisarmPickupLockSeconds,.1,2);
+		&& IsTornadoValueInRange(GroundProbe,20,300) && IsTornadoValueInRange(MaximumGroundStep,5,100) && IsTornadoValueInRange(MinimumGroundNormalZ,.2f,1)
+		&& IsTornadoValueInRange(TargetCooldownSeconds,.1f,5) && HALImpact::IsValidPushPreset(PushPreset)
+		&& IsTornadoValueInRange(BallSpeed,100,12000) && IsTornadoValueInRange(BallUpwardSpeed,0,2000) && IsTornadoValueInRange(BallCooldownSeconds,.1f,2) && IsTornadoValueInRange(DisarmPickupLockSeconds,.1f,2);
 }
 EHALTornadoPhase FHALTornadoRules::Phase(double Age) const
 {
@@ -88,12 +88,12 @@ FVector FHALTornadoState::PresentationGroundAt(double ServerSeconds) const
 bool FHALTornadoFX::IsValid() const
 {
 	for (auto C : {ShadowColor, MidColor, LightColor, GrayColor}) if (!IsTornadoValueInRange(C.R,0,10) || !IsTornadoValueInRange(C.G,0,10) || !IsTornadoValueInRange(C.B,0,10)) { return false; }
-	return IsTornadoValueInRange(ToneSoftness,.02,.4) && IsTornadoValueInRange(Opacity,0,1) && IsTornadoValueInRange(SpinRate,0,3600) && IsTornadoValueInRange(FlowSpeed,0,10)
+	return IsTornadoValueInRange(ToneSoftness,.02f,.4f) && IsTornadoValueInRange(Opacity,0,1) && IsTornadoValueInRange(SpinRate,0,3600) && IsTornadoValueInRange(FlowSpeed,0,10)
 		&& IsTornadoValueInRange(Turbulence,0,10) && IsTornadoValueInRange(GatherRadiusScale,1,3) && IsTornadoValueInRange(GroundLift,0,30)
-		&& IsTornadoValueInRange(DifferentialRotation,0,.8) && IsTornadoValueInRange(RiseSpeed,0,1) && IsTornadoValueInRange(CoreOpacity,0,1)
-		&& IsTornadoValueInRange(OuterOpacity,0,1) && IsTornadoValueInRange(OuterRadiusScale,1,1.5) && IsTornadoValueInRange(OuterSpeedScale,.1,2)
-		&& IsTornadoValueInRange(GrayMix,0,1) && IsTornadoValueInRange(ColorCycleSeconds,.2,10)
-		&& IsTornadoValueInRange(FormationExponent,.4,3) && IsTornadoValueInRange(FormationFeather,.03,.4) && IsTornadoValueInRange(GlowStrength,0,4) && IsTornadoValueInRange(GlowPower,1,8)
+		&& IsTornadoValueInRange(DifferentialRotation,0,.8f) && IsTornadoValueInRange(RiseSpeed,0,1) && IsTornadoValueInRange(CoreOpacity,0,1)
+		&& IsTornadoValueInRange(OuterOpacity,0,1) && IsTornadoValueInRange(OuterRadiusScale,1,1.5) && IsTornadoValueInRange(OuterSpeedScale,.1f,2)
+		&& IsTornadoValueInRange(GrayMix,0,1) && IsTornadoValueInRange(ColorCycleSeconds,.2f,10)
+		&& IsTornadoValueInRange(FormationExponent,.4f,3) && IsTornadoValueInRange(FormationFeather,.03f,.4f) && IsTornadoValueInRange(GlowStrength,0,4) && IsTornadoValueInRange(GlowPower,1,8)
 		&& IsTornadoValueInRange(ShadowThreshold,0,1) && IsTornadoValueInRange(LightThreshold,0,1) && LightThreshold >= ShadowThreshold+.02f;
 }
 AHALTornado::AHALTornado()
