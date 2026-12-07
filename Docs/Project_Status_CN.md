@@ -1,5 +1,10 @@
 # HAL Future Creation：项目状态与接续入口
 
+**2026-12-08　本机技能图标的暗化、就绪脉冲与程序尖刺完成，用户已确认效果。** 不可发动时以遮罩压暗图标并隐藏就绪外框；可发动时外框、能量条与同色尖刺同步脉冲。尖刺谷部圆滑、长短稳定随机，顺时针匀速沿框移动，中心透明并避让底部按键；失去就绪、复位或销毁时清除表现。原生驱动为 `HALSkillReadyPulseExtension`，沿用现有蓝图接线。[功能与调参](Presentation/Vehicle_Skill_Icons_CN.md#就绪表现与接口)
+
+- 参数入口为 `WBP_GF_LocalPlayerStatus → ReadyPulseSettings`，支持周期、亮度、数量、长度与圆滑程度；每圈时长为 `PeriodSeconds × Spikes.PulsesPerLap`。
+- 开发阶段 Editor 编译与 14 项回归通过（专项测试源码移除前）；本次仅补录文档，未重新测试。
+
 **2026-12-08　正式赛场两座弹簧拳换成墙边能量脉冲。** `MVPB_Match` 的西南、东北两处沿原攻击路线朝场内发射。两座实例的环外径增至 5.6 米，射程 15 米、全宽 6.875 米、高 4.5 米，炮团厚 3 米。常态每 10 秒齐发。Fred 保留首测尺寸和旧拳，可用于对照。[正式图机关参数](Combat/MVPB_SpringPunch_Combat_Handoff_CN_v0.1.md#match-wall-energy-pulse)
 
 - Win64 Editor 编译通过。重开正式图后，两座环口朝向场内，预警范围与设置一致。
