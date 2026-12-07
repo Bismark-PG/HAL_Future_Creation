@@ -8,6 +8,7 @@
 #include "../HALMatchHUDWidget.h"
 #include "../HALMatchFeverDefinition.h"
 #include "../HALArenaEffectGenerator.h"
+#include "../HALEnergyPulse.h"
 #include "../HALSpecialBallPad.h"
 #include "../SpringPunchGimmick.h"
 #include "../HALPlayerController.h"
@@ -41,7 +42,14 @@ struct FHALFeverNetworkTestAccess
 			if (!Punch.Cycle.bValid || !FMath::IsNearlyEqual(Punch.Cycle.CooldownSeconds, NewCooldown)) { return false; }
 			++Punches;
 		}
-		if (!Punches) { return false; }
+		int32 PulseEmitters = 0;
+		for (TActorIterator<AHALEnergyPulse> It(World); It; ++It)
+		{
+			const auto& Cycle = It->Cycle;
+			if (Cycle.FirstChargeAt < 0. || !FMath::IsNearlyEqual(Cycle.Period, Cycle.PeriodFor(Fever.GimmickWaitMultiplier))) { return false; }
+			++PulseEmitters;
+		}
+		if (!Punches && !PulseEmitters) { return false; }
 		if (World->GetNetMode() == NM_Client) { return true; }
 		int32 Pillars = 0;
 		for (TActorIterator<AHALArenaEffectGenerator> It(World); It; ++It)
@@ -51,8 +59,8 @@ struct FHALFeverNetworkTestAccess
 		}
 		const auto* Supply = World->GetGameState<AHALMatchGameState>()->FindComponentByClass<UHALSpecialBallSupply>();
 		if (!Pillars || !Supply || !Supply->Settings || Supply->Pads.IsEmpty() || Supply->IntervalMultiplier != Fever.SpecialBallIntervalMultiplier) { return false; }
-		UE_LOG(LogTemp, Display, TEXT("Fever arena Punches=%d Pillars=%d Pads=%d ExpectedBallInterval=%.2f Warning=%.2f"),
-			Punches, Pillars, Supply->Pads.Num(), Supply->Settings->DropInterval * Supply->IntervalMultiplier, Supply->WarningDuration);
+		UE_LOG(LogTemp, Display, TEXT("Fever arena Punches=%d PulseEmitters=%d Pillars=%d Pads=%d ExpectedBallInterval=%.2f Warning=%.2f"),
+			Punches, PulseEmitters, Pillars, Supply->Pads.Num(), Supply->Settings->DropInterval * Supply->IntervalMultiplier, Supply->WarningDuration);
 		return true;
 	}
 	static bool Visible(const UHALMatchHUDWidget* HUD, bool bBanner)
