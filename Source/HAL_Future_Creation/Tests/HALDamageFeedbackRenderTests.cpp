@@ -87,7 +87,9 @@ bool FHALDamageFeedbackRenderTest::RunTest(const FString&)
 	Camera->CaptureScene(); FlushRenderingCommands(); Camera->CaptureScene(); FlushRenderingCommands();
 	const auto Bare=Pixels(TEXT("Damage_00_Bare.bmp")); Pulse(Car); const auto Full=Pixels(TEXT("Damage_01_Full.bmp"));
 	TestEqual(TEXT("Project enables CustomDepth with stencil"),IConsoleManager::Get().FindConsoleVariable(TEXT("r.CustomDepth"))->GetInt(),3);
-	AddInfo(FString::Printf(TEXT("Damage renderer: target0=%s volumes=%d post=%d materials=%d"),*FX->Material->K2_GetVectorParameterValue(TEXT("Target0")).ToString(),W->PostProcessVolumes.Num(),Camera->ShowFlags.PostProcessing,Camera->ShowFlags.PostProcessMaterial));
+	int32 VolumeCount = 0;
+	for ([[maybe_unused]] const auto& Volume : W->GetPostProcessVolumeIterator()) { ++VolumeCount; }
+	AddInfo(FString::Printf(TEXT("Damage renderer: target0=%s volumes=%d post=%d materials=%d"),*FX->Material->K2_GetVectorParameterValue(TEXT("Target0")).ToString(),VolumeCount,Camera->ShowFlags.PostProcessing,Camera->ShowFlags.PostProcessMaterial));
 	const int32 Changed=Diff(Bare,Full,0,384),OtherChanged=Diff(Bare,Full,410,768);
 	TestTrue(TEXT("Actual skeletal vehicle visibly receives all three layers"),Changed>500);
 	TestEqual(TEXT("Unhit vehicle and its nearby ground remain unchanged"),OtherChanged,0);

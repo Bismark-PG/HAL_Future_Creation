@@ -20,7 +20,7 @@ bool FHALDamageFeedbackTimingTest::RunTest(const FString&)
 	TestFalse(TEXT("Brief rest rejects cosmetic retrigger only"),A.Receive(S,10.65));
 	TestTrue(TEXT("Next burst can start after rest"),A.Receive(S,10.8));
 	TestTrue(TEXT("An isolated hit finishes without an explicit remove event"),B.Weights(S,10.5).IsZero());
-	FHALDamageFeedbackPlayback Gap; S.MinimumAccentInterval=.6; Gap.Receive(S,20); Gap.Receive(S,20.3);
+	FHALDamageFeedbackPlayback Gap; S.MinimumAccentInterval=.6f; Gap.Receive(S,20); Gap.Receive(S,20.3);
 	TestEqual(TEXT("Separated red pulses still honor global white/RGB frequency bound"),Gap.LastAccent,20.);
 	TestTrue(TEXT("Late observer evaluates current age, never replays a stale flash"),Gap.Weights(S,21).IsZero());
 	S.OutlinePixels=std::numeric_limits<float>::quiet_NaN(); TestFalse(TEXT("Nonfinite render values rejected"),S.IsValid());
@@ -38,7 +38,7 @@ bool FHALDamageFeedbackConfigTest::RunTest(const FString&)
 	TArray<FName> Packages; TestTrue(TEXT("Cook collector validates global received-damage dependencies"),Settings->CollectCookPackages(Packages,Error));
 	TestTrue(TEXT("Damage recipe explicitly rooted for cooking"),Packages.Contains(D->GetPackage()->GetFName()));
 #endif
-	FHALDamageFeedbackStyle S; S.MinimumAccentInterval=.05; TestFalse(TEXT("Accents cannot run longer than the permitted pulse interval"),S.IsValid());
+	FHALDamageFeedbackStyle S; S.MinimumAccentInterval=.05f; TestFalse(TEXT("Accents cannot run longer than the permitted pulse interval"),S.IsValid());
 	return true;
 }
 #endif

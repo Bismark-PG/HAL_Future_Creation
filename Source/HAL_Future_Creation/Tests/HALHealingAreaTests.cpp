@@ -89,8 +89,10 @@ bool FHALHealingAreaConfigTest::RunTest(const FString& Parameters)
 	C={}; C.Healing.HealPerTick=std::numeric_limits<float>::quiet_NaN(); TestFalse(TEXT("Nonfinite healing rejected"),C.IsValid());
 	C={}; C.HalfHeight=0; TestFalse(TEXT("Invalid height rejected"),C.IsValid());
 	C={}; C.ExpansionSeconds=61; TestFalse(TEXT("Out-of-range expansion rejected"),C.IsValid());
-	TestEqual(TEXT("HoT is infinite"),GetDefault<UHALHealingAreaEffect>()->DurationPolicy,EGameplayEffectDurationType::Infinite);
-	TestFalse(TEXT("No entry heal"),GetDefault<UHALHealingAreaEffect>()->bExecutePeriodicEffectOnApplication);
+	const auto* Effect = GetDefault<UHALHealingAreaEffect>();
+	TestEqual(TEXT("Each healing area keeps its own effect"), Effect->GetStackingType(), EGameplayEffectStackingType::None);
+	TestEqual(TEXT("HoT is infinite"),Effect->DurationPolicy,EGameplayEffectDurationType::Infinite);
+	TestFalse(TEXT("No entry heal"),Effect->bExecutePeriodicEffectOnApplication);
 	return true;
 }
 
@@ -204,12 +206,12 @@ bool FHALHealingAreaLifecycleTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Initial registration does not heal"),F.HP(),50.f);
 	V->SetActorLocation(FVector(250,0,10000)); Area->UpdateArea();
 	TestEqual(TEXT("Outside current seed exits"),Receiver->GetAreaCount(),0);
-	Area->StartedAt-=1.1; Area->UpdateArea();
+	F.World->TimeSeconds += 1.1; Area->UpdateArea();
 	TestEqual(TEXT("Expansion reaches stationary vehicle before hold"),Receiver->GetAreaCount(),1);
 	V->SetActorLocation(FVector(250,0,10201)); Area->UpdateArea();
 	TestEqual(TEXT("Height gate excludes airborne vehicle"),Receiver->GetAreaCount(),0);
 	V->SetActorLocation(FVector(250,0,10000)); Area->UpdateArea();
-	Area->StartedAt-=10; Area->UpdateArea();
+	F.World->TimeSeconds += 10.; Area->UpdateArea();
 	TestTrue(TEXT("Expiry destroys the area"),Area->IsActorBeingDestroyed());
 	TestEqual(TEXT("Expiry removes sources"),Receiver->GetAreaCount(),0);
 #if !UE_BUILD_SHIPPING

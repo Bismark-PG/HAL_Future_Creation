@@ -69,8 +69,10 @@ struct FHALPresentationTestAccess
 	static void SetInput(ATestVehiclePawn* Pawn, float Steering, float Throttle = 0, bool bHandbrake = false)
 	{
 		Pawn->CurrentInputCommand.Reset();
-		Pawn->CurrentInputCommand.Steering = Steering;
-		Pawn->CurrentInputCommand.Throttle = Throttle;
+		// Screen-direction mode also reads the manual axes when the stick is neutral.
+		Pawn->ManualSteering = Pawn->CurrentInputCommand.Steering = Steering;
+		Pawn->ManualThrottle = Pawn->CurrentInputCommand.Throttle = Throttle;
+		Pawn->ManualBrake = 0.f;
 		Pawn->CurrentInputCommand.bHandbrake = bHandbrake;
 		Pawn->PushInputCommand();
 	}

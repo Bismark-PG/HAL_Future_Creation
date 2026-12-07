@@ -32,7 +32,7 @@ bool FHALSideShiftProfileTest::RunTest(const FString&)
 	auto Invalid=M; Invalid.Distance=std::numeric_limits<float>::quiet_NaN(); TestFalse(TEXT("NaN rejected"),Invalid.IsValid(true));
 	Invalid=M; Invalid.Direction.Z=.5; TestFalse(TEXT("Nonhorizontal direction rejected"),Invalid.IsValid(true));
 	FHALMovementSnapshot S; S.Epoch=FGuid::NewGuid(); S.Revision=1; S.SideShift=M; S.Stamp(nullptr,100,1.f/60);
-	auto Later=S; Later.Revision=2; Later.GripScale=.2; Later.Stamp(&S,120,1.f/60);
+	auto Later=S; Later.Revision=2; Later.GripScale=.2f; Later.Stamp(&S,120,1.f/60);
 	TestEqual(TEXT("Unrelated movement changes retain activation start"),Later.SideShift.StartFrame,100);
 	auto Stop=Later; Stop.Revision=3; Stop.SideShift.bActive=false; Stop.Stamp(&Later,130,1.f/60);
 	TestFalse(TEXT("Cancelled side motion cannot resume"),Stop.SideShift.IsSliding(131));

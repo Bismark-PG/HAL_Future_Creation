@@ -15,7 +15,6 @@ UHALHealingAreaEffect::UHALHealingAreaEffect()
 	DurationPolicy = EGameplayEffectDurationType::Infinite;
 	Period = 1.f;
 	bExecutePeriodicEffectOnApplication = false;
-	StackingType = EGameplayEffectStackingType::None;
 	FGameplayModifierInfo Modifier;
 	Modifier.Attribute = UHALHealthAttributeSet::GetCurrentHPAttribute();
 	Modifier.ModifierOp = EGameplayModOp::Additive;

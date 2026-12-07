@@ -105,7 +105,9 @@ bool FHALEnergyAreaConfigTest::RunTest(const FString&)
 	C.Energy.EnergyPerTick=std::numeric_limits<float>::quiet_NaN(); TestFalse(TEXT("NaN rejected"),C.IsValid());
 	C={}; C.Energy.PeriodSeconds=0; TestFalse(TEXT("No zero-period timer"),C.IsValid());
 	C={}; C.Energy.EnergyPerTick=101; TestFalse(TEXT("Grant above capacity rejected"),C.IsValid());
-	TestTrue(TEXT("State GE never bypasses GrantUltimateEnergy with raw modifiers"),GetDefault<UHALEnergyAreaEffect>()->Modifiers.IsEmpty());
+	const auto* Effect = GetDefault<UHALEnergyAreaEffect>();
+	TestEqual(TEXT("Each energy area keeps its own effect"), Effect->GetStackingType(), EGameplayEffectStackingType::None);
+	TestTrue(TEXT("State GE never bypasses GrantUltimateEnergy with raw modifiers"),Effect->Modifiers.IsEmpty());
 	return true;
 }
 
@@ -160,9 +162,9 @@ bool FHALEnergyAreaLifecycleTest::RunTest(const FString&)
 	TestTrue(TEXT("Area replicates"),A->GetIsReplicated()); TestFalse(TEXT("Cannot replace active configuration"),A->ConfigureArea({}));
 	const FVector Center=A->GetActorLocation(); F.Vehicle->SetActorLocation(Center+FVector(250,0,0)); A->UpdateArea();
 	TestEqual(TEXT("Outside current seed exits"),F.Receiver->GetAreaCount(),0);
-	A->StartedAt-=1.1; A->UpdateArea(); TestEqual(TEXT("Expansion reaches stationary vehicle"),F.Receiver->GetAreaCount(),1);
+	F.World->TimeSeconds += 1.1; A->UpdateArea(); TestEqual(TEXT("Expansion reaches stationary vehicle"),F.Receiver->GetAreaCount(),1);
 	F.Vehicle->SetActorLocation(Center+FVector(250,0,201)); A->UpdateArea(); TestEqual(TEXT("Height gate"),F.Receiver->GetAreaCount(),0);
-	F.Vehicle->SetActorLocation(Center+FVector(250,0,0)); A->UpdateArea(); A->StartedAt-=10; A->UpdateArea();
+	F.Vehicle->SetActorLocation(Center+FVector(250,0,0)); A->UpdateArea(); F.World->TimeSeconds += 10.; A->UpdateArea();
 	TestTrue(TEXT("Expiry destroys area"),A->IsActorBeingDestroyed()); TestEqual(TEXT("Expiry removes marker"),F.Markers(),0);
 #if !UE_BUILD_SHIPPING
 	auto* D=GetMutableDefault<UHALDebugSettings>(); const auto Previous=D->DefaultEnergyAreaClass; const auto Distance=D->EnergyAreaForwardDistance;

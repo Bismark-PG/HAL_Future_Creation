@@ -11,7 +11,6 @@ bool FHALEnergyAreaRecipe::IsValid() const
 UHALEnergyAreaEffect::UHALEnergyAreaEffect()
 {
 	DurationPolicy = EGameplayEffectDurationType::Infinite;
-	StackingType = EGameplayEffectStackingType::None;
 	FInheritedTagContainer Granted; Granted.AddTag(HALGameplayTags::State_Energy_Area);
 	auto* Grant = CreateDefaultSubobject<UTargetTagsGameplayEffectComponent>(TEXT("EnergyAreaGrantedTags"));
 	GEComponents.Add(Grant); Grant->SetAndApplyTargetTagChanges(Granted);
