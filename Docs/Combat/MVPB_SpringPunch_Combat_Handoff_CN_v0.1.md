@@ -3,7 +3,7 @@
 <a id="match-wall-energy-pulse"></a>
 ## 2026-12-08　正式赛场的两座能量脉冲
 
-`MVPB_Match` 的西南和东北两座弹簧拳已换成 `BP_EnergyPulse`。在 Outliner 的 `Gimmick / Energy Pulse` 下可找到 `EnergyPulse_SW` 和 `EnergyPulse_NE`。两座环口各自贴近护栏，沿旧拳的攻击路线朝场内发射。两座常态每 10 秒同时发射，Fever 按机关等待倍率缩短间隔。
+`MVPB_Match` 的西南和东北两座弹簧拳已换成 `BP_EnergyPulse`。在 Outliner 的 `Gimmick / Energy Pulse` 下可找到 `EnergyPulse_SW` 和 `EnergyPulse_NE`。两座环口各自贴近护栏，沿旧拳的攻击路线朝场内发射。正式图两座实例保存的 `Shot Interval` 均为 8 秒，Fred 试点为 10 秒。Fever 按机关等待倍率缩短间隔。
 
 尺寸在各自实例的 Details 里调，单位为厘米。地面预警和命中判定共用 `Range` 和 `Width`。
 
@@ -14,6 +14,8 @@
 | Width（全宽） | 550 | 687.5 |
 | Height（离地有效高度） | 360 | 450 |
 | Packet Depth（炮团前后厚度） | 240 | 300 |
+
+冷却时，琥珀色亮纹沿环壳转动，两条半透明光带在环心缓慢起伏。进入蓄能后，光带过渡为向内汇聚的能量，地面危险区和四格倒计时灯亮起。发射时，炮团的金色前缘贴合命中面，深橙侧面上有两道凸棱，短尾迹随炮团前进。炮团到达射程尽头后消散，冷却流光回到环口。
 
 <a id="wall-energy-pulse"></a>
 ## 2026-12-07　墙边能量脉冲试点

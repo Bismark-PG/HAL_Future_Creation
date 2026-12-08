@@ -21,8 +21,13 @@ void AHALEnergyPulse::ConfigureArt(const FHALEnergyPulseTuning& T)
 		const double Scale = RingDiameter / FMath::Max(1., 2. * FMath::Max(Bounds.BoxExtent.X, Bounds.BoxExtent.Y));
 		Ring->SetRelativeTransform(FTransform(Upright, Hub - Upright.RotateVector(Bounds.Origin * Scale), FVector(Scale)));
 		const int32 LightSlot = Ring->GetMaterialIndex(TEXT("Slot_02"));
-		if (LightSlot != INDEX_NONE && RingLightMaterial) { Ring->SetMaterial(LightSlot, RingLightMaterial); }
+		if (LightSlot != INDEX_NONE && Ring->GetMaterial(LightSlot) == RingLightMaterial)
+		{
+			// Older placed components used this material as the emission slot override.
+			Ring->SetMaterial(LightSlot, nullptr);
+		}
 	}
+	Ring->SetOverlayMaterial(RingLightMaterial);
 	Lane->SetStaticMesh(PlaneAsset);
 	Lane->SetMaterial(0, LaneMaterial);
 	Lane->SetRelativeLocation(FVector(T.Range * .5f, 0, 3.));
@@ -30,13 +35,19 @@ void AHALEnergyPulse::ConfigureArt(const FHALEnergyPulseTuning& T)
 	Field->SetStaticMesh(PlaneAsset);
 	Field->SetMaterial(0, FieldMaterial);
 	PositionField(T, VisiblePhase == EHALPulsePhase::Dissolving);
+	// The raised translucent shoulders overlap the front cap in oblique race-camera views.
+	Packet->bSortTriangles = true;
 	Packet->SetStaticMesh(PacketAsset);
 	Packet->SetMaterial(0, PacketMaterial);
 	Sparks->SetMaterial(0, SparkMaterial);
 	const bool bEditorPreview = GetWorld() && !GetWorld()->IsGameWorld();
 	Lane->SetVisibility(bEditorPreview);
 	Lane->SetCustomPrimitiveDataFloat(2, bEditorPreview ? .65f : 1.f);
-	Field->SetVisibility(false);
+	Field->SetVisibility(true);
+	// A negative charge selects the circulating aperture, including before the client has a schedule.
+	Field->SetCustomPrimitiveDataFloat(0, -1.f);
+	Field->SetCustomPrimitiveDataFloat(1, -1.f);
+	Field->SetCustomPrimitiveDataFloat(2, -1.f);
 	Packet->SetVisibility(false);
 	Sparks->SetVisibility(false);
 	Ring->SetCustomPrimitiveDataFloat(0, 0.f);
@@ -57,29 +68,33 @@ void AHALEnergyPulse::Present(EHALPulsePhase Phase, float Alpha, double Start)
 	const bool bFiring = Phase == EHALPulsePhase::Firing;
 	const bool bFade = Phase == EHALPulsePhase::Dissolving;
 	Lane->SetVisibility(Phase != EHALPulsePhase::Idle);
-	Field->SetVisibility(Phase != EHALPulsePhase::Idle);
 	Packet->SetVisibility(bFiring);
 	Sparks->SetVisibility(Phase != EHALPulsePhase::Idle);
 	const float Glow = bCharge ? .22f + .78f * Alpha : bFiring ? 1.f - Alpha : 0.f;
 	Ring->SetCustomPrimitiveDataFloat(0, Glow);
-	if (Phase == EHALPulsePhase::Idle) { return; }
+	if (Phase == EHALPulsePhase::Idle || Phase != VisiblePhase)
+	{
+		const float ClockOffset = float(UHALMatchAudio::Clock(GetWorld()) - GetWorld()->GetTimeSeconds());
+		Ring->SetCustomPrimitiveDataFloat(1, ClockOffset);
+		Field->SetCustomPrimitiveDataFloat(3, ClockOffset);
+	}
 	if (Phase != VisiblePhase) { PositionField(T, bFade); }
+	Field->SetCustomPrimitiveDataFloat(0, bCharge ? Alpha : bFiring ? 1.f : -1.f);
+	Field->SetCustomPrimitiveDataFloat(1, bFiring ? Alpha : -1.f);
 	Field->SetCustomPrimitiveDataFloat(2, bFade ? Alpha : -1.f);
+	// Material time animates the cooling ring and aperture while the actor sleeps.
+	if (Phase == EHALPulsePhase::Idle) { return; }
 
 	const float Front = bFiring ? Alpha * T.Range : 0.f;
 	const float Back = FMath::Max(0.f, Front - T.PacketDepth);
 	Lane->SetCustomPrimitiveDataFloat(0, bCharge ? Alpha : 1.f);
 	Lane->SetCustomPrimitiveDataFloat(1, bFade ? 1.f : Back / T.Range);
 	Lane->SetCustomPrimitiveDataFloat(2, bFade ? 1.f - Alpha : 1.f);
-	if (bCharge || bFiring)
-	{
-		Field->SetCustomPrimitiveDataFloat(0, bCharge ? Alpha : 1.f);
-		Field->SetCustomPrimitiveDataFloat(1, bFiring ? Alpha : -1.f);
-	}
 	if (bFiring)
 	{
-		Packet->SetRelativeLocation(FVector((Front + Back) * .5f, 0, T.Height * .5f));
-		Packet->SetRelativeScale3D(FVector(FMath::Max(.01f, (Front - Back) * .01f), T.Width * .01f, T.Height * .01f));
+		const float Depth = FMath::Max(.01f, Front - Back);
+		Packet->SetRelativeLocation(FVector(Front - Depth * .5f, 0, T.Height * .5f));
+		Packet->SetRelativeScale3D(FVector(Depth * .01f, T.Width * .01f, T.Height * .01f));
 		Packet->SetCustomPrimitiveDataFloat(0, Alpha);
 	}
 	if (Phase != VisiblePhase)
@@ -129,6 +144,18 @@ void AHALEnergyPulse::DrawSparks(EHALPulsePhase Phase, float Alpha)
 			Head = Inward(Time);
 			Tail = Inward(FMath::Max(0.f, Time - .10f - .055f * Alpha));
 			Opacity = (.50f + .50f * Alpha) * FMath::Min(1.f, (1.f - Time) * 12.f);
+		}
+		else if (Phase == EHALPulsePhase::Firing && I < 8)
+		{
+			const float Back = FMath::Max(0.f, Alpha * T.Range - T.PacketDepth);
+			const float TailLength = FMath::Min(Back, T.PacketDepth * (.24f + .38f * Seed));
+			if (TailLength <= .25f) { continue; }
+			const float Around = UE_TWO_PI * (I + .35f * Seed) / 8.f;
+			Head = FVector(Back, FMath::Cos(Around) * .34f * T.Width,
+				(.5f + .31f * FMath::Sin(Around)) * T.Height);
+			Tail = Head - FVector(TailLength, .08 * Head.Y, 0.);
+			Width = T.Width * .009f;
+			Opacity = .58f * FMath::Min(1.f, Back / T.PacketDepth);
 		}
 		else
 		{

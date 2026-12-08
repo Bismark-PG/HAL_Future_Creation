@@ -15,6 +15,7 @@
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/Engine.h"
+#include "Engine/StaticMesh.h"
 #include "EngineUtils.h"
 #include "GameFramework/PlayerState.h"
 #include "UnrealClient.h"
@@ -101,7 +102,16 @@ bool FHALEnergyPulseLiveRun::Update()
 	const int64 Shot = P->Cycle.ShotAt(Now, Start);
 	const double Age = Now - Start;
 	bCharge |= P->VisiblePhase == EHALPulsePhase::Charging && P->Lane->IsVisible() && P->Field->IsVisible();
-	bFlight |= P->VisiblePhase == EHALPulsePhase::Firing && P->Packet->IsVisible();
+	if (!bFlight && P->VisiblePhase == EHALPulsePhase::Firing && P->Packet->IsVisible())
+	{
+		bFlight = true;
+		if (W->GetNetMode() != NM_Client && P->Packet->GetStaticMesh())
+		{
+			const double FrontX = P->Packet->GetRelativeLocation().X
+				+ P->Packet->GetStaticMesh()->GetBoundingBox().Max.X * P->Packet->GetRelativeScale3D().X;
+			Test.TestTrue(TEXT("Rendered leading face meets the authoritative front"), FMath::IsNearlyEqual(FrontX, double(P->PreviousFront), .1));
+		}
+	}
 	bFade |= P->VisiblePhase == EHALPulsePhase::Dissolving && !P->Packet->IsVisible()
 		&& P->Field->IsVisible() && FMath::IsNearlyEqual(P->Field->GetRelativeLocation().X, double(P->Cycle.Tuning.Range), 1.);
 	if (Stage == 0)
@@ -113,6 +123,7 @@ bool FHALEnergyPulseLiveRun::Update()
 		Test.TestTrue(TEXT("No physical blocking from the mount or VFX"), !P->GetActorEnableCollision()
 			&& P->Ring->GetCollisionEnabled() == ECollisionEnabled::NoCollision && P->Packet->GetCollisionEnabled() == ECollisionEnabled::NoCollision);
 		Test.TestTrue(TEXT("Saved Blueprint art configured"), P->RingAsset && P->LaneMaterial && P->FieldMaterial && P->PacketMaterial && P->SparkMaterial);
+		Test.TestTrue(TEXT("Flow covers the physical ring surface"), P->RingLightMaterial && P->Ring->GetOverlayMaterial() == P->RingLightMaterial);
 		Test.TestEqual(TEXT("Saved range cm"), P->Cycle.Tuning.Range, 1200.f);
 		Test.TestEqual(TEXT("Saved width cm"), P->Cycle.Tuning.Width, 550.f);
 		if (FParse::Param(FCommandLine::Get(), TEXT("HALPulsePhotos")))
@@ -196,6 +207,9 @@ bool FHALEnergyPulseLiveRun::Update()
 	}
 	else if (Stage == 3 && Now-StagedAt > 1.1)
 	{
+		Test.TestTrue(TEXT("Cooling aperture returns to the muzzle while the actor sleeps"), P->VisiblePhase == EHALPulsePhase::Idle
+			&& P->Field->IsVisible() && P->Field->GetRelativeLocation().X < P->RingDiameter * .5f
+			&& !P->Lane->IsVisible() && !P->Packet->IsVisible() && !P->IsActorTickEnabled());
 		Test.TestTrue(TEXT("Car parked inside the cooled muzzle stays above the track"), Cars[0]->GetActorLocation().Z > P->GetActorLocation().Z - 15.);
 		Test.TestEqual(TEXT("No return or afterglow hit"), Cars[0]->FindComponentByClass<UVehicleHealthComponent>()->GetCurrentHP(), InitialHP.FindChecked(Cars[0])-15.f);
 		Place(*Cars[0], *P, 480., -1150.);
