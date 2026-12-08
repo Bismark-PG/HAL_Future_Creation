@@ -17,6 +17,7 @@
 #include "HALApplyDamageEffect.h"
 #include "HALCombatEffectContext.h"
 #include "HALDamageFeedbackComponent.h"
+#include "HALStandConfettiCannon.h"
 #include "HALGameplayTags.h"
 #include "HALImpactReceiverComponent.h"
 #include "GameFramework/Pawn.h"
@@ -253,7 +254,11 @@ FHALCombatHitResult FCombatResolver::ResolveCombatHit(FHALCombatAction& Action, 
 		Result.ActualHPRemoved = FMath::Max(0.0f, PreviousHP - Health->GetCurrentHP());
 		ASC->GetOwner()->ForceNetUpdate();
 		if(Result.ActualHPRemoved>0&&IsValid(Target))
-		{ if(auto* Feedback=Target->FindComponentByClass<UHALDamageFeedbackComponent>()) { Feedback->NotifyResolvedDamage(Source.AttackId,Request.PulseSequence,Result.ActualHPRemoved); } }
+		{
+			if(auto* Feedback=Target->FindComponentByClass<UHALDamageFeedbackComponent>()) { Feedback->NotifyResolvedDamage(Source.AttackId,Request.PulseSequence,Result.ActualHPRemoved,Source.InstigatorPlayerId); }
+			// Cosmetic grandstand answer to the result above; it reads nothing back into the hit.
+			if(Source.SourceTag==HALGameplayTags::Combat_Source_Ball) { AHALStandConfettiCannon::NotifyBallDamage(*Target,Source.SourceActor.Get(),Source.InstigatorActor.Get(),Source.InstigatorPlayerId,Result.ActualHPRemoved); }
+		}
 	}
 
 	if (Request.ElectricCharge.bActive && !Result.bDamageSuppressedByFlow && IsValid(Target)

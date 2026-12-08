@@ -14,6 +14,7 @@
 #include "ToolMenus.h"
 #include "CameraTuning/SHALCameraTuner.h"
 #include "Widgets/Docking/SDockTab.h"
+#include "Editor.h"
 
 #define LOCTEXT_NAMESPACE "HALFutureCreationEditor"
 
@@ -83,6 +84,44 @@ public:
 private:
 	bool bRegisteredUI = false;
 	bool bRegisteredHealingGizmo = false;
+	/** Colour argument of the grandstand preview: empty is the view target's own colour. */
+	FString StandShowTint;
+	void AddStandShowMenu(UToolMenu* Menu)
+	{
+		// The cannons only play in a game world, so every entry waits for Play In Editor.
+		const auto Fire = [this](const TCHAR* Mode)
+		{
+			return FUIAction(
+				FExecuteAction::CreateLambda([this, Mode]
+				{
+					if (GEditor && GEditor->PlayWorld)
+					{ GEditor->Exec(GEditor->PlayWorld, *FString::Printf(TEXT("hal.StandShow %s %s"), Mode, *StandShowTint)); }
+				}),
+				FCanExecuteAction::CreateLambda([] { return GEditor && GEditor->PlayWorld; }));
+		};
+		FToolMenuSection& Play = Menu->AddSection(TEXT("Play"), LOCTEXT("StandShowPlay", "Play (needs Play In Editor)"));
+		Play.AddMenuEntry(TEXT("Confetti"), LOCTEXT("StandShowConfetti", "Confetti: Nearest Stand"),
+			LOCTEXT("StandShowConfettiHint", "Fire the confetti cannon nearest to the camera's view target, as a ball hit there would."), FSlateIcon(), Fire(TEXT("confetti")));
+		Play.AddMenuEntry(TEXT("ConfettiAll"), LOCTEXT("StandShowAll", "Confetti: All Stands"),
+			LOCTEXT("StandShowAllHint", "Fire every confetti cannon at once to check each stand."), FSlateIcon(), Fire(TEXT("all")));
+		Play.AddMenuEntry(TEXT("Knockout"), LOCTEXT("StandShowKnockout", "Knockout Fireworks"),
+			LOCTEXT("StandShowKnockoutHint", "Play the staggered fireworks an elimination sets off."), FSlateIcon(), Fire(TEXT("ko")));
+
+		FToolMenuSection& Colours = Menu->AddSection(TEXT("Colour"), LOCTEXT("StandShowColour", "Colour"));
+		const auto Pick = [this, &Colours](FName Name, const FText& Label, const TCHAR* Tint)
+		{
+			Colours.AddMenuEntry(Name, Label, LOCTEXT("StandShowColourHint", "Colour used by the entries above."), FSlateIcon(),
+				FUIAction(FExecuteAction::CreateLambda([this, Tint] { StandShowTint = Tint; }), FCanExecuteAction(),
+					FIsActionChecked::CreateLambda([this, Tint] { return StandShowTint == Tint; })),
+				EUserInterfaceActionType::RadioButton);
+		};
+		Pick(TEXT("Own"), LOCTEXT("StandShowOwn", "View Target's Player Colour"), TEXT(""));
+		Pick(TEXT("Seat1"), LOCTEXT("StandShowSeat1", "Player 1"), TEXT("1"));
+		Pick(TEXT("Seat2"), LOCTEXT("StandShowSeat2", "Player 2"), TEXT("2"));
+		Pick(TEXT("Seat3"), LOCTEXT("StandShowSeat3", "Player 3"), TEXT("3"));
+		Pick(TEXT("Seat4"), LOCTEXT("StandShowSeat4", "Player 4"), TEXT("4"));
+		Pick(TEXT("Neutral"), LOCTEXT("StandShowNeutral", "Neutral (No Credited Player)"), TEXT("neutral"));
+	}
 	void RegisterMenus()
 	{
 		FToolMenuOwnerScoped Owner(this);
@@ -103,6 +142,10 @@ private:
 			TEXT("HALVehicleAssetGenerator"), LOCTEXT("AssetEntry", "HAL Vehicle Asset Generator"),
 			LOCTEXT("AssetHint", "Create the vehicle Definition, Presentation, empty AnimBP and vehicle Blueprint for SKM_<model>."), FSlateIcon(),
 			FUIAction(FExecuteAction::CreateLambda([] { FGlobalTabmanager::Get()->TryInvokeTab(FName(TEXT("HALVehicleAssetGenerator"))); })));
+		Menu->FindOrAddSection(TEXT("HALTools")).AddSubMenu(
+			TEXT("HALStandShow"), LOCTEXT("StandShowEntry", "HAL Grandstand Show Test"),
+			LOCTEXT("StandShowHint", "Play the grandstand confetti and knockout fireworks in the running Play In Editor session."),
+			FNewToolMenuDelegate::CreateRaw(this, &FHALFutureCreationEditorModule::AddStandShowMenu));
 	}
 };
 

@@ -9,6 +9,7 @@
 #include "HALSpecialBallPad.h"
 #include "HALPickupPad.h"
 #include "HALStageSparkFountain.h"
+#include "HALStandConfettiCannon.h"
 
 AHALMatchGameState::AHALMatchGameState()
 {
@@ -86,6 +87,17 @@ void AHALMatchGameState::OnRep_MatchPhase()
 void AHALMatchGameState::MulticastEliminationFireworks_Implementation(double ServerStart)
 {
 	AHALStageSparkFountain::Celebrate(GetWorld(),ServerStart,AHALStageSparkFountain::ECue::Elimination);
+}
+
+void AHALMatchGameState::MulticastStandConfetti_Implementation(FVector_NetQuantize Point, FColor Color, double ServerTime)
+{
+	AHALStandConfettiCannon::PlayConfetti(GetWorld(), Point, FLinearColor::FromSRGBColor(Color), ServerTime);
+}
+
+void AHALMatchGameState::MulticastKnockoutSkyShow_Implementation(FColor Color, double ServerStart)
+{
+	const FLinearColor Shell = Color.A ? FLinearColor::FromSRGBColor(Color) : GetDefault<UHALStandShowSettings>()->Show.FireworkNeutralColor;
+	AHALStandConfettiCannon::PlayKnockout(GetWorld(), Shell, ServerStart);
 }
 
 void AHALMatchGameState::OnRep_PlayingStartedAt()

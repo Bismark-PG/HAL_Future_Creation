@@ -39,6 +39,10 @@ public:
 	UFUNCTION(NetMulticast, Unreliable) void MulticastMatchSound(EHALMatchSound Id, FVector_NetQuantize Point, float Volume, AActor* Source, const TSoftObjectPtr<UHALSoundProfile>& OverrideProfile);
 	/** All fixed infield nozzles play once at the authoritative elimination batch time. */
 	UFUNCTION(NetMulticast, Reliable) void MulticastEliminationFireworks(double ServerStart);
+	/** The grandstand cannon nearest to Point answers a ball hit in the launcher's colour. Cosmetic; a lost cue is not resent. */
+	UFUNCTION(NetMulticast, Unreliable) void MulticastStandConfetti(FVector_NetQuantize Point, FColor Color, double ServerTime);
+	/** Every grandstand cannon sends up one shell for a knockout batch. Zero alpha means nobody is credited. */
+	UFUNCTION(NetMulticast, Reliable) void MulticastKnockoutSkyShow(FColor Color, double ServerStart);
 	/** Capture the hit pose before retiring the pawn. Returns the server end time, or -1 if no cue was sent. */
 	double StartVehicleRecall(ATestVehiclePawn& Vehicle, const FGuid& Driver, int64 RoundId);
 	UFUNCTION(NetMulticast, Reliable) void MulticastVehicleRecall(const FHALVehicleRecallCue& Cue);

@@ -1,5 +1,18 @@
 # HAL Future Creation：项目状态与接续入口
 
+**2026-12-08　看台新增命中彩帶與淘汰高空煙火（程式、資產完成，編譯與自動化通過，單機預覽已看），待團隊實測。** 球命中車輛並實際扣血時，離被擊車最近的看台禮炮朝場內噴出一陣彩帶，顏色取發射者的身份色，另混入白、金兩色；同一座禮炮有冷卻，連續命中不會疊加。每批淘汰除原有四個場內噴口外，八座看台禮炮各升起一發高空煙火，依序錯開，顏色取造成最後一擊的玩家身份色；機關或自傷造成的淘汰使用中性金色。同批淘汰觸發 Fever 時沿用原規則，由 Fever 演出取代。兩項皆為純表現，不讀回也不影響命中、傷害與勝負。
+
+- 新增 `AHALStandConfettiCannon`（本地 +X 朝場內），`MVPB_Match` 的 `Presentation/Match Fireworks/Grandstand Cannons` 下放置八座 `StandCannon_*`，位置取各段前排。`PickupTest` 也以相同位置放置八座，供測試地圖觸發。
+- 編輯器 `Tools → HAL Tools → HAL Grandstand Show Test` 子選單：PIE 執行中可播放最近看台彩帶、全部看台彩帶、淘汰煙火，並選擇顏色（視角玩家色／玩家 1–4／中性色）。預覽指令同步擴充為 `hal.StandShow [confetti|all|ko] [1-4|neutral]`。選單項目的實際點擊尚未由人工確認。
+- 依用戶指示暫時關閉看台淘汰煙火：新增開關 `Knockout Fireworks Enabled`（Project Settings → Game → Grandstand Show），專案設定目前為關；彩帶與原有的 `StageSpark`／`InfieldSpark` 淘汰煙火不受影響。彩帶噴射依用戶回饋加強至可達場地中央（速度 6000、仰角 14°、擴散 9°、阻力 0.65、飄落 300、停留 4 秒）。
+- 彩帶觸發條件改為「特殊球命中」：傷害來源為 `AHALSpecialBall`（含定時炸彈、追蹤、爆炸、黑洞球直擊）或隕石球的 `AHALMeteorStrike` 才噴，普通球不再觸發；黑洞生成後的漩渦不算。彩帶力度改依看台到命中點的距離決定：前緣剛好到命中區域，近距離命中用較弱、較陡的噴射（新增 `Confetti Near Elevation` 40°、`Confetti Minimum Speed Share` 0.3）。真實特殊球命中尚未實機驗證。
+- 數量、速度、尺寸、冷卻、煙火高度與錯開時間在 Project Settings → Game → Grandstand Show 調整；彩帶材質為新增的 `M_StandConfetti`，煙火沿用 `M_InfieldSparkJet`。
+- 命中提示由伺服器在傷害結算後廣播，各端本地播放；彩帶為不可靠廣播，漏失不補發。淘汰歸屬取被淘汰車最後一次受擊的發動者，僅供表現使用。
+- Development 控制台 `hal.StandShow confetti`／`hal.StandShow ko` 可本地預覽；沒有禮炮的地圖會在鏡頭焦點周圍臨時生成一圈。
+- Win64 Editor 編譯通過。看台演出 1 項新測試通過，比賽、傷害回饋與戰鬥結算共 16 項回歸通過。
+- 正式圖單機預覽：彩帶由最近禮炮噴出並飄落，八座煙火依序升空綻放，顏色為預覽玩家身份色。
+- 實際球命中與淘汰觸發、雙端聯機同步、四人混戰時的可讀性與幀耗未驗；本次未加音效。Game 目標編譯未驗。
+
 **2026-12-08　回血區域新增場地特效（程式、資產完成，編譯與自動化通過，單人實看已確認），待團隊實測。** 回血區域原本在遊戲中沒有可見表現，只有除錯圓盤。現在地面有一個綠色範圍圈（亮邊、內側虛線、淡綠底與向外擴散的波紋）標出回血範圍，區域內稀疏飄起與回血道具相同的綠色十字；兩者從中心隨區域半徑一起擴張，區域結束時隨區域消失。依用戶回饋，十字數量已大幅減少，原本邊緣那圈十字改由地面範圍圈取代。新增粒子系統 `NS_HealingArea`（沿用 `MI_FX_PickupMote_Cross`，以 `FX_Radius` 公分接收當前半徑）與範圍圈材質 `M_FX_HealingArea_Ground`（由道具台地面投影材質複製修改）。`AHALExpandingHealingArea` 新增 `AreaEffect`（粒子）與 `AreaRing`（地面範圍圈）兩個元件，資產在 `BP_ExpandingHealingArea` 指定；特效純表現，不影響回血範圍與結算，主機與客戶端各自依複製的開始時間顯示。回血規則、數值與車上的回血表現未改。
 
 - Win64 Editor 編譯通過。回血區域 6 項回歸通過。

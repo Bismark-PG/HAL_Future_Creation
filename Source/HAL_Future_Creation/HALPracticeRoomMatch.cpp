@@ -9,6 +9,8 @@
 #include "HALHealthAttributeSet.h"
 #include "TestVehiclePawn.h"
 #include "ArcadeVehicleMovementComponent.h"
+#include "HALDamageFeedbackComponent.h"
+#include "HALPlayerIdentitySettings.h"
 #include "Engine/World.h"
 #include "TimerManager.h"
 #include "HAL/IConsoleManager.h"
@@ -121,6 +123,8 @@ void AHALPracticeRoomGameMode::PollMatchRules()
 	TGuardValue<bool> Guard(bEvaluatingMatch,true);
 	TArray<TWeakObjectPtr<ATestVehiclePawn>> Retiring;
 	bool bPlayEliminationFireworks = false;
+	// First credited knockout of the batch colours the grandstand shells; zero alpha keeps the neutral colour.
+	FColor KnockoutColor(0,0,0,0);
 	int32 DeathBatch=0;
 	for (auto& P:ActiveMatch.Players)
 	{
@@ -134,6 +138,12 @@ void AHALPracticeRoomGameMode::PollMatchRules()
 		if (Pawn && P.HP <= 0.f)
 		{
 			P.RecallEndsAt = S->StartVehicleRecall(*Pawn, P.PlayerKey, ActiveMatch.RoundId);
+			const auto* Feedback = Pawn->FindComponentByClass<UHALDamageFeedbackComponent>();
+			const int32 Credited = Feedback ? Feedback->GetLastInstigatorPlayerId() : INDEX_NONE;
+			FLinearColor Credit;
+			if (!KnockoutColor.A && Credited != INDEX_NONE && (!PS || PS->GetPlayerId() != Credited)
+				&& UHALPlayerIdentitySettings::ResolvePlayerColor(GetWorld(), nullptr, Credited, Credit))
+			{ KnockoutColor = Credit.ToFColor(true); KnockoutColor.A = 255; }
 		}
 		if (PS)
 		{ auto I=PS->GetRoomData(); I.RoundLife=P.Life; I.ReadyAvatar=nullptr; PS->SetRoomData(I); }
@@ -151,7 +161,7 @@ void AHALPracticeRoomGameMode::PollMatchRules()
 	}
 	// A single publication covers the entire damage batch, including simultaneous last-player deaths.
 	if (!FHALRoundMatchData::StaticStruct()->CompareScriptStruct(&ActiveMatch,&R->GetData().Match,0)) { R->SetMatchData(ActiveMatch); }
-	if (bPlayEliminationFireworks) { S->MulticastEliminationFireworks(Now); }
+	if (bPlayEliminationFireworks) { S->MulticastEliminationFireworks(Now); S->MulticastKnockoutSkyShow(KnockoutColor, Now); }
 	if (Reason!=EHALMatchEndReason::None)
 	{
 		R->AdvanceRound(uint32(ActiveMatch.RoundId),EHALRoomPhase::Results); S->SetMatchPhase(EHALMatchPhase::Finished);
