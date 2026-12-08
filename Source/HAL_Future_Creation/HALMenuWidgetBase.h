@@ -19,6 +19,9 @@ public:
 	virtual FNavigationReply NativeOnNavigation(const FGeometry& Geometry,const FNavigationEvent& Event,const FNavigationReply& Default) override;
 	void FocusMenu(int32 Direction=0);
 	bool ActivateMenu();
+	/** Allow child screens to handle Back input before the shared menu fallback. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "UI|Input")
+	bool bDeferBackInputToChild = false;
 protected:
 	void RegisterMenuControl(const TSharedRef<SWidget>& Widget,FSimpleDelegate Action);
 	void ResetMenuControls();

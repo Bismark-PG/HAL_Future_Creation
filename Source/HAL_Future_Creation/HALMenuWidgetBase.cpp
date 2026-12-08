@@ -95,6 +95,8 @@ FReply UHALMenuWidgetBase::NativeOnPreviewKeyDown(const FGeometry& G,const FKeyE
 		// Give a Designer modal/subpanel its normal preview-key chance before the shared Back fallback.
 		const auto Reply=Super::NativeOnPreviewKeyDown(G,E);
 		if (Reply.IsEventHandled() || (K!=EKeys::Escape && K!=EKeys::Gamepad_FaceButton_Right && K!=EKeys::Gamepad_Special_Right)) { return Reply; }
+		// Pass unhandled Back input to the active child screen.
+		if (bDeferBackInputToChild){ return Reply; }
 	}
 	if (K==EKeys::Escape || K==EKeys::Gamepad_FaceButton_Right || K==EKeys::Gamepad_Special_Right) { if (!E.IsRepeat()) { BackMenu(); } return FReply::Handled(); }
 	if (K==EKeys::Tab || K==EKeys::Down || K==EKeys::Up || K==EKeys::Gamepad_DPad_Down || K==EKeys::Gamepad_DPad_Up)
