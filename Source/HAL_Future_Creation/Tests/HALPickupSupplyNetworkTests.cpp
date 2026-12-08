@@ -32,6 +32,8 @@ namespace
 		FAutomationTestBase* Test;
 		double Deadline=FPlatformTime::Seconds()+100, Complete=-1;
 		int32 Stage=0;
+		int32 LastPadCount=0, LastItemCount=0, LastPhase=INDEX_NONE, ReportedStage=INDEX_NONE;
+		const TCHAR* Role=TEXT("WaitingForWorld");
 		TOptional<EHALVehiclePickupKind> WarnedKind;
 		FVector WarnedPoint=FVector::ZeroVector;
 	public:
@@ -39,12 +41,17 @@ namespace
 		bool Update() override
 		{
 			if (Complete>0) { return FPlatformTime::Seconds()-Complete>3; }
-			if (FPlatformTime::Seconds()>Deadline) { Test->AddError(TEXT("Pickup supply requires paired listen host/client; timed out.")); return true; }
+			if (FPlatformTime::Seconds()>Deadline)
+			{
+				Test->AddError(FString::Printf(TEXT("Pickup supply timeout: Role=%s Stage=%d Phase=%d Pads=%d Items=%d; requires paired listen host/client."),
+					Role,Stage,LastPhase,LastPadCount,LastItemCount)); return true;
+			}
 			UWorld* World=nullptr;
 			for (const auto& C:GEngine->GetWorldContexts())
 			{ auto* W=C.World(); if (W && W->IsGameWorld() && (W->GetNetMode()==NM_ListenServer || W->GetNetMode()==NM_Client)) { World=W; break; } }
 			if (!World) { return false; }
 			const bool Host=World->GetNetMode()==NM_ListenServer;
+			Role=Host ? TEXT("Host") : TEXT("Client");
 			AHALPlayerController* PC=nullptr;
 			for (auto It=World->GetPlayerControllerIterator();It;++It) { if (auto* P=Cast<AHALPlayerController>(It->Get());P && P->IsLocalController()) { PC=P; break; } }
 			if (!PC) { return false; }
@@ -55,6 +62,7 @@ namespace
 			for (auto It=World->GetPlayerControllerIterator();It;++It) { if (It->Get()!=PC && It->Get()->PlayerState) { Other=It->Get()->PlayerState; break; } }
 			if (!Host && State) { for (APlayerState* P:State->PlayerArray) { if (P!=PC->PlayerState) { Other=P; break; } } }
 			if (!Vehicle || !ASC || !ASC->IsHealthInitialized() || !State || !Other) { return false; }
+			LastPhase=static_cast<int32>(State->GetMatchPhase());
 			const auto Ack=[&](const TCHAR* Name) { return Other->GetPlayerName()==Name; };
 			if (State->GetMatchPhase()==EHALMatchPhase::WaitingForPlayers)
 			{
@@ -66,17 +74,38 @@ namespace
 			for (TActorIterator<AHALVehiclePickup> It(World);It;++It) { if (!It->IsActorBeingDestroyed()) { Items.Add(*It); } }
 			TArray<AHALPickupPad*> Pads;
 			for (TActorIterator<AHALPickupPad> It(World);It;++It) { if (!It->IsActorBeingDestroyed()) { Pads.Add(*It); } }
+			LastPadCount=Pads.Num(); LastItemCount=Items.Num();
+			if (ReportedStage!=Stage)
+			{
+				UE_LOG(LogTemp,Display,TEXT("Pickup supply probe: Role=%s Stage=%d Phase=%d Pads=%d Items=%d"),Role,Stage,LastPhase,LastPadCount,LastItemCount);
+				ReportedStage=Stage;
+			}
 			if (Host)
 			{
 				if (Stage==0)
 				{
+					const auto* Config=GetDefault<UHALPickupSupplySettings>()->Supply.LoadSynchronous();
+					if (!Test->TestNotNull(TEXT("Configured pickup supply is available"),Config)) { return true; }
+					float Radius=0.f;
+					for (const auto Class:Config->PickupPool)
+					{ if (Class) { Radius=FMath::Max(Radius,Class->GetDefaultObject<AHALVehiclePickup>()->GetPickupConfig().Radius); } }
+					if (!Test->TestTrue(TEXT("Fixture has a positive pickup radius"),Radius>0.f)) { return true; }
 					FPacketSimulationSettings Lag; Lag.PktLag=80; World->GetNetDriver()->SetPacketSimulationSettings(Lag);
 					for (const FVector Offset:{FVector(700,700,0),FVector(-700,-700,0)})
 					{
 						const FVector P=Vehicle->GetActorLocation()+Offset; FHitResult Ground;
 						if (!World->LineTraceSingleByObjectType(Ground,P+FVector(0,0,300),P-FVector(0,0,600),FCollisionObjectQueryParams(ECC_WorldStatic)))
 						{ Test->AddError(TEXT("Network fixture needs a floor under both pickup sites.")); return true; }
-						auto* Pad=World->SpawnActor<AHALPickupPad>(Ground.ImpactPoint,FRotator::ZeroRotator); Pad->RotationOrder=Pads.Num(); Pads.Add(Pad);
+						auto* Pad=World->SpawnActor<AHALPickupPad>(Ground.ImpactPoint,FRotator::ZeroRotator);
+						if (!Test->TestNotNull(TEXT("Fixture platform spawned"),Pad)) { return true; }
+						Pad->RotationOrder=Pads.Num(); Pads.Add(Pad);
+						FVector Center;
+						if (!Pad->FindSpawnCenter(Radius,Config->SpawnClearance,Center))
+						{
+							Test->AddError(FString::Printf(TEXT("Pickup supply fixture site %d is not usable: Ground=%s Position=%s Radius=%.1f Clearance=%.1f. Check ground and blocking geometry before testing the supply clock."),
+								Pad->RotationOrder,*GetNameSafe(Ground.GetActor()),*Ground.ImpactPoint.ToCompactString(),Radius,Config->SpawnClearance)); return true;
+						}
+						UE_LOG(LogTemp,Display,TEXT("Pickup supply fixture site %d ready: Ground=%s Center=%s"),Pad->RotationOrder,*GetNameSafe(Ground.GetActor()),*Center.ToCompactString());
 					}
 					auto* Supply=State->FindComponentByClass<UHALPickupSupply>();
 					if (!Test->TestTrue(TEXT("Independent fast supply starts"),Supply && FHALPickupSupplyNetworkAccess::StartFast(Supply))) { return true; }
