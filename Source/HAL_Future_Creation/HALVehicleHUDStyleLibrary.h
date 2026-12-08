@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
+#include "HALFrontEndViewTypes.h"
 #include "HALVehicleHUDStyleLibrary.generated.h"
 
 class UImage;
@@ -21,6 +22,10 @@ class HAL_FUTURE_CREATION_API UHALVehicleHUDStyleLibrary : public UBlueprintFunc
 {
 	GENERATED_BODY()
 public:
+	/** Local status panel shared by practice and match. An empty record hides a missing driver. */
+	UFUNCTION(BlueprintPure, Category="Vehicle|HUD")
+	static FHALRoundParticipant GetLocalStatusParticipant(const FHALRoomView& View);
+
 	/** False uses neutral white, including missing IDs/cache, so a reused row cannot keep the previous car's tint. */
 	UFUNCTION(BlueprintPure, Category="Vehicle|HUD")
 	static bool GetVehicleOutlineColor(const UHALVehicleCatalog* Catalog, FName VehicleId, FLinearColor& Color);

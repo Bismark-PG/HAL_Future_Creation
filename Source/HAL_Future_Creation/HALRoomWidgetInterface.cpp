@@ -9,6 +9,7 @@
 #include "HALVehicleCatalog.h"
 #include "HALPracticeRoomGameMode.h"
 #include "HALAbilitySystemComponent.h"
+#include "HALHealthAttributeSet.h"
 #include "HALGameFlowPermissions.h"
 #include "TestVehiclePawn.h"
 #include "Engine/World.h"
@@ -80,13 +81,31 @@ FHALRoomView UHALPracticeRoomWidget::GetRoomView() const
 		View.Match=D.Match; View.bShowResults=D.Phase==EHALRoomPhase::Results;
 		View.bCanCycleSpectator=View.bSpectating && D.Phase==EHALRoomPhase::Playing;
 		const double Now=GetWorld()->GetGameState<AHALMatchGameState>()->GetServerWorldTimeSeconds();
-		if (D.Phase==EHALRoomPhase::Playing)
+		const bool bPracticing = D.Phase == EHALRoomPhase::Open && View.LocalPhase == EHALRoomPlayerPhase::Ready && !View.bMenuVisible;
+		if (bPracticing || D.Phase==EHALRoomPhase::Playing)
 		{
 			View.ServerWorldTimeSeconds=Now;
 			const auto* Pawn=PC?Cast<ATestVehiclePawn>(PC->GetPawn()):nullptr;
 			const auto* ASC=Pawn?Cast<UHALAbilitySystemComponent>(Pawn->GetAbilitySystemComponent()):nullptr;
-			if (ASC && ASC->GetAvatarActor()==Pawn) { View.LocalUltimateEnergy=ASC->GetUltimateEnergyView(); }
-			View.bShowUltimateEnergy=View.LocalUltimateEnergy.Cost>0 && HALGameFlow::Permissions(GetWorld(),Pawn).bAbilities;
+			if (ASC && ASC->GetAvatarActor()==Pawn)
+			{
+				View.LocalUltimateEnergy=ASC->GetUltimateEnergyView();
+				View.bShowUltimateEnergy=View.LocalUltimateEnergy.Cost>0 && HALGameFlow::Permissions(GetWorld(),Pawn).bAbilities;
+				if (bPracticing && ASC->IsHealthInitialized())
+				{
+					if (const auto* Health=ASC->GetSet<UHALHealthAttributeSet>())
+					{
+						auto& Driver=View.PracticeDriver;
+						Driver.PlayerKey=PS->GetRoomData().PlayerKey;
+						Driver.Number=View.LocalNumber;
+						Driver.PlayerName=PS->GetPlayerName();
+						Driver.Color=View.LocalColor;
+						Driver.VehicleId=View.SelectedVehicleId;
+						Driver.MaxHP=Health->GetMaxHP();
+						Driver.HP=Health->GetCurrentHP();
+					}
+				}
+			}
 		}
 		if (D.Match.bActive) { View.MatchRemaining=D.Match.bComplete?0:float(FMath::Max(0.0,D.Match.EndServerTime-Now)); }
 		if (View.bShowResults) { View.ResultsRemaining=float(FMath::Max(0.0,D.Match.ReturnServerTime-Now)); }

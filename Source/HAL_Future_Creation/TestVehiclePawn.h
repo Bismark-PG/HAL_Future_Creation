@@ -120,6 +120,11 @@ public:
 	void SetSelfRightHeld(bool bHeld);
 	const UInputAction* GetSelfRightAction() const { return SelfRightAction; }
 	const UInputAction* GetSteeringAction() const { return SteeringAction; }
+	const UInputAction* GetThrottleAction() const { return ThrottleAction; }
+	const UInputAction* GetBrakeAction() const { return BrakeAction; }
+	const UInputAction* GetHandbrakeAction() const { return HandbrakeAction; }
+	const UInputAction* GetLaunchAction() const { return LaunchAction; }
+	const UInputAction* GetPrimarySkillAction() const { return PrimarySkillAction; }
 
 protected:
 	friend class AHALBatarang;

@@ -3,6 +3,14 @@
 #include "Components/Image.h"
 #include "Materials/MaterialInstanceDynamic.h"
 
+FHALRoundParticipant UHALVehicleHUDStyleLibrary::GetLocalStatusParticipant(const FHALRoomView& View)
+{
+	if (View.Phase == EHALRoomPhase::Open) { return View.PracticeDriver; }
+	const auto* Local = View.Match.Players.FindByPredicate([&View](const FHALRoundParticipant& Player)
+	{ return Player.Number == View.LocalNumber; });
+	return Local ? *Local : FHALRoundParticipant{};
+}
+
 namespace
 {
 	bool HUDColorFinite(const FLinearColor& C)

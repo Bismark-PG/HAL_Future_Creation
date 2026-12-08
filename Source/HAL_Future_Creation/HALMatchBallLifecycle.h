@@ -45,7 +45,7 @@ class HAL_FUTURE_CREATION_API UHALMatchBallSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
 public:
-	/** Register competition maps here. Practice and test worlds have independent ball rules. */
+	/** Register maps that keep a primary ball in play. Practice uses the open room; matches use the playing phase. */
 	UPROPERTY(Config, EditAnywhere, Category="Match Ball") TArray<FHALMatchBallArena> Arenas;
 	/** Ground cue material. A vector parameter named Color, when present, receives the cyan cue tint. */
 	UPROPERTY(Config, EditAnywhere, Category="Presentation") TSoftObjectPtr<UMaterialInterface> ReturnRingMaterial;
@@ -95,7 +95,7 @@ public:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(EEndPlayReason::Type Reason) override;
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
-	void SetPlaying(bool bPlaying);
+	UFUNCTION() void RefreshBallPhase();
 	bool IsReturnAnnounced() const { return ReturnCue.bVisible; }
 	const FVector& GetReturnGround() const { return ReturnCue.Ground; }
 	/** A confirmed, short-lived arrival or hit played once over the already-open GameState channel. */
@@ -108,6 +108,8 @@ private:
 	friend class FHALMatchBallCueRenderTest;
 #endif
 	void PrepareArena(const FHALMatchBallArena& Settings);
+	bool IsBallInPlay() const;
+	void SetPlaying(bool bPlaying);
 	void CheckPrimaryBall();
 	bool FindReturnGround(const FVector& Around, FVector& OutGround) const;
 	bool IsSafeGround(const FVector& XY, FVector& OutGround) const;
@@ -115,6 +117,7 @@ private:
 	UFUNCTION() void OnRep_ReturnCue();
 
 	FHALMatchBallArena Arena;
+	bool bPracticeWorld = false;
 	UPROPERTY(Transient) TSubclassOf<ABasicBallActor> BallClass;
 	TWeakObjectPtr<ABasicBallActor> PrimaryBall;
 	FVector Home = FVector::ZeroVector;

@@ -18,6 +18,10 @@ struct HAL_FUTURE_CREATION_API FHALVehicleCatalogEntry
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Display") TSoftObjectPtr<UTexture2D> Icon;
 	/** Optional primary-skill artwork. Presentation only; does not grant or select an ability. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Display|Skill") TSoftObjectPtr<UTexture2D> SkillIcon;
+	/** Localized action label for the driver's practice guide. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Display|Skill") FText PrimarySkillName;
+	/** Optional short instruction for skills with a direction choice or a second press. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Display|Skill") FText PrimarySkillInputHint;
 	/** Optional static selection artwork, loaded locally. Never spawns a preview Pawn. Icon is the fallback. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Display") TSoftObjectPtr<UTexture2D> PreviewImage;
 	/** Request full texture detail on this vehicle's rotating selection preview while it is visible. */

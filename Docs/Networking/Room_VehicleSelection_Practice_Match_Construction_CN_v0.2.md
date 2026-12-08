@@ -1,5 +1,15 @@
 # 房间、选车、练习与正式关卡：确认基线与分段施工（v0.2）
 
+## 练习驾驶（2026-12-08）
+
+当前入口是 `M_MainEntry`。创建房间或通过 IPv4 加入后，确认车型即可进入 `MVPB_PracticeRoom` 驾驶。练习房复用正式场的平整圆形行车面、两圈外环钢板、地面护网和高空挡墙。四个出生位与正式场对应，中央放置一颗普通球，出界后由服务器补回。练习场省去看台、场地机关、道具投放和固定靶车。
+
+| 玩家看到的内容 | 配置入口与规则 |
+| --- | --- |
+| 左下角自身状态 | `WBP_GF_PracticeHUD → PracticeLocalStatus` 复用比赛的 `WBP_GF_LocalPlayerStatus`。读取本地驾驶车辆的 HP、技能图标与 GAS 能量。练习初始满能，消耗后按车型自然恢复，练习命中保留推撞并保护 HP。 |
+| 右上角半透明操作说明 | 在 `WBP_GF_PracticeHUD → DrivingGuide` 调整屏幕位置与占比，在 `WBP_GF_PracticeControls` 的 Designer 调整面板底色、透明度和行布局。键位随当前键鼠／手柄与车辆输入映射切换，翻正次数取自当前车辆。每辆车的技能名与补充操作提示在 `DA_VehicleCatalog_Default → Vehicles → Primary Skill Name / Primary Skill Input Hint` 配置。 |
+| 菜单与开赛 | 驾驶时显示操作说明，打开菜单时收起，返回驾驶后恢复。Host 按原规则开赛。进正式场时重建本局车辆，开局能量使用房间配置的 `Starting Ultimate Energy`。 |
+
 **2026-11-05接续更新：** GF-1～GF-6之后，用户另行确认并授权GF-7基础比赛闭环，已完成代码／原施工构建与程序验证并提交86f513e，见[GF-7规格](GF7_Match_Loop_Plan_CN_v0.1.md)与[实施／验收](GF7_Match_Loop_Implementation_CN_v0.1.md)。随后3a8af57维护电击墙，本轮修正返房后普通加入被误当旧身份恢复的问题；两Target、141原生、新返房加入四角色、GF7三局／旧GF4两局及电墙误判撤销通过，额外电墙高速双端超时仍待独立排查。见[原接续核对](GF7_ElectricWall_ProgressSync_20261105.json)与[本轮验证及边界](GF7_ReturnedRoom_Rejoin_Verification_20261105.json)。真人、发布包／校园四机与原欠项保持；下文“不包含正式比赛”等表述保留GF-1～6原范围，不再表示当前项目缺少计时／淘汰／观战／结果返房。
 
 日期：2026-11-02确认，2026-11-03更新，Asia/Tokyo。依据：[v0.1讨论草案](Room_VehicleSelection_Practice_Match_Plan_CN_v0.1.md)及用户逐项确认。**六项规则已确认；GF-1至GF-5及Widget Blueprint替换接口、GF-6工程收尾完成代码／构建／程序验证，下一步实际打包／四机验收。** GF-4获团队基础初测正向反馈；原GF-5入口与表现已提交，接口补充将原生布局作为默认回退，配置WBP后使用Designer，见[完整接线](GF5_Widget_Blueprint_Interfaces_CN_v0.1.md)。本轮两Target、130普通、展示四进程两局各端1项、开发保存BP双端两局各端1项及原生UI1项通过；预检86项目包、1183资产全同。见[GF-6收尾](GF6_Engineering_Closeout_CN_v0.1.md)；实际Cook／发布包、新WBP／真人硬件／素材／四机仍待团队。

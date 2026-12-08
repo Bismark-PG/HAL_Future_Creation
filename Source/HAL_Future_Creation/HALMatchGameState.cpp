@@ -54,7 +54,7 @@ void AHALMatchGameState::SetMatchPhase(const EHALMatchPhase NewPhase)
 
 	MatchPhase = NewPhase;
 	PlayingStartedAt = NewPhase == EHALMatchPhase::Playing ? GetServerWorldTimeSeconds() : -1.;
-	MatchBall->SetPlaying(NewPhase == EHALMatchPhase::Playing);
+	MatchBall->RefreshBallPhase();
 	SpecialBallSupply->SetPlaying(NewPhase == EHALMatchPhase::Playing);
 	PickupSupply->SetPlaying(NewPhase == EHALMatchPhase::Playing);
 	OnRep_MatchPhase();

@@ -188,7 +188,7 @@ namespace
 			UWorld* W=nullptr;
 			for (const auto& C:GEngine->GetWorldContexts()) { if (auto* V=C.World(); V && V->IsGameWorld()) { W=V; break; } }
 			if (!W) { return false; }
-			if (Verified && W->GetMapName().Contains(TEXT("MVPB_NetEntry")))
+			if (Verified && FHALWidgetExtensionTestAccess::IsEntryWorld(W))
 			{
 				if (ExitLoading) { Test->TestTrue(TEXT("Host exit while loading retains the reason"),W->GetGameInstance<UHALNetworkGameInstance>()->GetConnectionMessage().ToString().Contains(TEXT("Host closed"))); }
 				UE_LOG(LogTemp,Display,TEXT("HAL GF4 probe: Host=%d Solo=%d TimeoutRecovery=%d PlayingRounds=%u Identity=1 Fresh=1 Entry=1"),Host,Solo,Timeout,CountedPlaying);

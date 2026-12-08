@@ -90,10 +90,12 @@ struct HAL_FUTURE_CREATION_API FHALRoomView
 	UPROPERTY(BlueprintReadOnly, Category="UI") TArray<FHALVehicleDisplayView> Vehicles;
 	/** Reuses the root's existing async catalog load; children do not need their own room lookup. */
 	UPROPERTY(BlueprintReadOnly, Category="Match") TObjectPtr<UHALVehicleCatalog> LoadedCatalog;
-	/** Match HUD samples supplied by the root during Playing; preparation views keep their existing update cadence. */
+	/** Owner's sample while driving in practice or during a round, on the server clock. */
 	UPROPERTY(BlueprintReadOnly, Category="Match") FHALUltimateEnergyView LocalUltimateEnergy;
 	UPROPERTY(BlueprintReadOnly, Category="Match") bool bShowUltimateEnergy=false;
 	UPROPERTY(BlueprintReadOnly, Category="Match") double ServerWorldTimeSeconds=0;
+	/** The practice driver has no competitive roster entry. HP comes from this Avatar's live attributes. */
+	UPROPERTY(BlueprintReadOnly, Category="Practice") FHALRoundParticipant PracticeDriver;
 };
 
 /** Local presentation only. Pending requests never freeze phase transitions. */

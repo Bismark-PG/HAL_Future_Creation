@@ -5,6 +5,7 @@
 #include "HALGameFlowPermissions.h"
 #include "HALMatchGameState.h"
 #include "HALPracticeRoomGameMode.h"
+#include "HALRoomComponent.h"
 #include "Components/DynamicMeshComponent.h"
 #include "Components/SphereComponent.h"
 #include "DynamicMesh/DynamicMesh3.h"
@@ -65,18 +66,30 @@ void UHALMatchBallLifecycle::BeginPlay()
 	Super::BeginPlay();
 	if (!GetOwner()->HasAuthority()) { OnRep_ReturnCue(); return; }
 	const auto* Mode = GetWorld()->GetAuthGameMode<AHALPracticeRoomGameMode>();
-	if (Mode && !Mode->IsRoundWorld()) { return; }
+	bPracticeWorld = Mode && !Mode->IsRoundWorld();
 	const FString Map = UWorld::RemovePIEPrefix(GetWorld()->GetOutermost()->GetName());
 	const auto* Settings = GetDefault<UHALMatchBallSettings>()->Arenas.FindByPredicate(
 		[&Map](const FHALMatchBallArena& Entry) { return Entry.MatchMap.ToSoftObjectPath().GetLongPackageName() == Map; });
 	if (!Settings)
 	{
-		if (Mode) { UE_LOG(LogHALMatchBall, Warning, TEXT("Competition map %s has no Match Ball arena settings."), *Map); }
+		if (Mode && !bPracticeWorld) { UE_LOG(LogHALMatchBall, Warning, TEXT("Competition map %s has no Match Ball arena settings."), *Map); }
 		return;
 	}
 	PrepareArena(*Settings);
-	SetPlaying(CastChecked<AHALMatchGameState>(GetOwner())->GetMatchPhase() == EHALMatchPhase::Playing);
+	if (bPracticeWorld)
+	{
+		CastChecked<AHALMatchGameState>(GetOwner())->GetRoom()->OnRoomChanged.AddUniqueDynamic(this, &ThisClass::RefreshBallPhase);
+	}
+	RefreshBallPhase();
 }
+
+bool UHALMatchBallLifecycle::IsBallInPlay() const
+{
+	const auto* State = CastChecked<AHALMatchGameState>(GetOwner());
+	return bPracticeWorld ? State->GetRoom()->GetData().Phase == EHALRoomPhase::Open : State->GetMatchPhase() == EHALMatchPhase::Playing;
+}
+
+void UHALMatchBallLifecycle::RefreshBallPhase() { SetPlaying(IsBallInPlay()); }
 
 void UHALMatchBallLifecycle::PrepareArena(const FHALMatchBallArena& Settings)
 {
@@ -179,7 +192,7 @@ void UHALMatchBallLifecycle::CheckPrimaryBall()
 {
 	UWorld* World = GetWorld();
 	if (!GetOwner()->HasAuthority() || !World || World->bIsTearingDown || World->IsInSeamlessTravel()
-		|| CastChecked<AHALMatchGameState>(GetOwner())->GetMatchPhase() != EHALMatchPhase::Playing
+		|| !IsBallInPlay()
 		|| !HALGameFlow::Permissions(World).bWorldInteractions)
 	{
 		SetPlaying(false);
@@ -279,6 +292,10 @@ void UHALMatchBallLifecycle::OnRep_ReturnCue()
 
 void UHALMatchBallLifecycle::EndPlay(EEndPlayReason::Type Reason)
 {
+	if (bPracticeWorld)
+	{
+		CastChecked<AHALMatchGameState>(GetOwner())->GetRoom()->OnRoomChanged.RemoveDynamic(this, &ThisClass::RefreshBallPhase);
+	}
 	GetWorld()->GetTimerManager().ClearTimer(CheckTimer);
 	if (IsValid(WarningRing)) { WarningRing->GetOwner()->Destroy(); }
 	WarningRing = nullptr;
