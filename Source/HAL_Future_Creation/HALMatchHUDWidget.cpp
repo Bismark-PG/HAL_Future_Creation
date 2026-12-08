@@ -6,7 +6,6 @@
 #include "HALMatchFeverDefinition.h"
 #include "HALRoomComponent.h"
 #include "HALAbilitySystemComponent.h"
-#include "HALBatarang.h"
 #include "HALGameFlowPermissions.h"
 #include "TestVehiclePawn.h"
 #include "Styling/CoreStyle.h"
@@ -15,8 +14,6 @@
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SConstraintCanvas.h"
-#include "Widgets/Notifications/SProgressBar.h"
-#include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
 
 TSharedRef<SWidget> UHALMatchHUDWidget::RebuildWidget()
@@ -52,20 +49,6 @@ TSharedRef<SWidget> UHALMatchHUDWidget::RebuildWidget()
 		+ SConstraintCanvas::Slot().Anchors(FAnchors(.5f,0.f)).AutoSize(true).Alignment(FVector2D(.5,0))
 		.Offset_Lambda([ClockPosition, ClockSize] { return FMargin(ClockPosition.X, ClockPosition.Y + ClockSize().Y + 10, 0, 0); })
 		[FeverBanner.ToSharedRef()]];
-	EnergyPanel = SNew(SBox).WidthOverride(292)
-	[
-		SNew(SBorder).Padding(FMargin(12,7)).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
-		.BorderBackgroundColor(FLinearColor(.015f,.022f,.04f,.86f))
-		[
-			SNew(SVerticalBox)
-			+ SVerticalBox::Slot().AutoHeight()
-			[SAssignNew(EnergyText, STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Bold", 18))
-				.ColorAndOpacity(FLinearColor::White).Justification(ETextJustify::Center)]
-			+ SVerticalBox::Slot().AutoHeight().Padding(0,4,0,0)
-			[SNew(SBox).HeightOverride(9)[SAssignNew(EnergyBar, SProgressBar).Percent(0.f)]]
-		]
-	];
-	Overlay->AddSlot().HAlign(HAlign_Center).VAlign(VAlign_Bottom).Padding(0,0,0,36)[EnergyPanel.ToSharedRef()];
 	return Overlay;
 }
 TSharedRef<SWidget> UHALMatchHUDWidget::MakeNativeClock()
@@ -90,7 +73,7 @@ void UHALMatchHUDWidget::ReleaseSlateResources(bool bReleaseChildren)
 	Super::ReleaseSlateResources(bReleaseChildren);
 	CountdownText.Reset();
 	FeverBadge.Reset(); FeverBanner.Reset();
-	ClockPanel.Reset(); EnergyPanel.Reset(); EnergyText.Reset(); EnergyBar.Reset();
+	ClockPanel.Reset();
 }
 FHALUltimateEnergyView UHALMatchHUDWidget::GetLocalUltimateEnergy() const
 {
@@ -155,34 +138,7 @@ void UHALMatchHUDWidget::RefreshCountdown()
 	if (FeverBadge) { FeverBadge->SetVisibility(FeverVisible && !Announcing ? EVisibility::HitTestInvisible : EVisibility::Collapsed); }
 	const bool Driving = ScreenActive && (bRoomManaged ? RoomView.bShowUltimateEnergy
 		: Energy.Cost > 0 && HALGameFlow::Permissions(GetWorld(), GetOwningPlayerPawn()).bAbilities);
-	const bool ShowEnergy = Driving && bShowNativeUltimateMeter;
 	SetVisibility(ScreenActive && (!Text.IsEmpty() || Driving) ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
-	if (ClockPanel) { ClockPanel->SetVisibility(ScreenActive && (!Text.IsEmpty() || (Driving && !bShowNativeUltimateMeter)) ? EVisibility::HitTestInvisible : EVisibility::Collapsed); }
-	if (EnergyPanel) { EnergyPanel->SetVisibility(ShowEnergy ? EVisibility::HitTestInvisible : EVisibility::Collapsed); }
-	if (ShowEnergy && EnergyText && EnergyBar)
-	{
-		const FString Cells = Energy.Cost == HALUltimate::SideShiftCost
-			? FString::Printf(TEXT("   %d/4"), FMath::FloorToInt(Energy.Energy / Energy.Cost)) : FString();
-		const TCHAR* State = Energy.bCanActivate ? TEXT("   READY") : Energy.bHasEnergy ? TEXT("   BLOCKED") : TEXT("   CHARGING");
-		const auto* Car = Cast<ATestVehiclePawn>(GetOwningPlayerPawn());
-		const auto* Dart = Car ? Car->GetActiveBatarang() : nullptr;
-		if (IsValid(Dart) && Dart->GetState().Phase == EHALDartPhase::Pinned)
-		{
-			State = TEXT(""); // The pin's wing pulse carries its fuse cue.
-		}
-		EnergyText->SetText(FText::FromString(FString::Printf(TEXT("ULT   %d/100%s%s"), FMath::FloorToInt(Energy.Energy), *Cells, State)));
-		float DisplayEnergy = Energy.Energy;
-		if (Energy.bRecharging && Energy.FullRechargeSeconds > 0.f)
-		{
-			const auto* Match = !bRoomManaged && GetWorld() ? GetWorld()->GetGameState<AHALMatchGameState>() : nullptr;
-			if (bRoomManaged || Match)
-			{
-				const double Now = bRoomManaged ? RoomView.ServerWorldTimeSeconds : Match->GetServerWorldTimeSeconds();
-				const double Elapsed = FMath::Max(0., Now - Energy.SampleServerTime);
-				DisplayEnergy += float(Elapsed * HALUltimate::Capacity / Energy.FullRechargeSeconds);
-			}
-		}
-		EnergyBar->SetPercent(FMath::Clamp(DisplayEnergy / HALUltimate::Capacity, 0.f, 1.f));
-	}
+	if (ClockPanel) { ClockPanel->SetVisibility(ScreenActive && (!Text.IsEmpty() || Driving) ? EVisibility::HitTestInvisible : EVisibility::Collapsed); }
 	if (CountdownText) { CountdownText->SetText(Text); }
 }

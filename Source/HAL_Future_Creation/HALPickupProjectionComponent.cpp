@@ -45,6 +45,7 @@ void UHALPickupProjectionComponent::SetProjectionShown(bool bNewShown)
 	bShown = bNewShown;
 	if (const UWorld* World = GetWorld()) { World->GetTimerManager().ClearTimer(BurstTimer); }
 	if (PanelMID) { PanelMID->SetScalarParameterValue(TEXT("BurstStart"), NoBurst); }
+	if (GroundMID) { GroundMID->SetScalarParameterValue(TEXT("BurstStart"), NoBurst); }
 	if (Panel) { Panel->SetVisibility(bShown); }
 	if (Ground) { Ground->SetVisibility(bShown); }
 }
@@ -60,7 +61,20 @@ void UHALPickupProjectionComponent::PlayCollected()
 	PanelMID->SetScalarParameterValue(TEXT("BurstStart"), World->GetTimeSeconds());
 	PanelMID->SetScalarParameterValue(TEXT("BurstSeconds"), Seconds);
 	Panel->SetVisibility(true);
-	World->GetTimerManager().SetTimer(BurstTimer, FTimerDelegate::CreateWeakLambda(this, [this] { if (Panel && !bShown) { Panel->SetVisibility(false); } }), Seconds, false);
+	if (bHealingGround && Ground && GroundMID)
+	{
+		GroundMID->SetScalarParameterValue(TEXT("BurstStart"), World->GetTimeSeconds());
+		GroundMID->SetScalarParameterValue(TEXT("BurstSeconds"), Seconds);
+		Ground->SetVisibility(true);
+	}
+	World->GetTimerManager().SetTimer(BurstTimer, FTimerDelegate::CreateWeakLambda(this, [this]
+	{
+		if (!bShown)
+		{
+			if (Panel) { Panel->SetVisibility(false); }
+			if (Ground) { Ground->SetVisibility(false); }
+		}
+	}), Seconds, false);
 }
 
 void UHALPickupProjectionComponent::OnRegister()
@@ -89,6 +103,7 @@ void UHALPickupProjectionComponent::Clear()
 	if (Panel) { Panel->DestroyComponent(); Panel = nullptr; }
 	if (Ground) { Ground->DestroyComponent(); Ground = nullptr; }
 	PanelMID = nullptr; GroundMID = nullptr;
+	bHealingGround = false;
 }
 
 void UHALPickupProjectionComponent::Rebuild()
@@ -118,13 +133,18 @@ void UHALPickupProjectionComponent::Rebuild()
 		MID->SetScalarParameterValue(TEXT("Blink"), bPreview ? 1.f : 0.f);
 	};
 
-	if (UMaterialInterface* Material = Settings->PanelMaterial.LoadSynchronous())
+	UMaterialInterface* HealingPanel = Kind == EHALPickupProjectionKind::Heal ? Settings->HealPanelMaterial.LoadSynchronous() : nullptr;
+	if (UMaterialInterface* Material = HealingPanel ? HealingPanel : Settings->PanelMaterial.LoadSynchronous())
 	{
-		const FVector2D Size = PanelSize(Settings->IconSize);
+		const float IconDiameter = PanelSize(Settings->IconSize).X/1.5;
+		const float Lift = HealingPanel ? FMath::Clamp(Settings->HealLift, 0.f, 500.f) : Settings->BallLift;
+		// The healing quad also contains a beam down to the floor, with space for the collection pulse.
+		const FVector2D Size = HealingPanel ? FVector2D(IconDiameter*1.8, FMath::Max(IconDiameter*2.8f, Lift*2.f+40.f)) : PanelSize(Settings->IconSize);
 		PanelMID = UMaterialInstanceDynamic::Create(Material, this);
 		Tint(PanelMID);
 		PanelMID->SetVectorParameterValue(TEXT("PanelSize"), FLinearColor(Size.X, Size.Y, 0, 0));
-		PanelMID->SetScalarParameterValue(TEXT("IconSize"), Size.X/1.5);
+		PanelMID->SetScalarParameterValue(TEXT("IconSize"), IconDiameter);
+		PanelMID->SetScalarParameterValue(TEXT("GroundDistance"), Lift);
 		// The material draws each kind's own extra around the ball; the order is the enum's.
 		PanelMID->SetScalarParameterValue(TEXT("Kind"), float(uint8(Kind)));
 		const TSoftObjectPtr<UTexture2D>& Icon = Kind == EHALPickupProjectionKind::Heal ? Settings->HealIcon
@@ -136,15 +156,17 @@ void UHALPickupProjectionComponent::Rebuild()
 		// The engine sprite maps U (our width) to BaseSizeY and V (our height) to BaseSizeX; same as the generator's forecast row.
 		Element.BaseSizeX = Size.Y*.5f; Element.BaseSizeY = Size.X*.5f;
 		Panel->SetElements({Element});
-		Panel->SetRelativeLocation(FVector(0, 0, Settings->BallLift/Scale.Z));
+		Panel->SetRelativeLocation(FVector(0, 0, Lift/Scale.Z));
 		Dress(Panel);
 	}
 
 	UStaticMesh* Mesh = Settings->GroundMesh.LoadSynchronous();
-	UMaterialInterface* Material = Mesh ? Settings->GroundMaterial.LoadSynchronous() : nullptr;
+	UMaterialInterface* HealingGround = Kind == EHALPickupProjectionKind::Heal && Mesh ? Settings->HealGroundMaterial.LoadSynchronous() : nullptr;
+	UMaterialInterface* Material = Mesh ? (HealingGround ? HealingGround : Settings->GroundMaterial.LoadSynchronous()) : nullptr;
 	if (Material)
 	{
 		GroundMID = UMaterialInstanceDynamic::Create(Material, this);
+		bHealingGround = HealingGround != nullptr;
 		Tint(GroundMID);
 		Ground = NewObject<UStaticMeshComponent>(this, NAME_None, RF_Transient | RF_TextExportTransient);
 		Ground->SetStaticMesh(Mesh);

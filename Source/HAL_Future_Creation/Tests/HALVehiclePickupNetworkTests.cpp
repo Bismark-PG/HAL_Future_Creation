@@ -22,17 +22,22 @@ namespace
 		FAutomationTestBase* Test;
 		double Deadline = FPlatformTime::Seconds()+100, Complete = -1, Started = -1;
 		int32 Stage = 0;
+		int32 LastPhase = INDEX_NONE;
+		const TCHAR* WaitingFor = TEXT("network world");
 		TArray<TWeakObjectPtr<AHALVehiclePickup>> Items;
 	public:
 		explicit FPickupNetworkProbe(FAutomationTestBase* InTest) : Test(InTest) {}
 		bool Update() override
 		{
 			if (Complete>0) { return FPlatformTime::Seconds()-Complete>3; }
-			if (FPlatformTime::Seconds()>Deadline) { Test->AddError(TEXT("Pickup network timeout; paired listen host and client are required.")); return true; }
+			if (FPlatformTime::Seconds()>Deadline)
+			{
+				Test->AddError(FString::Printf(TEXT("Pickup network timeout: Stage=%d Phase=%d WaitingFor=%s; paired listen host and client are required."),Stage,LastPhase,WaitingFor)); return true;
+			}
 			UWorld* World=nullptr;
 			for (const auto& Context:GEngine->GetWorldContexts())
 			{ auto* W=Context.World(); if(W && W->IsGameWorld() && (W->GetNetMode()==NM_ListenServer || W->GetNetMode()==NM_Client)) { World=W; break; } }
-			if (!World) { return false; }
+			if (!World) { WaitingFor=TEXT("network world"); return false; }
 			const bool Host=World->GetNetMode()==NM_ListenServer;
 			AHALPlayerController* PC=nullptr;
 			for (auto It=World->GetPlayerControllerIterator();It;++It)
@@ -45,17 +50,22 @@ namespace
 			// to this client and identifies the remote vehicle without requiring that controller.
 			{ if (*It!=V && It->GetPlayerState()) { Other=*It; OtherASC=Cast<UHALAbilitySystemComponent>(Other->GetAbilitySystemComponent()); if (OtherASC) { break; } } }
 			auto* Match=World->GetGameState<AHALMatchGameState>();
-			if (!ASC || !OtherASC || !Match || !ASC->IsHealthInitialized() || !OtherASC->IsHealthInitialized()
-				|| ASC->GetUltimateEnergyView().Cost<=0 || (Host && OtherASC->GetUltimateEnergyView().Cost<=0)) { return false; }
+			if (!ASC || !OtherASC || !Match) { WaitingFor=TEXT("both player-state ASCs and match state"); return false; }
+			LastPhase=static_cast<int32>(Match->GetMatchPhase());
+			if (!ASC->IsHealthInitialized() || !OtherASC->IsHealthInitialized()) { WaitingFor=TEXT("both health initializations"); return false; }
+			if (ASC->GetUltimateEnergyView().Cost<=0 || (Host && OtherASC->GetUltimateEnergyView().Cost<=0))
+			{ WaitingFor=TEXT("configured ultimate energy costs"); return false; }
 			auto* OtherState=Cast<APlayerState>(OtherASC->GetOwnerActor());
 			const auto Ack=[&](const TCHAR* Name) { return OtherState && OtherState->GetPlayerName()==Name; };
 			if (Match->GetMatchPhase()==EHALMatchPhase::WaitingForPlayers)
 			{
+				WaitingFor=TEXT("peer readiness and match start");
 				if (!Host && Stage==0) { PC->SetName(TEXT("HAL_Pickup_Ready")); Stage=-1; }
 				if (Host && Ack(TEXT("HAL_Pickup_Ready"))) { PC->HALStartMatch(); }
 				return false;
 			}
-			if (Match->GetMatchPhase()!=EHALMatchPhase::Playing) { return false; }
+			if (Match->GetMatchPhase()!=EHALMatchPhase::Playing) { WaitingFor=TEXT("Playing phase"); return false; }
+			WaitingFor=TEXT("pickup replication or peer stage acknowledgment");
 			const auto Buffed=[](const UHALAbilitySystemComponent* A)
 			{ return A->HasMatchingGameplayTag(HALGameplayTags::State_Movement_Boost) && A->HasMatchingGameplayTag(HALGameplayTags::State_Combat_ImpactImmune); };
 			if (Host)

@@ -9,7 +9,7 @@
 | 单车从 0 回到 100 的秒数 | 在 `/Game/Data/MVP_B/DA_Vehicle_Car_XX` 展开 `Abilities`，或在 Details 搜索 `Full Recharge Seconds`。范围 0.1～600 秒 |
 | 正式局开局点数 | 当前房间使用的 `DA_Room_Development` 或 `DA_Room_Exhibition → Match Rules → Starting Ultimate Energy`，默认 0 |
 | 技能持续时间、喷射时长、同目标受击间隔 | 各技能原有的技能 DA |
-| 自定义 HUD | `UHALMatchHUDWidget.GetLocalUltimateEnergy()` 可读取点数、消耗、是否足够、是否可施放及回满秒数。Designer 自绘时可关闭 `Show Native Ultimate Meter` |
+| 自定义 HUD | `UHALMatchHUDWidget.GetLocalUltimateEnergy()` 可读取点数、消耗、是否足够、是否可施放及回满秒数。能量显示由 `WBP_GF_LocalPlayerStatus` 等 Designer 布局负责，MatchHUD 不再生成原生底部能量条 |
 
 | 正式车型与主技能 | 原回满时间 | 首版调试 0 → 100 | 一次消耗 |
 | --- | ---: | ---: | ---: |
@@ -29,7 +29,7 @@
 
 - 服务器在技能真正发动后扣能。输入被拒绝、姿态不符、配置无效或生成失败都保留能量。已经发出的钩爪落空、冲锋被迫停止，仍算一次施放。
 - 驾驶 HUD 的能量条按服务器采样时间平滑前进，点数、可用格数和施放许可以服务器确认结果为准。Car02 从 PlayerState 获得默认加速技能，回满时间同样读取当前车型的 DA。
-- 发动后立即开始自然恢复，技能持续和眩晕期间照常恢复。提前回满仍须满足姿态和技能自身的重入条件。HUD 分别显示 `CHARGING`、`READY`、`BLOCKED`。Car07 的就绪表示当前可用一次换线，按键时还须给出有效左右方向。
+- 发动后立即开始自然恢复，技能持续和眩晕期间照常恢复。提前回满仍须满足姿态和技能自身的重入条件。HUD 通过能量点数、`bHasEnergy` 与 `bCanActivate` 区分充能、能量充足和允许发动。Car07 的就绪表示当前可用一次换线，按键时还须给出有效左右方向。
 - Car03、Car04 的同目标伤害间隔继续独立计时。补能不会令持续贴靠的目标多受一次伤害。
 - Car07 每 25 点显示一格。当前 40 点时，换线后剩 15 点，再拾取 10 点即可获得一格。连续换线仍须满足动作的间隔。
 - Car08 提前回满时，待本次喷射窗口结束即可再次喷射。眩晕或腾空只暂停喷射。已经落地的烟团按各自寿命继续作用，同一目标进出重叠烟云时按来源清理。
@@ -53,7 +53,7 @@ RoomView 已携带完整的 `LocalUltimateEnergy`，自绘 HUD 可直接读取�
 
 ## 联调
 
-1. 在练习场确认车型后查看屏幕下方的大招读数。主机或客户端可用原主技能键。开启 `hal.DebugHUD 1` 可读小数点数和车型回满秒数。
+1. 在练习场确认车型后查看 LocalPlayerStatus 的大招能量显示。主机或客户端可用原主技能键。开启 `hal.DebugHUD 1` 可读小数点数和车型回满秒数。
 2. 在主机控制台运行 `HALGASStatus` 找到目标 `PlayerId`，再用 `HALGrantUltimateEnergy 257 25`，把 257 替换成实测编号。输出中的 `Accepted` 是实际恢复量。可在对方技能仍生效时补满，比较 `BLOCKED` 和 `READY`。
 3. 从练习场进入正式比赛。确认倒数期间没有攒能，开赛后开始增长。返回房间并再开一局，检查同样的开局规则。
 

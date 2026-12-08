@@ -70,6 +70,8 @@ bool FHALPickupProjectionTest::RunTest(const FString& Parameters)
 
 	TestNotNull(TEXT("Panel material is configured"),Settings->PanelMaterial.LoadSynchronous());
 	TestNotNull(TEXT("Ground material is configured"),Settings->GroundMaterial.LoadSynchronous());
+	TestNotNull(TEXT("Healing hologram material is configured"),Settings->HealPanelMaterial.LoadSynchronous());
+	TestNotNull(TEXT("Healing collection ring material is configured"),Settings->HealGroundMaterial.LoadSynchronous());
 	TestNotNull(TEXT("Ground mesh is configured"),Settings->GroundMesh.LoadSynchronous());
 	for (const auto* Icon : {&Settings->HealIcon,&Settings->EnergyIcon,&Settings->GuardIcon,&Settings->BoostIcon})
 	{ TestNotNull(TEXT("Icon is configured"),Icon->LoadSynchronous()); }
@@ -94,12 +96,19 @@ bool FHALPickupProjectionTest::RunTest(const FString& Parameters)
 			// World size ignores the owner's scale.
 			TestTrue(TEXT("Ring radius is world cm"),FMath::IsNearlyEqual(Ground->Bounds.BoxExtent.X,double(Settings->GroundRadius),1.));
 			TestTrue(TEXT("Ring lift is world cm"),FMath::IsNearlyEqual(Ground->GetComponentLocation().Z,double(Settings->GroundLift),.01));
+			Projection->PlayCollected();
+			TestFalse(TEXT("Collection ends pickup availability immediately"),Projection->IsProjectionShown());
+			TestTrue(TEXT("Healing collection keeps the hologram and floor pulse visible"),Panel->IsVisible() && Ground->IsVisible());
 			Projection->SetProjectionShown(false);
 			TestTrue(TEXT("Hidden when the pickup is gone"),!Panel->IsVisible() && !Ground->IsVisible());
 			Projection->SetKind(EKind::Boost);
 			TestTrue(TEXT("Changing kind keeps it hidden"),Projection->GetPanel() && !Projection->GetPanel()->IsVisible() && !Projection->GetGround()->IsVisible());
 			Projection->SetProjectionShown(true);
 			TestTrue(TEXT("Shown again"),Projection->GetPanel()->IsVisible() && Projection->GetGround()->IsVisible());
+			Projection->PlayCollected();
+			TestTrue(TEXT("Other pickups keep their original collection look"),Projection->GetPanel()->IsVisible() && !Projection->GetGround()->IsVisible());
+			Projection->SetProjectionShown(true);
+			TestTrue(TEXT("Reappearing during collection restores both parts"),Projection->GetPanel()->IsVisible() && Projection->GetGround()->IsVisible());
 		}
 	}
 	else
