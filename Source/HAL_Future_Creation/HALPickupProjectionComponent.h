@@ -26,7 +26,7 @@ enum class EHALPickupProjectionKind : uint8
  * Look shared by every pickup projection: a see-through holographic ball around the icon, hanging over a
  * ring on the ground, all in the pickup's own colour. The four colours keep clear of the seat colours and of one another;
  * each kind also carries one extra of its own around the ball, so it is not told apart by colour alone.
- * Healing can override the two materials with a framed medical cross, projection beam and collection pulse.
+ * Opt-in healing variants can override the two materials with a framed cross, beam and collection pulse.
  */
 UCLASS(Config=Game, DefaultConfig, meta=(DisplayName="Pickup Projection"))
 class HAL_FUTURE_CREATION_API UHALPickupProjectionSettings : public UDeveloperSettings
@@ -37,7 +37,7 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category="Pickup Projection|Assets") TSoftObjectPtr<UMaterialInterface> PanelMaterial;
 	/** Flat ring on the ground under the hologram. Empty disables the ring. */
 	UPROPERTY(Config, EditAnywhere, Category="Pickup Projection|Assets") TSoftObjectPtr<UMaterialInterface> GroundMaterial;
-	/** Optional healing-only hologram and collection ring; empty or unavailable falls back to the shared look. */
+	/** Materials for components opting into the healing hologram; unavailable assets fall back to the shared look. */
 	UPROPERTY(Config, EditAnywhere, Category="Pickup Projection|Assets") TSoftObjectPtr<UMaterialInterface> HealPanelMaterial;
 	UPROPERTY(Config, EditAnywhere, Category="Pickup Projection|Assets") TSoftObjectPtr<UMaterialInterface> HealGroundMaterial;
 	/** Unit plane (100 cm, facing up) the ring is drawn on. */
@@ -111,6 +111,8 @@ public:
 
 	UMaterialBillboardComponent* GetPanel() const { return Panel; }
 	UStaticMeshComponent* GetGround() const { return Ground; }
+	/** Cosmetic asset choice only. Existing pickups and pad previews keep their original shared look by default. */
+	UPROPERTY(EditAnywhere, Category="Pickup Projection|Appearance") bool bUseHealingHologram = false;
 
 protected:
 	virtual void OnRegister() override;

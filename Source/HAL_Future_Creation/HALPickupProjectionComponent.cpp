@@ -133,7 +133,7 @@ void UHALPickupProjectionComponent::Rebuild()
 		MID->SetScalarParameterValue(TEXT("Blink"), bPreview ? 1.f : 0.f);
 	};
 
-	UMaterialInterface* HealingPanel = Kind == EHALPickupProjectionKind::Heal ? Settings->HealPanelMaterial.LoadSynchronous() : nullptr;
+	UMaterialInterface* HealingPanel = bUseHealingHologram && Kind == EHALPickupProjectionKind::Heal ? Settings->HealPanelMaterial.LoadSynchronous() : nullptr;
 	if (UMaterialInterface* Material = HealingPanel ? HealingPanel : Settings->PanelMaterial.LoadSynchronous())
 	{
 		const float IconDiameter = PanelSize(Settings->IconSize).X/1.5;
@@ -161,7 +161,7 @@ void UHALPickupProjectionComponent::Rebuild()
 	}
 
 	UStaticMesh* Mesh = Settings->GroundMesh.LoadSynchronous();
-	UMaterialInterface* HealingGround = Kind == EHALPickupProjectionKind::Heal && Mesh ? Settings->HealGroundMaterial.LoadSynchronous() : nullptr;
+	UMaterialInterface* HealingGround = bUseHealingHologram && Kind == EHALPickupProjectionKind::Heal && Mesh ? Settings->HealGroundMaterial.LoadSynchronous() : nullptr;
 	UMaterialInterface* Material = Mesh ? (HealingGround ? HealingGround : Settings->GroundMaterial.LoadSynchronous()) : nullptr;
 	if (Material)
 	{

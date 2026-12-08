@@ -98,7 +98,7 @@ bool FHALPickupProjectionTest::RunTest(const FString& Parameters)
 			TestTrue(TEXT("Ring lift is world cm"),FMath::IsNearlyEqual(Ground->GetComponentLocation().Z,double(Settings->GroundLift),.01));
 			Projection->PlayCollected();
 			TestFalse(TEXT("Collection ends pickup availability immediately"),Projection->IsProjectionShown());
-			TestTrue(TEXT("Healing collection keeps the hologram and floor pulse visible"),Panel->IsVisible() && Ground->IsVisible());
+			TestTrue(TEXT("Original healing pickup keeps its shared collection look"),Panel->IsVisible() && !Ground->IsVisible());
 			Projection->SetProjectionShown(false);
 			TestTrue(TEXT("Hidden when the pickup is gone"),!Panel->IsVisible() && !Ground->IsVisible());
 			Projection->SetKind(EKind::Boost);
@@ -117,6 +117,18 @@ bool FHALPickupProjectionTest::RunTest(const FString& Parameters)
 	}
 	Projection->UnregisterComponent();
 	TestTrue(TEXT("Unregistering removes the parts"),!Projection->GetPanel() && !Projection->GetGround());
+	// The alternate asset opts in independently; it must not change the original pickup or pad previews.
+	auto* Hologram = NewObject<UHALPickupProjectionComponent>(Owner);
+	Hologram->bUseHealingHologram = true;
+	Hologram->SetupAttachment(Root); Hologram->RegisterComponent();
+	if (FApp::CanEverRender() && TestNotNull(TEXT("Alternate hologram exists"),Hologram->GetPanel())
+		&& TestNotNull(TEXT("Alternate ground ring exists"),Hologram->GetGround()))
+	{
+		TestTrue(TEXT("Alternate uses its separate panel material"),Hologram->GetPanel()->GetMaterial(0)->GetMaterial() == Settings->HealPanelMaterial.LoadSynchronous()->GetMaterial());
+		Hologram->PlayCollected();
+		TestTrue(TEXT("Alternate collection retains the floor pulse"),Hologram->GetPanel()->IsVisible() && Hologram->GetGround()->IsVisible());
+	}
+	Hologram->UnregisterComponent();
 	// Every real pickup carries the projection of its own kind, standing on the bottom of its interaction sphere.
 	const TPair<EHALVehiclePickupKind,EKind> Pairs[] = {{EHALVehiclePickupKind::Healing,EKind::Heal},{EHALVehiclePickupKind::Energy,EKind::Energy},
 		{EHALVehiclePickupKind::ImpactImmunity,EKind::Guard},{EHALVehiclePickupKind::Boost,EKind::Boost}};
@@ -128,6 +140,7 @@ bool FHALPickupProjectionTest::RunTest(const FString& Parameters)
 		Item->FinishSpawning(FTransform(FVector(0,0,500)));
 		const auto* Shown = Item->GetProjection();
 		if (!TestNotNull(TEXT("Pickup has a projection"),Shown)) { continue; }
+		TestFalse(TEXT("Original pickup classes retain the shared appearance"),Shown->bUseHealingHologram);
 		TestEqual(TEXT("Projection follows the pickup kind"),Shown->GetKind(),Pair.Value);
 		TestTrue(TEXT("Projection is shown while the pickup waits"),Shown->IsProjectionShown());
 		TestTrue(TEXT("Projection stands under the sphere"),FMath::IsNearlyEqual(Shown->GetComponentLocation().Z,500.-120.,.01));
