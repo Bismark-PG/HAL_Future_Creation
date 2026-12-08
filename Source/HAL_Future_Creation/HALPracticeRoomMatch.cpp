@@ -16,6 +16,9 @@
 #include "HAL/IConsoleManager.h"
 
 #if !UE_BUILD_SHIPPING
+#include "HALFeverStageLighting.h"
+#include "EngineUtils.h"
+
 void AHALPracticeRoomGameMode::SetFeverDebugOverride(TOptional<bool> Enabled)
 {
 	if (!ActiveMatch.bActive || ActiveMatch.bComplete || !ActiveMatch.FeverDefinition) { return; }
@@ -25,20 +28,44 @@ void AHALPracticeRoomGameMode::SetFeverDebugOverride(TOptional<bool> Enabled)
 
 namespace
 {
-	FAutoConsoleCommandWithWorldAndArgs MatchFeverDebug(TEXT("hal.Fever"), TEXT("hal.Fever [status|on|off|auto]. Local authority controls this round only."),
+	FAutoConsoleCommandWithWorldAndArgs MatchFeverDebug(TEXT("hal.Fever"), TEXT("hal.Fever [status|on|off|auto]. Host controls the active round, or previews stage lighting in a directly opened arena."),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 		{
 			const auto* State = World ? World->GetGameState<AHALMatchGameState>() : nullptr;
 			if (!State) { return; }
 			const FString Command = Args.IsEmpty() ? TEXT("status") : Args[0].ToLower();
+			if (Command != TEXT("status") && Command != TEXT("on") && Command != TEXT("off") && Command != TEXT("auto"))
+			{
+				UE_LOG(LogTemp, Display, TEXT("hal.Fever [status|on|off|auto]"));
+				return;
+			}
+			if (Command != TEXT("status") && !World->GetAuthGameMode())
+			{
+				UE_LOG(LogTemp, Display, TEXT("hal.Fever controls require the host or a standalone game."));
+				return;
+			}
+			if (!State->GetRoom()->IsEnabled())
+			{
+				TActorIterator<AHALFeverStageLighting> Rig(World);
+				if (Rig)
+				{
+					if (Command != TEXT("status")) { Rig->SetPreviewActive(Command == TEXT("on")); }
+					UE_LOG(LogTemp, Display, TEXT("Fever lighting preview Active=%d StartedAt=%.3f (direct arena, no round rules)."),
+						Rig->GetPreviewStartedAt() >= 0., Rig->GetPreviewStartedAt());
+					return;
+				}
+			}
 			if (Command != TEXT("status"))
 			{
 				auto* Mode = World->GetAuthGameMode<AHALPracticeRoomGameMode>();
-				if (!Mode) { UE_LOG(LogTemp, Display, TEXT("hal.Fever controls require a local match authority.")); return; }
+				if (!Mode || !State->GetRoom()->GetData().Match.bActive || State->GetRoom()->GetData().Match.bComplete)
+				{
+					UE_LOG(LogTemp, Display, TEXT("hal.Fever requires a running round or an arena with a stage lighting preview."));
+					return;
+				}
 				if (Command == TEXT("on")) { Mode->SetFeverDebugOverride(true); }
 				else if (Command == TEXT("off")) { Mode->SetFeverDebugOverride(false); }
-				else if (Command == TEXT("auto")) { Mode->SetFeverDebugOverride({}); }
-				else { UE_LOG(LogTemp, Display, TEXT("hal.Fever [status|on|off|auto]")); return; }
+				else { Mode->SetFeverDebugOverride({}); }
 			}
 			const auto& Data = State->GetRoom()->GetData().Match;
 			const auto* Active = State->GetRoom()->GetActiveFever();

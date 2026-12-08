@@ -1,17 +1,19 @@
 # 弹簧拳：战斗与联机接入交接注意事项（v0.1）
 
 <a id="match-wall-energy-pulse"></a>
-## 2026-12-08　正式赛场的两座能量脉冲
+## 2026-12-08　正式赛场的四座能量脉冲
 
-`MVPB_Match` 的西南和东北两座弹簧拳已换成 `BP_EnergyPulse`。在 Outliner 的 `Gimmick / Energy Pulse` 下可找到 `EnergyPulse_SW` 和 `EnergyPulse_NE`。两座环口各自贴近护栏，沿旧拳的攻击路线朝场内发射。正式图两座实例保存的 `Shot Interval` 均为 8 秒，Fred 试点为 10 秒。Fever 按机关等待倍率缩短间隔。
+`MVPB_Match` 的四座 `BP_EnergyPulse` 都贴着护栏向场内斜射。炮口分布在四个特殊球生成盘附近，射界从外圈赛道延伸到六边形钢板。按本次摆位参考图，左上是 `EnergyPulse_NE2`，右上是 `EnergyPulse_NE`，左下是 `EnergyPulse_SW`，右下是 `EnergyPulse_SW2`。在 Outliner 的 `Gimmick / Energy Pulse` 下可找到它们，后缀与邻近的 `SpecialBallPad` 一致。
 
-尺寸在各自实例的 Details 里调，单位为厘米。地面预警和命中判定共用 `Range` 和 `Width`。
+正式图四座炮首轮同时蓄能 1 秒后发射，常态每 8 秒齐射一次。Fred 试点为 10 秒。Fever 按机关等待倍率缩短间隔。
+
+尺寸在各自实例的 Details 里调，单位为厘米。`Range` 从炮口沿发射方向量起，`Width` 是横跨整条射线的全宽。地面预警、飞行中的炮团与实际命中共用这两项。
 
 | 参数 | Fred 试点 | MVPB_Match |
 |---|---:|---:|
 | Ring Diameter（环外径） | 400 | 560 |
-| Range（射程） | 1200 | 1500 |
-| Width（全宽） | 550 | 687.5 |
+| Range（射程） | 1200 | 2250 |
+| Width（全宽） | 550 | 1500 |
 | Height（离地有效高度） | 360 | 450 |
 | Packet Depth（炮团前后厚度） | 240 | 300 |
 

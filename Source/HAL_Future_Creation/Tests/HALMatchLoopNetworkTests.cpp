@@ -7,6 +7,7 @@
 #include "../HALMatchGameState.h"
 #include "../HALMatchHUDWidget.h"
 #include "../HALMatchFeverDefinition.h"
+#include "../HALFeverStageLighting.h"
 #include "../HALArenaEffectGenerator.h"
 #include "../HALEnergyPulse.h"
 #include "../HALSpecialBallPad.h"
@@ -34,6 +35,13 @@ struct FHALFeverNetworkTestAccess
 {
 	static bool ArenaUsesFever(UWorld* World, const UHALMatchFeverDefinition& Fever)
 	{
+		if (World->GetMapName().EndsWith(TEXT("MVPB_Match")))
+		{
+			TActorIterator<AHALFeverStageLighting> Rig(World);
+			const auto* Room = World->GetGameState<AHALMatchGameState>()->GetRoom();
+			if (!Rig || Rig->FeverStartedAt != Room->GetData().Match.FeverStartedAt || Rig->FeverStartedAt < 0.
+				|| Rig->Lights.Num() != 18 || Rig->Materials.Num() != 11 || !World->GetTimerManager().TimerExists(Rig->AccentTimer)) { return false; }
+		}
 		int32 Punches = 0;
 		for (TActorIterator<ASpringPunchGimmick> It(World); It; ++It)
 		{
