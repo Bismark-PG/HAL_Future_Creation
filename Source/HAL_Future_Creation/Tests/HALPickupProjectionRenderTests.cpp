@@ -30,7 +30,7 @@ bool FHALPickupProjectionRenderTest::RunTest(const FString&)
 {
 	if (!FApp::CanEverRender()) { AddError(TEXT("This test requires a real RHI.")); return false; }
 	const auto* Settings = GetDefault<UHALPickupProjectionSettings>();
-	for (const auto& Soft : {Settings->PanelMaterial,Settings->GroundMaterial})
+	for (const auto& Soft : {Settings->PanelMaterial,Settings->GroundMaterial,Settings->HealPanelMaterial,Settings->HealGroundMaterial})
 	{
 		auto* M = Cast<UMaterial>(Soft.LoadSynchronous());
 		if (!TestNotNull(TEXT("Saved projection material"),M)) { return false; }
@@ -96,6 +96,7 @@ bool FHALPickupProjectionRenderTest::RunTest(const FString&)
 	{
 		P->SetProjectionShown(true); P->PlayCollected();
 		if (auto* M = Cast<UMaterialInstanceDynamic>(P->GetPanel()->GetMaterial(0))) { M->SetScalarParameterValue(TEXT("BurstStart"),W->GetTimeSeconds()-.15f); }
+		if (auto* M = Cast<UMaterialInstanceDynamic>(P->GetGround()->GetMaterial(0))) { M->SetScalarParameterValue(TEXT("BurstStart"),W->GetTimeSeconds()-.15f); }
 	}
 	TestTrue(TEXT("Burst draws once the pickup is taken"),Difference(Pixels(TEXT("PickupProjection_Burst.bmp")),Hidden) > 1500);
 	for (auto* P : Projections) { P->SetProjectionShown(false); }

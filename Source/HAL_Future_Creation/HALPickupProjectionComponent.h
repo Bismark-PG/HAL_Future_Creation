@@ -26,6 +26,7 @@ enum class EHALPickupProjectionKind : uint8
  * Look shared by every pickup projection: a see-through holographic ball around the icon, hanging over a
  * ring on the ground, all in the pickup's own colour. The four colours keep clear of the seat colours and of one another;
  * each kind also carries one extra of its own around the ball, so it is not told apart by colour alone.
+ * Healing can override the two materials with a framed medical cross, projection beam and collection pulse.
  */
 UCLASS(Config=Game, DefaultConfig, meta=(DisplayName="Pickup Projection"))
 class HAL_FUTURE_CREATION_API UHALPickupProjectionSettings : public UDeveloperSettings
@@ -36,6 +37,9 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category="Pickup Projection|Assets") TSoftObjectPtr<UMaterialInterface> PanelMaterial;
 	/** Flat ring on the ground under the hologram. Empty disables the ring. */
 	UPROPERTY(Config, EditAnywhere, Category="Pickup Projection|Assets") TSoftObjectPtr<UMaterialInterface> GroundMaterial;
+	/** Optional healing-only hologram and collection ring; empty or unavailable falls back to the shared look. */
+	UPROPERTY(Config, EditAnywhere, Category="Pickup Projection|Assets") TSoftObjectPtr<UMaterialInterface> HealPanelMaterial;
+	UPROPERTY(Config, EditAnywhere, Category="Pickup Projection|Assets") TSoftObjectPtr<UMaterialInterface> HealGroundMaterial;
 	/** Unit plane (100 cm, facing up) the ring is drawn on. */
 	UPROPERTY(Config, EditAnywhere, Category="Pickup Projection|Assets") TSoftObjectPtr<UStaticMesh> GroundMesh;
 	/** White-on-transparent icons; an empty slot keeps the material's own placeholder. */
@@ -61,7 +65,7 @@ public:
 			: InKind == EHALPickupProjectionKind::Guard ? GuardColor : BoostColor;
 	}
 
-	/** Diameter of the ball, world cm. Not multiplied by the owner's scale. */
+	/** Diameter of the ball or healing frame, world cm. Not multiplied by the owner's scale. */
 	UPROPERTY(Config, EditAnywhere, Category="Pickup Projection|Layout", meta=(ClampMin="10", ClampMax="1000", Units="cm")) float IconSize = 110.f;
 	/** Radius of the ground ring, world cm. Not multiplied by the owner's scale. */
 	UPROPERTY(Config, EditAnywhere, Category="Pickup Projection|Layout", meta=(ClampMin="10", ClampMax="1000", Units="cm")) float GroundRadius = 95.f;
@@ -69,6 +73,8 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category="Pickup Projection|Layout", meta=(ClampMin="0", ClampMax="200", Units="cm")) float GroundLift = 3.f;
 	/** Height of the ball's centre above the component, world cm. The ball hangs over the pad's centre; higher leans further at the screen's edge. */
 	UPROPERTY(Config, EditAnywhere, Category="Pickup Projection|Layout", meta=(ClampMin="0", ClampMax="500", Units="cm")) float BallLift = 130.f;
+	/** Healing frame centre above the floor, world cm. Leaves room for its projection beam. */
+	UPROPERTY(Config, EditAnywhere, Category="Pickup Projection|Layout", meta=(ClampMin="0", ClampMax="500", Units="cm")) float HealLift = 230.f;
 	/** How long the ball takes to burst once the pickup is taken. */
 	UPROPERTY(Config, EditAnywhere, Category="Pickup Projection|Layout", meta=(ClampMin="0.05", ClampMax="2", Units="s")) float BurstSeconds = .4f;
 
@@ -76,7 +82,7 @@ public:
 };
 
 /**
- * Icon projection that marks a pickup in the arena: a holographic ball around the icon, over a ring on the ground.
+ * Icon projection that marks a pickup in the arena, over a ring on the ground.
  * Put it on the pickup at floor level, choose the kind, and hide it while the pickup is not there to be taken.
  * One look, no states. Cosmetic only: never replicated, nothing reads it back, absent on a dedicated server.
  */
@@ -92,7 +98,7 @@ public:
 	/** Show while the pickup can be taken, hide once it is gone. Local to this machine: drive it from replicated pickup state. */
 	UFUNCTION(BlueprintCallable, Category="Pickup Projection") void SetProjectionShown(bool bNewShown);
 	UFUNCTION(BlueprintPure, Category="Pickup Projection") bool IsProjectionShown() const { return bShown; }
-	/** The pickup was taken: the ball bursts into a ring and shards, then the projection is hidden. */
+	/** The pickup was taken: plays its material's collection burst, then hides the projection. */
 	UFUNCTION(BlueprintCallable, Category="Pickup Projection") void PlayCollected();
 	/** Preview blinks: the pickup is announced here but cannot be taken yet. */
 	UFUNCTION(BlueprintCallable, Category="Pickup Projection") void SetPreview(bool bNewPreview);
@@ -126,5 +132,6 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> Ground;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> PanelMID;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> GroundMID;
+	bool bHealingGround = false;
 	FTimerHandle BurstTimer;
 };

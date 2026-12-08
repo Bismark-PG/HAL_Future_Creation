@@ -1,5 +1,9 @@
 # HAL Future Creation：项目状态与接续入口
 
+**2026-12-08　回血道具全息材质已生成并修正棋盘回退。** 回血专用圆框、绿色十字、扫描线、投射光束和地面环已接入原有拾取表现。生成脚本显式启用 Static Mesh 用途，并重建、保存两份材质。当前场地已恢复正确外观；车辆实际拾取回血与联机表现待团队复测。[表现说明](Presentation/Healing_Pickup_Hologram_CN.md)
+
+- Editor 编译与状态测试通过；场景显示、隐藏、消散验证通过；四种道具渲染自动化仍失败，拾取回血待复测。
+
 **2026-12-08　本机技能图标的暗化、就绪脉冲与程序尖刺完成，用户已确认效果。** 不可发动时以遮罩压暗图标并隐藏就绪外框；可发动时外框、能量条与同色尖刺同步脉冲。尖刺谷部圆滑、长短稳定随机，顺时针匀速沿框移动，中心透明并避让底部按键；失去就绪、复位或销毁时清除表现。原生驱动为 `HALSkillReadyPulseExtension`，沿用现有蓝图接线。[功能与调参](Presentation/Vehicle_Skill_Icons_CN.md#就绪表现与接口)
 
 - 参数入口为 `WBP_GF_LocalPlayerStatus → ReadyPulseSettings`，支持周期、亮度、数量、长度与圆滑程度；每圈时长为 `PeriodSeconds × Spikes.PulsesPerLap`。
