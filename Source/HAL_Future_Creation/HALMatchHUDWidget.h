@@ -17,10 +17,9 @@ public:
 	/** The room root supplies this snapshot; standalone compatibility HUDs continue reading the server deadline. */
 	UFUNCTION(BlueprintPure, Category="Match|HUD") FHALRoomView GetMatchView() const { return GetScreenView(); }
 	UFUNCTION(BlueprintImplementableEvent, Category="Match|HUD") void ReceiveMatchView(const FHALRoomView& View);
+	/** Read-only energy snapshot; the Designer layout owns the energy presentation. */
 	UFUNCTION(BlueprintPure, Category="Match|HUD") FHALUltimateEnergyView GetLocalUltimateEnergy() const;
 protected:
-	/** Disable if the Designer layout renders its own meter from GetLocalUltimateEnergy. */
-	UPROPERTY(EditDefaultsOnly, Category="Match|HUD") bool bShowNativeUltimateMeter = true;
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
 	virtual bool UsesPanelPresentation() const override { return false; }
@@ -32,8 +31,6 @@ private:
 	void RefreshCountdown();
 	FTimerHandle RefreshTimer;
 	TSharedPtr<class STextBlock> CountdownText;
-	TSharedPtr<SWidget> ClockPanel, EnergyPanel;
+	TSharedPtr<SWidget> ClockPanel;
 	TSharedPtr<SWidget> FeverBanner, FeverBadge;
-	TSharedPtr<class STextBlock> EnergyText;
-	TSharedPtr<class SProgressBar> EnergyBar;
 };

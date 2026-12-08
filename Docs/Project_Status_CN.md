@@ -1,5 +1,9 @@
 # HAL Future Creation：项目状态与接续入口
 
+**2026-12-08　MatchHUD 已移除 C++ 原生底部能量条。** 所有继承 `HALMatchHUDWidget` 的 HUD 不再生成旧的底部能量读数、进度条及其显示开关。能量积累、补能、消耗、复制和发动条件保持原样；`GetLocalUltimateEnergy()`、`ReceiveMatchView`／`LocalUltimateEnergy` 数据接口及 `WBP_GF_LocalPlayerStatus` 自有能量表现继续保留。倒计时、Fever 和 HUD 页面显隐保持有效，相关待办已移除。
+
+- 此前 Win64 Editor 编译通过，能量、HUD、倒计时及 Fever 共 8 项回归通过，4 个相关 WBP 编译通过。未进行 PIE 目视验收；本次仅恢复记录，未复测。
+
 **2026-12-08　回血道具全息材质已生成并修正棋盘回退。** 回血专用圆框、绿色十字、扫描线、投射光束和地面环已接入原有拾取表现。生成脚本显式启用 Static Mesh 用途，并重建、保存两份材质。当前场地已恢复正确外观；车辆实际拾取回血与联机表现待团队复测。[表现说明](Presentation/Healing_Pickup_Hologram_CN.md)
 
 - Editor 编译与状态测试通过；场景显示、隐藏、消散验证通过；四种道具渲染自动化仍失败，拾取回血待复测。
