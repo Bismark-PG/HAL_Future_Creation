@@ -17,6 +17,8 @@ namespace HALExpandingArea
 		const FVector Offset = Point - Center;
 		return FMath::Abs(Offset.Z) <= HalfHeight && Offset.SizeSquared2D() <= FMath::Square(double(Radius));
 	}
+	/** Presentation only: supporting surface under the center, ignoring the source and instigator. False keeps the actor center. */
+	HAL_FUTURE_CREATION_API bool FindGround(const AActor& Area, float HalfHeight, FVector& OutCenter, FVector& OutNormal);
 	/** Debug presentation only: projects onto supporting ground, ignoring the source and instigator. */
 	HAL_FUTURE_CREATION_API void DrawGroundDebug(const AActor& Area, float Radius, float HalfHeight, FColor Color);
 }

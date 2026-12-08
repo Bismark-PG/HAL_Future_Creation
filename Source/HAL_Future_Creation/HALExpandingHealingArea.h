@@ -8,6 +8,8 @@
 
 class UHALHealingAreaReceiver;
 class UHALHealingAreaGizmoComponent;
+class UNiagaraComponent;
+class UStaticMeshComponent;
 
 USTRUCT(BlueprintType)
 struct HAL_FUTURE_CREATION_API FHALExpandingHealingAreaConfig
@@ -52,6 +54,8 @@ private:
 #endif
 	double Age() const;
 	void UpdateArea();
+	/** Cosmetic only: follows the replicated radius until expansion ends, then stops its timer. */
+	void UpdateAreaEffect();
 	UFUNCTION(NetMulticast, Unreliable) void MulticastDebugHealing(AActor* Vehicle, float ActualHealing, float CurrentHP, float MaxHP);
 	UPROPERTY(EditAnywhere, Replicated, Category="Healing Area|Debug", meta=(DisplayName="Debug Draw")) bool bDebugDraw = false;
 #if WITH_EDITORONLY_DATA
@@ -61,6 +65,11 @@ private:
 #endif
 	UPROPERTY(EditAnywhere, Replicated, Category="Healing Area") FHALExpandingHealingAreaConfig Settings;
 	UPROPERTY(Replicated) double StartedAt = -1;
+	/** Looping area particles; assign the Niagara asset in the Blueprint. It receives the current radius (cm) as float user parameter FX_Radius. */
+	UPROPERTY(VisibleAnywhere, Category="Healing Area|Presentation") TObjectPtr<UNiagaraComponent> AreaEffect;
+	/** Flat ground marker for the current range; assign a 100 cm unit plane and its material in the Blueprint. Scaled so its width is the current diameter. */
+	UPROPERTY(VisibleAnywhere, Category="Healing Area|Presentation") TObjectPtr<UStaticMeshComponent> AreaRing;
 	FTimerHandle UpdateTimer;
+	FTimerHandle AreaEffectTimer;
 	TSet<TWeakObjectPtr<UHALHealingAreaReceiver>> Occupants;
 };

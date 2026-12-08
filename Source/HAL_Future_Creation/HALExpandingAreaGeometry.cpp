@@ -5,12 +5,11 @@
 #include "GameFramework/Actor.h"
 #include "GameFramework/Pawn.h"
 
-void HALExpandingArea::DrawGroundDebug(const AActor& Area, float Radius, float HalfHeight, FColor Color)
+bool HALExpandingArea::FindGround(const AActor& Area, float HalfHeight, FVector& Center, FVector& Normal)
 {
-#if ENABLE_DRAW_DEBUG
 	// Presentation only: use a supporting surface below the center, without moving the authority volume.
-	FVector Center = Area.GetActorLocation();
-	FVector Normal = FVector::UpVector;
+	Center = Area.GetActorLocation();
+	Normal = FVector::UpVector;
 	FCollisionObjectQueryParams Objects;
 	Objects.AddObjectTypesToQuery(ECC_WorldStatic);
 	Objects.AddObjectTypesToQuery(ECC_WorldDynamic);
@@ -28,8 +27,16 @@ void HALExpandingArea::DrawGroundDebug(const AActor& Area, float Radius, float H
 			|| Hit.bStartPenetrating || Hit.ImpactNormal.Z < .1f) { continue; }
 		Center = Hit.ImpactPoint;
 		Normal = Hit.ImpactNormal;
-		break;
+		return true;
 	}
+	return false;
+}
+
+void HALExpandingArea::DrawGroundDebug(const AActor& Area, float Radius, float HalfHeight, FColor Color)
+{
+#if ENABLE_DRAW_DEBUG
+	FVector Center, Normal;
+	FindGround(Area, HalfHeight, Center, Normal);
 	const auto GroundPoint = [&](double X, double Y)
 	{
 		// Keep world-XY radius identical to the gameplay cylinder, including on slopes.
