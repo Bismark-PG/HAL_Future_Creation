@@ -39,6 +39,8 @@ GA 校验许可与冷却，GE／Tag 管持续状态及免疫。`HALBullChargeCom
 
 ## 首测参数
 
+2026-12-09 正式比赛配置中，`DA_Ability_Car04_BullCharge → Charge → Motion → Steering Scale` 从 0.80 提高至 0.95。冲锋中保留同车同速普通转向的 95%，高速转向衰减继续生效。
+
 以下均为首测默认值，团队可以在独立技能 DA 调整。
 
 | 分组／参数 | 默认值 | 用途 |
