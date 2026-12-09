@@ -29,6 +29,18 @@ public:
 	UPROPERTY(EditAnywhere, Category="Timing", meta=(Units="s", ClampMin="0", ClampMax="0.3")) float ImpactLead = .10f;
 	UPROPERTY(EditAnywhere, Category="Timing", meta=(Units="s", ClampMin="0.15", ClampMax="1")) float ScanSeconds = .42f;
 	UPROPERTY(EditAnywhere, Category="Timing", meta=(Units="s", ClampMin="0.1", ClampMax="1")) float CameraBlendSeconds = .32f;
+	/** Real time spent reading a combat hit that decides the round. */
+	UPROPERTY(EditAnywhere, Category="Timing|Final Hit", meta=(Units="s", ClampMin="0", ClampMax="0.6")) float FinalHitSeconds = .35f;
+	UPROPERTY(EditAnywhere, Category="Timing|Final Hit", meta=(ClampMin="0.1", ClampMax="1")) float FinalHitPlaybackRate = .4f;
+};
+
+/** Captured by the authority at the contact that actually removed the last HP. */
+struct FHALFinalContact
+{
+	double Time = 0.;
+	FTransform Body;
+	FVector Point;
+	FVector Normal;
 };
 
 USTRUCT()
@@ -61,8 +73,13 @@ struct FHALVehicleRecallCue
 	UPROPERTY() bool bHasFloor = false;
 	UPROPERTY() float FloorZ = 0;
 	UPROPERTY() float GravityZ = -980;
+	UPROPERTY() float SlowSeconds = 0.f;
+	UPROPERTY() float PlaybackRate = 1.f;
+	UPROPERTY() FVector_NetQuantize10 ContactPoint;
+	UPROPERTY() FVector_NetQuantizeNormal ContactNormal;
 
-	double EndTime() const { return StartTime + Lead + Duration + FragmentSeconds; }
+	float VisualAge(float RealAge) const { return RealAge - FMath::Clamp(RealAge, 0.f, SlowSeconds) * (1.f - PlaybackRate); }
+	double EndTime() const { return StartTime + Lead + Duration + FragmentSeconds + SlowSeconds * (1.f - PlaybackRate); }
 	FTransform PoseAt(float Age) const;
 };
 
@@ -76,6 +93,7 @@ public:
 	static bool Capture(ATestVehiclePawn& Pawn, const UHALVehicleRecallStyle& Style, FHALVehicleRecallCue& Out);
 	static AHALVehicleRecall* Play(UWorld& World, const FHALVehicleRecallCue& Cue, const UHALVehicleRecallStyle& Style);
 	virtual void Tick(float DeltaSeconds) override;
+	bool IsFinalImpact() const { return Data.SlowSeconds>0.f; }
 private:
 	friend class FHALRecallRenderFrames;
 	void BuildParts(const UHALVehicleRecallStyle& Style);

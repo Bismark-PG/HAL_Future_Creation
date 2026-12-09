@@ -2,6 +2,7 @@
 #include "HALDrivingControls.h"
 #include "HALDrivingModeSelectWidget.h"
 #include "HALGameFlowWidgets.h"
+#include "HALMatchFinishWidget.h"
 #include "HALMatchHUDWidget.h"
 #include "Blueprint/WidgetTree.h"
 #include "HALPlayerController.h"
@@ -201,7 +202,8 @@ FHALRoomView UHALPracticeRoomWidget::GetRoomView() const
 	if (PC && PC->IsWatchingElimination())
 	{
 		View.bSpectating=false; View.bCanCycleSpectator=false; View.bCanReturnToRoom=false; View.bMenuVisible=false;
-		if (View.Phase==EHALRoomPhase::Results) { View.Phase=EHALRoomPhase::Playing; View.bShowResults=false; }
+		if (View.Phase==EHALRoomPhase::Results && !(MatchFlowScreen && MatchFlowScreen->FinishScreenClass))
+		{ View.Phase=EHALRoomPhase::Playing; View.bShowResults=false; }
 	}
 	if (LoadedCatalog)
 	{
@@ -375,9 +377,8 @@ void UHALPracticeRoomWidget::ApplyRoomPresentation(const FHALRoomView& View)
 	{
 		if (NextScreen==MatchFlowScreen) { NextScreen->SetVisibility(ESlateVisibility::SelfHitTestInvisible); }
 		if (auto* Switcher=Cast<UWidgetSwitcher>(NextScreen->GetParent())) { Switcher->SetActiveWidget(NextScreen); }
-		if (auto* Native=Cast<UHALGameFlowScreenWidget>(NextScreen)) { Native->PrepareView(View); }
-		IHALRoomScreenInterface::Execute_ApplyView(NextScreen,View);
-		if (auto* Native=Cast<UHALGameFlowScreenWidget>(NextScreen)) { Native->FinishView(); }
+		if (auto* Native=Cast<UHALGameFlowScreenWidget>(NextScreen)) { Native->PresentView(View); }
+		else { IHALRoomScreenInterface::Execute_ApplyView(NextScreen,View); }
 		if (Changed)
 		{ NextScreen->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
 		  if (auto* Native=Cast<UHALGameFlowScreenWidget>(NextScreen)) { Native->UpdateActive(true); }

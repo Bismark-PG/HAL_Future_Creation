@@ -24,10 +24,13 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category="Game Flow|Preview") TSubclassOf<AActor> PreviewClass;
 	/** Receives match-phase views as one room child; this widget selects its own Switcher pages. */
 	UPROPERTY(EditDefaultsOnly, Category="Game Flow|Match Flow") bool bMatchFlowContainer=false;
+	/** Optional production broadcast. Older containers continue to choose their own Results page. */
+	UPROPERTY(EditDefaultsOnly, Category="Game Flow|Match Flow") TSubclassOf<class UHALMatchFinishWidget> FinishScreenClass;
 	/** Select an existing direct Switcher child and forward the cached Room view. Null clears the page. */
 	UFUNCTION(BlueprintCallable, Category="Game Flow|Match Flow") bool ShowFlowScreen(UHALGameFlowScreenWidget* Screen);
 	void SetRoomRoot(UHALPracticeRoomWidget* Root);
 	void PrepareView(const FHALRoomView& View);
+	void PresentView(const FHALRoomView& View);
 	void FinishView();
 	void UpdateActive(bool bActive);
 	virtual void ApplyView_Implementation(const FHALRoomView& View) override;
@@ -44,6 +47,7 @@ protected:
 	virtual bool UsesPanelPresentation() const { return true; }
 	virtual void OnRoomViewApplied(const FHALRoomView& View) {}
 	virtual void OnScreenActiveChanged(bool bActive) {}
+	UHALPracticeRoomWidget* GetRoomRoot() const { return RoomRoot; }
 private:
 	void UpdateFlowScreenActive(bool bActive);
 	void BindActions();
@@ -52,6 +56,7 @@ private:
 	UPROPERTY(Transient) FHALRoomView LatestView;
 	UPROPERTY(Transient) TObjectPtr<AActor> OwnedPreview;
 	UPROPERTY(Transient) TObjectPtr<UHALGameFlowScreenWidget> ActiveFlowScreen;
+	UPROPERTY(Transient) TObjectPtr<UHALMatchFinishWidget> FinishScreen;
 	bool bUsesRoomView=false, bScreenActive=false;
 	UFUNCTION() void Previous() { Request(EHALGameFlowUIAction::Previous); }
 	UFUNCTION() void Next() { Request(EHALGameFlowUIAction::Next); }

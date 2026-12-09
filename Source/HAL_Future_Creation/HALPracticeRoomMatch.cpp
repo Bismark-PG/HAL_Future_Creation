@@ -164,7 +164,6 @@ void AHALPracticeRoomGameMode::PollMatchRules()
 		P.Life=EHALRoundLife::Eliminated;
 		if (Pawn && P.HP <= 0.f)
 		{
-			P.RecallEndsAt = S->StartVehicleRecall(*Pawn, P.PlayerKey, ActiveMatch.RoundId);
 			const auto* Feedback = Pawn->FindComponentByClass<UHALDamageFeedbackComponent>();
 			const int32 Credited = Feedback ? Feedback->GetLastInstigatorPlayerId() : INDEX_NONE;
 			FLinearColor Credit;
@@ -179,12 +178,27 @@ void AHALPracticeRoomGameMode::PollMatchRules()
 		UE_LOG(LogTemp,Display,TEXT("GF7 eliminated Round=%lld P%d HP=%.3f Batch=%d"),ActiveMatch.RoundId,P.Number,P.HP,P.EliminationBatch);
 	}
 	const auto Reason=HALRoundMatch::Decide(ActiveMatch,Now>=ActiveMatch.EndServerTime);
-	if (Reason!=EHALMatchEndReason::None) { ActiveMatch.ReturnServerTime=Now+ActiveMatch.Rules.ResultsSeconds; }
+	if (Reason!=EHALMatchEndReason::None) { ActiveMatch.FinishedAt=Now; ActiveMatch.ReturnServerTime=Now+ActiveMatch.Rules.ResultsSeconds; }
 	else if (FeverDebugOverride.IsSet() && !FeverDebugOverride.GetValue()) { ActiveMatch.FeverStartedAt = -1.; }
 	else if (ActiveMatch.TryStartFever(Now, FeverDebugOverride.Get(false)))
 	{
 		bPlayEliminationFireworks = false;
 		UE_LOG(LogTemp, Display, TEXT("Match Fever started Round=%lld ServerTime=%.3f Remaining=%.2f"), ActiveMatch.RoundId, Now, ActiveMatch.EndServerTime-Now);
+	}
+	// The complete batch decides whether a real impact gets a terminal slow-motion cue.
+	const bool bFinalHit = Reason == EHALMatchEndReason::LastSurvivor || Reason == EHALMatchEndReason::SharedVictory || Reason == EHALMatchEndReason::SoloTest;
+	for (auto& P : ActiveMatch.Players)
+	{
+		if (!DeathBatch || P.EliminationBatch != DeathBatch || P.Life != EHALRoundLife::Eliminated || P.HP > 0.f) { continue; }
+		const auto* Watch = MatchWatches.FindByPredicate([&P](const auto& W){ return W.Key == P.PlayerKey; });
+		if (auto* Pawn = Watch ? Watch->Pawn.Get() : nullptr)
+		{
+			auto* Feedback = Pawn->FindComponentByClass<UHALDamageFeedbackComponent>();
+			const auto Contact = Feedback ? Feedback->TakeLethalContact() : TOptional<FHALFinalContact>{};
+			P.RecallEndsAt = S->StartVehicleRecall(*Pawn, P.PlayerKey, ActiveMatch.RoundId, bFinalHit && Contact ? &Contact.GetValue() : nullptr);
+			if (auto* Ranked = ActiveMatch.RankedPlayers.FindByPredicate([&P](const auto& Row){ return Row.PlayerKey == P.PlayerKey; }))
+			{ Ranked->RecallEndsAt = P.RecallEndsAt; }
+		}
 	}
 	// A single publication covers the entire damage batch, including simultaneous last-player deaths.
 	if (!FHALRoundMatchData::StaticStruct()->CompareScriptStruct(&ActiveMatch,&R->GetData().Match,0)) { R->SetMatchData(ActiveMatch); }

@@ -1,5 +1,7 @@
 #include "HALDamageFeedbackComponent.h"
 #include "HALDamageFeedbackSubsystem.h"
+#include "VehicleHitContext.h"
+#include "Components/SceneComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/GameStateBase.h"
 #include "HAL/IConsoleManager.h"
@@ -7,6 +9,20 @@
 static TAutoConsoleVariable<int32> GHALDamageFeedbackLog(TEXT("hal.DamageFeedbackLog"),0,TEXT("Log authoritative damage feedback pulses and local receipt."));
 UHALDamageFeedbackComponent::UHALDamageFeedbackComponent()
 { SetIsReplicatedByDefault(true); PrimaryComponentTick.bCanEverTick=false; }
+void UHALDamageFeedbackComponent::RememberLethalContact(const FVehicleHitContext& Hit)
+{
+	FHALFinalContact Contact;
+	Contact.Time = UHALDamageFeedbackSubsystem::ServerTime(GetWorld());
+	Contact.Body = GetOwner()->GetActorTransform();
+	const FVector Center = Contact.Body.GetLocation();
+	const double Radius = GetOwner()->GetRootComponent()->Bounds.SphereRadius;
+	// Area damage may supply a source centre, outside the struck chassis.
+	const FVector Approach=(Hit.TargetVelocityAtImpactPoint-Hit.SourceVelocity).GetSafeNormal(UE_SMALL_NUMBER,FVector::UpVector);
+	Contact.Normal = Hit.ImpactNormal.GetSafeNormal(UE_SMALL_NUMBER,Approach);
+	Contact.Point = !Hit.ImpactPoint.ContainsNaN() && FVector::DistSquared(Hit.ImpactPoint, Center) <= FMath::Square(Radius * 1.25)
+		? Hit.ImpactPoint : Center + Contact.Normal * Radius * .45;
+	LethalContact = Contact;
+}
 void UHALDamageFeedbackComponent::NotifyResolvedDamage(const FGuid& Attack,uint32 Pulse,float Damage,int32 InstigatorPlayerId)
 {
 	if(!GetWorld()||!GetOwner()||!GetOwner()->HasAuthority()||!Attack.IsValid()||!Pulse||!FMath::IsFinite(Damage)||Damage<=0) { return; }

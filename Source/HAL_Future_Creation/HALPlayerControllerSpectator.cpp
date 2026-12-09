@@ -83,6 +83,33 @@ void AHALPlayerController::BeginEliminationView(const FHALVehicleRecallCue& Cue)
 	if (bHasDrivingView) { EnsureRoundCamera(DrivingEye,DrivingViewRotation,DrivingFOV); }
 }
 
+void AHALPlayerController::FrameFinalContact(const FHALVehicleRecallCue& Cue)
+{
+	const auto* PS=GetPlayerState<AHALPlayerState>();
+	if (!IsLocalController() || !PS || !PlayerCameraManager || Cue.SlowSeconds<=0.f) { return; }
+	if (PS->GetRoomData().PlayerKey==Cue.Driver)
+	{
+		// An earlier cue in a simultaneous batch may have framed the other finalist.
+		if (bHasDrivingView && RoundSpectatorCamera) { RoundSpectatorCamera->SetActorLocationAndRotation(DrivingEye,DrivingViewRotation); }
+		FinishCameraRound=Cue.Round;
+		return;
+	}
+	if (FinishCameraRound==Cue.Round) { return; }
+	FinishCameraRound=Cue.Round;
+	const FVector Point=Cue.Body.GetLocation();
+	FVector2D Pixel; int32 Width=0, Height=0; GetViewportSize(Width,Height);
+	if (Width<=0 || Height<=0 || (ProjectWorldLocationToScreen(Point,Pixel,true)
+		&& Pixel.X>Width*.09 && Pixel.X<Width*.91 && Pixel.Y>Height*.12 && Pixel.Y<Height*.88)) { return; }
+	const FRotator Rotation=PlayerCameraManager->GetCameraRotation();
+	const FVector Eye=PlayerCameraManager->GetCameraLocation();
+	const FVector Look=Rotation.Vector();
+	if (Look.Z>=-.1) { return; }
+	// Reframe an off-screen hit at the same eye height and pitch used by this local player.
+	const FVector Framed=Point-Look*FMath::Max(300.,(Point.Z-Eye.Z)/Look.Z);
+	if (EnsureRoundCamera(Framed,Rotation,PlayerCameraManager->GetFOVAngle()))
+	{ RoundSpectatorCamera->SetActorLocationAndRotation(Framed,Rotation); }
+}
+
 void AHALPlayerController::UpdateRoundSpectator(float Dt)
 {
 	if (!IsLocalController() || !GetLocalPlayer() || GetWorld()->bIsTearingDown) { return; }
@@ -91,6 +118,8 @@ void AHALPlayerController::UpdateRoundSpectator(float Dt)
 	const auto* PS=GetPlayerState<AHALPlayerState>();
 	const auto* Local=R && PS ? R->GetData().Match.Find(PS->GetRoomData().PlayerKey) : nullptr;
 	const double Now=S?S->GetServerWorldTimeSeconds():0.;
+	if (R && FinishCameraRound==R->GetData().RoundId && RoundSpectatorCamera && !IsWatchingElimination()
+		&& (R->GetData().Phase==EHALRoomPhase::Playing || R->GetData().Phase==EHALRoomPhase::Results)) { return; }
 	if (Local && Local->RecallEndsAt>0 && RecallRound!=R->GetData().RoundId)
 	{
 		RecallRound=R->GetData().RoundId; RecallEnd=Local->RecallEndsAt; RecallStart=Now;
@@ -165,7 +194,7 @@ void AHALPlayerController::ClearRoundSpectator()
 {
 	if (bDistantHandoff && PlayerCameraManager) { PlayerCameraManager->StopCameraFade(); }
 	bBlendingFromRecall=false; bDistantHandoff=false; bHasDrivingView=false;
-	RecallStart=-1.; RecallEnd=-1.; RecallRound=INDEX_NONE; RecallDrift=FVector::ZeroVector;
+	RecallStart=-1.; RecallEnd=-1.; RecallRound=INDEX_NONE; FinishCameraRound=INDEX_NONE; RecallDrift=FVector::ZeroVector;
 	if (RoundSpectatorCamera) { RoundSpectatorCamera->Destroy(); RoundSpectatorCamera=nullptr; }
 	bAutoManageActiveCameraTarget=true; SpectatedKey.Invalidate(); SpectatedNumber=0;
 }

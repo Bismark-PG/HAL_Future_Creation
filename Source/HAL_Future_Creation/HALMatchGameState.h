@@ -44,7 +44,7 @@ public:
 	/** Every grandstand cannon sends up one shell for a knockout batch. Zero alpha means nobody is credited. */
 	UFUNCTION(NetMulticast, Reliable) void MulticastKnockoutSkyShow(FColor Color, double ServerStart);
 	/** Capture the hit pose before retiring the pawn. Returns the server end time, or -1 if no cue was sent. */
-	double StartVehicleRecall(ATestVehiclePawn& Vehicle, const FGuid& Driver, int64 RoundId);
+	double StartVehicleRecall(ATestVehiclePawn& Vehicle, const FGuid& Driver, int64 RoundId, const FHALFinalContact* FinalContact = nullptr);
 	UFUNCTION(NetMulticast, Reliable) void MulticastVehicleRecall(const FHALVehicleRecallCue& Cue);
 	const UHALVehicleRecallStyle* GetRecallStyle() const { return LoadedRecallStyle; }
 	FSoftObjectPath GetRecallStylePath() const { return RecallStyle.ToSoftObjectPath(); }

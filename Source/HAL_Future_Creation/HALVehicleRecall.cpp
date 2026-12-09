@@ -178,7 +178,7 @@ AHALVehicleRecall* AHALVehicleRecall::Play(UWorld& World, const FHALVehicleRecal
 {
 	const auto* State = World.GetGameState<AHALMatchGameState>();
 	if (!State || !Style.FallbackSurface || Cue.Parts.IsEmpty()) { return nullptr; }
-	const float Age = FMath::Max(0., State->GetServerWorldTimeSeconds() - Cue.StartTime);
+	const float Age = Cue.VisualAge(FMath::Max(0., State->GetServerWorldTimeSeconds() - Cue.StartTime));
 	if (Age >= Cue.Lead + Cue.Duration + Cue.FragmentSeconds) { return nullptr; }
 	FActorSpawnParameters Params;
 	Params.ObjectFlags |= RF_Transient;
@@ -189,6 +189,11 @@ AHALVehicleRecall* AHALVehicleRecall::Play(UWorld& World, const FHALVehicleRecal
 	Recall->BuildParts(Style);
 	Recall->PrepareFragments(Style);
 	Recall->DrawAt(Age);
+	if (Cue.SlowSeconds>0.f)
+	{
+		for (auto It=World.GetPlayerControllerIterator(); It; ++It)
+		{ if (auto* PC=Cast<AHALPlayerController>(It->Get()); PC && PC->IsLocalController()) { PC->FrameFinalContact(Cue); } }
+	}
 	for (APlayerState* Member : State->PlayerArray)
 	{
 		auto* PS = Cast<AHALPlayerState>(Member);
@@ -249,7 +254,7 @@ void AHALVehicleRecall::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 	const auto* State = GetWorld()->GetGameState<AHALMatchGameState>();
 	if (!State || State->GetServerWorldTimeSeconds() >= Data.EndTime()) { Destroy(); return; }
-	DrawAt(FMath::Max(0., State->GetServerWorldTimeSeconds() - Data.StartTime));
+	DrawAt(Data.VisualAge(FMath::Max(0., State->GetServerWorldTimeSeconds() - Data.StartTime)));
 }
 
 void AHALVehicleRecall::PrepareFragments(const UHALVehicleRecallStyle& Style)
@@ -330,6 +335,30 @@ void AHALVehicleRecall::DrawScanFX(float Age, float Cut, const FTransform& Pose)
 	const auto* Local = GetWorld()->GetFirstLocalPlayerFromController();
 	const auto* Camera = Local && Local->PlayerController ? Local->PlayerController->PlayerCameraManager.Get() : nullptr;
 	const FVector Eye = Camera ? Camera->GetCameraLocation() : Pose.GetLocation() + FVector::UpVector * 3000.;
+	const float SlowLead = Data.SlowSeconds * Data.PlaybackRate;
+	if (Age < SlowLead)
+	{
+		const float T = Age / SlowLead;
+		const FVector Facing = (Eye - FVector(Data.ContactPoint)).GetSafeNormal(UE_SMALL_NUMBER, FVector::UpVector);
+		// Lift along the view ray so a side impact stays visible from overhead at its exact screen position.
+		const FVector Contact = FVector(Data.ContactPoint) + Facing * FMath::Clamp(Data.Bounds.GetExtent().Z * Pose.GetScale3D().GetAbsMax(), 10., 65.);
+		FVector Along, Across;
+		Facing.FindBestAxisVectors(Along, Across);
+		const FVector ImpactAxis=FVector::VectorPlaneProject(FVector(Data.ContactNormal),Facing).GetSafeNormal();
+		if (!ImpactAxis.IsNearlyZero()) { Along=ImpactAxis; Across=FVector::CrossProduct(Facing,Along); }
+		const double Size = Data.Bounds.GetExtent().GetMax() * (.20 + .35 * T);
+		const FVector4f Gold(1.f, .64f, .18f, 1.f-T), Core(1.f, .96f, .76f, 1.f-T);
+		for (int32 Ray=0; Ray<8; ++Ray)
+		{
+			const double Angle = Ray * UE_PI / 4. + .17;
+			const FVector Axis = FMath::Cos(Angle)*Along + FMath::Sin(Angle)*Across;
+			const FVector Tip = Contact + Axis * Size * (Ray==0 ? 1.6 : (Ray%2) ? .65 : 1.);
+			const FVector Mid = Contact + Axis * Size * (.22 + .28*T);
+			const FVector Side = FVector::CrossProduct(Facing,Axis) * Size * .075 * (1.-T);
+			AddLightQuad(Mesh,Pose.InverseTransformPosition(Mid-Side),Pose.InverseTransformPosition(Tip),
+				Pose.InverseTransformPosition(Mid+Side),Pose.InverseTransformPosition(Contact+Axis*Size*.16*T),Core,Gold);
+		}
+	}
 	DrawScanBand(Mesh, Data.Bounds, Cut, Pose.InverseTransformPosition(Eye));
 	for (const FFragment& Piece : Fragments)
 	{

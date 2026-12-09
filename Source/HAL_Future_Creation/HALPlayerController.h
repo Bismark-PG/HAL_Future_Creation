@@ -64,6 +64,7 @@ public:
 	UFUNCTION(BlueprintPure, Category="Match|Spectator") bool IsRoundSpectating() const;
 	bool IsWatchingElimination() const;
 	void BeginEliminationView(const struct FHALVehicleRecallCue& Cue);
+	void FrameFinalContact(const struct FHALVehicleRecallCue& Cue);
 	UFUNCTION(BlueprintPure, Category="Match|Spectator") int32 GetSpectatedPlayerNumber() const { return SpectatedNumber; }
 	UFUNCTION(BlueprintCallable, Category="Match|Spectator") void CycleSpectatedPlayer(int32 Direction);
 	UFUNCTION(BlueprintPure, Category="Room") EHALRoomResult GetLastRoomResult() const { return LastRoomResult; }
@@ -187,6 +188,7 @@ private:
 	FRotator DrivingViewRotation=FRotator::ZeroRotator;
 	float DrivingFOV=90.f;
 	int64 RecallRound=INDEX_NONE;
+	int64 FinishCameraRound=INDEX_NONE;
 	double RecallStart=-1., RecallEnd=-1.;
 	FVector RecallDrift=FVector::ZeroVector;
 	FVector HandoffEye=FVector::ZeroVector;

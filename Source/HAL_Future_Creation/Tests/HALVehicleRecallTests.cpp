@@ -68,6 +68,12 @@ bool FHALVehicleRecallAssets::RunTest(const FString&)
 	auto Air=Cue.PoseAt(.2f);
 	TestTrue(TEXT("Airborne car travels horizontally and rises"),Air.GetLocation().Equals(FVector(90,-62,244.4),.15));
 	TestFalse(TEXT("Airborne car keeps rotating"),Air.GetRotation().Equals(Cue.Body.GetRotation(),.01));
+	TestEqual(TEXT("Ordinary recall uses real time"),Cue.VisualAge(.35f),.35f);
+	const double NormalEnd=Cue.EndTime();
+	Cue.SlowSeconds=.35f; Cue.PlaybackRate=.4f;
+	TestTrue(TEXT("Terminal impact plays at forty percent through the first 350 ms"),FMath::IsNearlyEqual(Cue.VisualAge(.35f),.14f,1.e-6f));
+	TestTrue(TEXT("After the hit the roll runs at normal speed"),FMath::IsNearlyEqual(Cue.VisualAge(.55f)-Cue.VisualAge(.35f),.2f,1.e-6f));
+	TestTrue(TEXT("The scan and last tiles finish on the extended server timeline"),FMath::IsNearlyEqual(Cue.EndTime()-NormalEnd,.21,1.e-5));
 	Cue.Body.SetLocation(FVector(0,0,22)); Cue.Body.SetRotation(FQuat::Identity);
 	Cue.AngularRadians=FVector::ZeroVector; Cue.Velocity=FVector(310,0,0);
 	TestTrue(TEXT("Grounded slide stays on floor without a bounce"),Cue.PoseAt(.2f).GetLocation().Equals(FVector(62,0,22),.1));

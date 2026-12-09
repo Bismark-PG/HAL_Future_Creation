@@ -6,6 +6,10 @@
 #include "../HALRoomConfig.h"
 #include "../HALMatchGameState.h"
 #include "../HALMatchHUDWidget.h"
+#include "../HALMatchFinishWidget.h"
+#include "../HALChampionStudio.h"
+#include "../BasicBallActor.h"
+#include "../CombatResolver.h"
 #include "../HALFeverHUDOverlay.h"
 #include "../HALMatchFeverDefinition.h"
 #include "../HALFeverStageLighting.h"
@@ -22,6 +26,8 @@
 #include "../ArcadeVehicleMovementComponent.h"
 #include "Blueprint/WidgetBlueprintLibrary.h"
 #include "Components/Button.h"
+#include "Components/SceneCaptureComponent2D.h"
+#include "Engine/TextureRenderTarget2D.h"
 #include "Camera/CameraActor.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
@@ -96,6 +102,11 @@ namespace
 		bool FollowingFour=false,Retargeted=false; uint32 ActionRound=0,ObservedResult=0,FreshRound=0;
 		bool ReturnRequested=false;
 		bool bCheckFever=false;
+		bool bCheckFinish=false;
+		uint32 FinishBanner=0, FinishBoard=0, FinishTurn=0, FinalContactSeen=0, ImpactShotRound=0;
+		FQuat BoardCarRotation=FQuat::Identity;
+		double BoardCaptureAge=0.;
+		TWeakObjectPtr<UButton> BroadcastReturn;
 		uint32 BannerRound=0, BadgeRound=0;
 		double SeenFeverStart=-1.;
 		double ReturnAt=-1;
@@ -114,7 +125,72 @@ namespace
 			{ FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/TEXT("GameFlow/GF7_20261105")/Name,true,true); }
 		}
 	public:
-		FMatchLoopProbe(FAutomationTestBase* T,bool F,bool CheckFever=false):Test(T),Four(F),bCheckFever(CheckFever) {}
+		FMatchLoopProbe(FAutomationTestBase* T,bool F,bool CheckFever=false,bool CheckFinish=false):Test(T),Four(F),bCheckFever(CheckFever),bCheckFinish(CheckFinish) {}
+		void CheckBroadcast(UWorld* W, AHALPlayerController* PC, const FHALRoomData& D)
+		{
+			if (!D.Match.bComplete || D.Phase!=EHALRoomPhase::Results) { return; }
+			const double Age=W->GetGameState()->GetServerWorldTimeSeconds()-D.Match.FinishedAt;
+			for (TActorIterator<AHALVehicleRecall> It(W); It; ++It)
+			{ if (It->IsFinalImpact()) { FinalContactSeen=D.RoundId; } }
+			const auto Capture=[&](const TCHAR* Stage)
+			{
+				if (!GUsingNullRHI && FParse::Param(FCommandLine::Get(),TEXT("HALFinishShots")))
+				{
+					const auto File=FString::Printf(TEXT("MatchFinish/R%u_%s.png"),D.RoundId,Stage);
+					FScreenshotRequest::RequestScreenshot(FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir()/File),true,false);
+				}
+			};
+			if (FinalContactSeen==D.RoundId && ImpactShotRound!=D.RoundId && Age>=.08 && Age<.30)
+			{ ImpactShotRound=D.RoundId; Capture(TEXT("Impact")); }
+			TArray<UUserWidget*> Widgets;
+			UWidgetBlueprintLibrary::GetAllWidgetsOfClass(W,Widgets,UHALMatchFinishWidget::StaticClass(),false);
+			for (auto* Widget:Widgets)
+			{
+				auto* Finish=CastChecked<UHALMatchFinishWidget>(Widget);
+				if (Finish->GetOwningPlayer()!=PC || !Finish->IsVisible() || Finish->GetScreenView().RoundId!=D.RoundId) { continue; }
+				if (Age>.86 && Age<1.31 && FinishBanner!=D.RoundId) { FinishBanner=D.RoundId; Capture(TEXT("Banner")); }
+				if (Age>2.25 && FinishBoard!=D.RoundId)
+				{
+					const int32 Models=D.Match.RankedPlayers.FilterByPredicate([](const auto& P){return P.bWinner;}).Num();
+					if (!GUsingNullRHI)
+					{
+						TActorIterator<AHALChampionStudio> Rig(W);
+						if (!Rig || !Rig->GetTarget() || !Finish->IsChampionModelVisible())
+						{
+							if (Age>8.)
+							{
+								Test->AddError(FString::Printf(TEXT("Champion portrait unavailable: studio=%d meshesReady=%d visible=%d"),bool(Rig),Rig && Rig->AreCarsReady(),Finish->IsChampionModelVisible()));
+								FinishBoard=D.RoundId; BoardCaptureAge=Age; Capture(TEXT("MissingPortrait"));
+							}
+							continue;
+						}
+						const auto& ModelsInShot=Rig->FindComponentByClass<USceneCaptureComponent2D>()->ShowOnlyComponents;
+						Test->TestEqual(TEXT("Each tied champion has a model in the shared local shot"),ModelsInShot.Num(),Models);
+						if (!ModelsInShot.IsEmpty() && ModelsInShot[0].IsValid()) { BoardCarRotation=ModelsInShot[0]->GetComponentQuat(); }
+						TArray<FColor> Pixels;
+						Rig->GetTarget()->GameThread_GetRenderTargetResource()->ReadPixels(Pixels);
+						const bool HasForeground=Pixels.ContainsByPredicate([](FColor C){ return C.A<32 && FMath::Max3(C.R,C.G,C.B)>36; });
+						Test->TestTrue(TEXT("Rendered portrait has lit foreground on transparent backdrop"),HasForeground && !Pixels.IsEmpty() && Pixels[0].A>240);
+						Test->TestTrue(TEXT("Studio and image belong only to this peer"),Rig->GetOwner()==PC && !Rig->GetIsReplicated() && !Rig->GetActorEnableCollision());
+					}
+					BroadcastReturn=Cast<UButton>(Finish->GetDefaultFocusTarget_Implementation());
+					Test->TestEqual(TEXT("Only host has a return control"),BroadcastReturn.IsValid(),Host);
+					Test->TestTrue(TEXT("HUD and finish share the authoritative clock"),FMath::Abs(Finish->Elapsed()-Age)<.12);
+					FinishBoard=D.RoundId; BoardCaptureAge=Age; Capture(TEXT("Standings"));
+				}
+				if (Age-BoardCaptureAge>1.4 && FinishBoard==D.RoundId && FinishTurn!=D.RoundId)
+				{
+					if (!GUsingNullRHI)
+					{
+						TActorIterator<AHALChampionStudio> Rig(W);
+						const auto* CaptureCamera=Rig?Rig->FindComponentByClass<USceneCaptureComponent2D>():nullptr;
+						const auto* Model=CaptureCamera && !CaptureCamera->ShowOnlyComponents.IsEmpty()?CaptureCamera->ShowOnlyComponents[0].Get():nullptr;
+						Test->TestTrue(TEXT("Visible champion turns between frames"),Model && Model->GetComponentQuat().AngularDistance(BoardCarRotation)>.04);
+					}
+					FinishTurn=D.RoundId; Capture(TEXT("Turn"));
+				}
+			}
+		}
 		void CheckFeverHUD(UWorld* World, AHALPlayerController* PC, const FHALRoomData& Room)
 		{
 			if (!Room.Match.IsFeverActive() || BadgeRound==Room.RoundId) { return; }
@@ -178,6 +254,7 @@ namespace
 			if (!Contract && FParse::Param(FCommandLine::Get(),TEXT("HALContractUI")))
 			{ FHALWidgetExtensionTestAccess::Configure(W->GetGameInstance<UHALNetworkGameInstance>(),true); W->GetGameInstance<UHALNetworkGameInstance>()->ShowPracticeRoom(PC); Contract=true; }
 			const auto D=R->GetData(); const auto Identity=PS->GetRoomData();
+			if (bCheckFinish) { CheckBroadcast(W,PC,D); }
 			if (bCheckRecall && (D.Phase==EHALRoomPhase::Playing || D.Phase==EHALRoomPhase::Results))
 			{
 				if (TActorIterator<AHALVehicleRecall> It(W); It && SawRecall!=D.RoundId)
@@ -219,11 +296,20 @@ namespace
 				}
 				if (Now<Next || PC->IsRoomRequestPending()) { return false; } Next=Now+.15;
 				if (Identity.Phase==EHALRoomPlayerPhase::Selecting)
-				{ if (Identity.VehicleId.IsNone()) { PC->SelectRoomVehicle(Host?TEXT("Car_01"):TEXT("Car_02")); } else { PC->ConfirmRoomVehicle(); } }
+				{
+					static const FName ShowCars[]={TEXT("Car_05"),TEXT("Car_09"),TEXT("Car_08"),TEXT("Car_04")};
+					if (Identity.VehicleId.IsNone()) { PC->SelectRoomVehicle(bCheckFinish?ShowCars[FMath::Clamp(Identity.Number-1,0,3)]:(Host?FName(TEXT("Car_01")):FName(TEXT("Car_02")))); }
+					else { PC->ConfirmRoomVehicle(); }
+				}
 				else if (Identity.Phase==EHALRoomPlayerPhase::Ready && PC->GetPawn() && PS->AreVehicleAbilitiesReady(Cast<ATestVehiclePawn>(PC->GetPawn())))
 				{
-					const auto Ready=FString::Printf(TEXT("GF7_READY_%u"),D.RoundId); if (!Host) { SetProbeName(PC,Ready); }
-					if (Host && D.Members.Num()==(Four?4:2) && OthersNamed(Ready) && R->CheckStart(PC)==EHALRoomResult::Accepted) { PC->RequestStartMatch(); }
+					static const TCHAR* Names[]={TEXT("RIN"),TEXT("MOMO"),TEXT("NOVA"),TEXT("KAI")};
+					const auto Ready=FString::Printf(TEXT("GF7_READY_%u"),D.RoundId);
+					if (bCheckFinish) { SetProbeName(PC,Names[FMath::Clamp(Identity.Number-1,0,3)]); }
+					else if (!Host) { SetProbeName(PC,Ready); }
+					const bool AllReady=bCheckFinish?!D.Members.ContainsByPredicate([&](const auto& M)
+					{ return !M || M->GetPlayerName()!=Names[FMath::Clamp(M->GetRoomData().Number-1,0,3)]; }):OthersNamed(Ready);
+					if (Host && D.Members.Num()==(Four?4:2) && AllReady && R->CheckStart(PC)==EHALRoomResult::Accepted) { PC->RequestStartMatch(); }
 				}
 				return false;
 			}
@@ -250,8 +336,23 @@ namespace
 					{
 						const int32 N=Member->GetRoomData().Number;
 						const float HP=Four?(N==1?0:N==4?20:80):D.RoundId==1?(Member==PS?0:100):D.RoundId==2?50:0;
-						Member->GetHALAbilitySystemComponent()->SetNumericAttributeBase(UHALHealthAttributeSet::GetCurrentHPAttribute(),HP);
-						if (bCheckRecall && HP==0 && Member->GetPawn())
+						if (bCheckFinish && HP==0 && Member->GetPawn())
+						{
+							TActorIterator<ABasicBallActor> Ball(W);
+							FVehicleHitContext Hit; Hit.SourceActor=Ball?*Ball:nullptr; Hit.TargetActor=Member->GetPawn();
+							Hit.TargetPhysicsBody=Cast<UPrimitiveComponent>(Hit.TargetActor->GetRootComponent());
+							Hit.ImpactNormal=FVector::ForwardVector;
+							Hit.ImpactPoint=Hit.TargetActor->GetActorLocation()+FVector(75,0,20);
+							Test->TestTrue(TEXT("Server resolves the lethal ball contact"),FCombatResolver::ResolveVehicleHit(Hit,300.f,1.f).bResolved);
+						}
+						else
+						{
+							auto* ASC=Member->GetHALAbilitySystemComponent();
+							// A spawn can overlap the live healing field. Cap the timed-tie fixture at its intended HP.
+							if (bCheckFinish && (Four || D.RoundId==2) && HP>0.f) { ASC->SetNumericAttributeBase(UHALHealthAttributeSet::GetMaxHPAttribute(),HP); }
+							ASC->SetNumericAttributeBase(UHALHealthAttributeSet::GetCurrentHPAttribute(),HP);
+						}
+						if ((bCheckRecall || bCheckFinish) && HP==0 && Member->GetPawn())
 						{
 							FVehicleImpactAction Launch; Launch.EventSequence=100+N;
 							Launch.DeltaVelocity=FVector(380,90,0); Launch.bMinimumUpwardSpeed=true; Launch.MinimumUpwardSpeed=470;
@@ -300,13 +401,20 @@ namespace
 				if (auto* Screen=ResultScreen.Get())
 				{ Test->TestTrue(TEXT("Results remain after the former automatic deadline"),S->GetServerWorldTimeSeconds()>=D.Match.ReturnServerTime);
 					Test->TestTrue(TEXT("Finished match permits host return without test opt-in"),Screen->GetRoomView().bCanReturnToRoom);
-					if (auto* Custom=Cast<UHALContractRoomWidget>(Screen)) { Custom->ReturnButton->OnClicked.Broadcast(); }
+					if (bCheckFinish && BroadcastReturn.IsValid()) { BroadcastReturn->OnClicked.Broadcast(); }
+					else if (auto* Custom=Cast<UHALContractRoomWidget>(Screen)) { Custom->ReturnButton->OnClicked.Broadcast(); }
 					else { Screen->ReturnToRoom(); }
 					ReturnRequested=true; }
 				return false;
 			}
 			if (D.Phase==EHALRoomPhase::Results && ObservedResult!=D.RoundId)
 			{
+				if (bCheckFinish && FinishTurn!=D.RoundId) { return false; }
+				if (bCheckFinish)
+				{
+					Test->TestEqual(TEXT("The finish ribbon appeared before the board"),FinishBanner,D.RoundId);
+					Test->TestEqual(TEXT("Only lethal terminal rounds slow the actual impact"),FinalContactSeen==D.RoundId,!Four && D.RoundId!=2);
+				}
 				const auto* Mine=D.Match.Find(Identity.PlayerKey); if (!Mine) { return false; }
 				if (Mine->Life!=EHALRoundLife::Alive && (PC->GetPawn() || !Cast<ACameraActor>(PC->GetViewTarget()))) { return false; }
 				TArray<UUserWidget*> Screens; UWidgetBlueprintLibrary::GetAllWidgetsOfClass(W,Screens,UHALPracticeRoomWidget::StaticClass(),true);
@@ -359,6 +467,12 @@ bool FHALThreeRoundMatchNetworkTest::RunTest(const FString&)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALFourPlayerMatchNetworkTest,"HAL.NetworkSmoke.GameFlow.GF7.FourPlayerForfeitSpectator",EAutomationTestFlags::ClientContext|EAutomationTestFlags::ServerContext|EAutomationTestFlags::EngineFilter)
 bool FHALFourPlayerMatchNetworkTest::RunTest(const FString&)
 { FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<FMatchLoopProbe>(this,true)); return true; }
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALFinishDuelNetworkTest,"HAL.NetworkSmoke.MatchFinish.Duel",EAutomationTestFlags::ClientContext|EAutomationTestFlags::ServerContext|EAutomationTestFlags::EngineFilter)
+bool FHALFinishDuelNetworkTest::RunTest(const FString&)
+{ FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<FMatchLoopProbe>(this,false,false,true)); return true; }
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALFinishFourNetworkTest,"HAL.NetworkSmoke.MatchFinish.Spectator",EAutomationTestFlags::ClientContext|EAutomationTestFlags::ServerContext|EAutomationTestFlags::EngineFilter)
+bool FHALFinishFourNetworkTest::RunTest(const FString&)
+{ FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<FMatchLoopProbe>(this,true,false,true)); return true; }
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALFeverDuelNetworkTest,"HAL.NetworkSmoke.MatchFever.Duel",EAutomationTestFlags::ClientContext|EAutomationTestFlags::ServerContext|EAutomationTestFlags::EngineFilter)
 bool FHALFeverDuelNetworkTest::RunTest(const FString&)
 { FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<FMatchLoopProbe>(this,false,true)); return true; }

@@ -255,7 +255,11 @@ FHALCombatHitResult FCombatResolver::ResolveCombatHit(FHALCombatAction& Action, 
 		ASC->GetOwner()->ForceNetUpdate();
 		if(Result.ActualHPRemoved>0&&IsValid(Target))
 		{
-			if(auto* Feedback=Target->FindComponentByClass<UHALDamageFeedbackComponent>()) { Feedback->NotifyResolvedDamage(Source.AttackId,Request.PulseSequence,Result.ActualHPRemoved,Source.InstigatorPlayerId); }
+			if (auto* Feedback=Target->FindComponentByClass<UHALDamageFeedbackComponent>())
+			{
+				if (Health->GetCurrentHP() <= 0.f) { Feedback->RememberLethalContact(Request.Hit); }
+				Feedback->NotifyResolvedDamage(Source.AttackId,Request.PulseSequence,Result.ActualHPRemoved,Source.InstigatorPlayerId);
+			}
 			// Cosmetic grandstand answer to the result above; it reads nothing back into the hit.
 			if(Source.SourceTag==HALGameplayTags::Combat_Source_Ball) { AHALStandConfettiCannon::NotifyBallDamage(*Target,Source.SourceActor.Get(),Source.InstigatorActor.Get(),Source.InstigatorPlayerId,Result.ActualHPRemoved); }
 		}

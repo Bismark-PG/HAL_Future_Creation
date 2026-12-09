@@ -26,7 +26,7 @@ void AHALMatchGameState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& O
 	DOREPLIFETIME(AHALMatchGameState, PlayingStartedAt);
 }
 
-double AHALMatchGameState::StartVehicleRecall(ATestVehiclePawn& Vehicle, const FGuid& Driver, int64 RoundId)
+double AHALMatchGameState::StartVehicleRecall(ATestVehiclePawn& Vehicle, const FGuid& Driver, int64 RoundId, const FHALFinalContact* FinalContact)
 {
 	if (!HasAuthority() || !LoadedRecallStyle) { return -1.; }
 	FHALVehicleRecallCue Cue;
@@ -34,6 +34,16 @@ double AHALMatchGameState::StartVehicleRecall(ATestVehiclePawn& Vehicle, const F
 	Cue.Driver = Driver;
 	Cue.Round = RoundId;
 	if (!AHALVehicleRecall::Capture(Vehicle, *LoadedRecallStyle, Cue)) { return -1.; }
+	if (FinalContact)
+	{
+		Cue.StartTime = FinalContact->Time;
+		Cue.Body = FinalContact->Body;
+		Cue.SlowSeconds = FMath::Clamp(LoadedRecallStyle->FinalHitSeconds, 0.f, .6f);
+		Cue.PlaybackRate = FMath::Clamp(LoadedRecallStyle->FinalHitPlaybackRate, .1f, 1.f);
+		Cue.Lead = FMath::Max(Cue.Lead, Cue.SlowSeconds * Cue.PlaybackRate);
+		Cue.ContactPoint = FinalContact->Point;
+		Cue.ContactNormal = FinalContact->Normal;
+	}
 	MulticastVehicleRecall(Cue);
 	return Cue.EndTime();
 }

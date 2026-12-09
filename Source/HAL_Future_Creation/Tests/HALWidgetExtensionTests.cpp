@@ -3,6 +3,10 @@
 #include "HALWidgetExtensionTestAccess.h"
 #include "UObject/UnrealType.h"
 #include "../HALMatchHUDWidget.h"
+#include "../HALMatchFinishWidget.h"
+#include "Engine/Font.h"
+#include "Materials/MaterialInterface.h"
+#include "Sound/SoundBase.h"
 #include "../HALVehicleCatalog.h"
 #include "../TestVehiclePawn.h"
 #include "Engine/Texture2D.h"
@@ -16,17 +20,6 @@
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
 #include "Widgets/SOverlay.h"
-#include "TimerManager.h"
-#if WITH_EDITOR
-#include "Slate/WidgetRenderer.h"
-#include "Engine/TextureRenderTarget2D.h"
-#include "ImageUtils.h"
-#include "Misc/CommandLine.h"
-#include "Misc/FileHelper.h"
-#include "Misc/Paths.h"
-#include "RenderingThread.h"
-#include "RHI.h"
-#endif
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALMatchTextureLeaseTest,"HAL.FutureCreation.GameFlow.UIIntegration.MatchTextureLease",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
 bool FHALMatchTextureLeaseTest::RunTest(const FString&)
@@ -627,135 +620,50 @@ bool FHALRoomResultsOnlyTest::RunTest(const FString&)
 	return true;
 }
 
-namespace
-{
-	class FHALResultsBlueprintProbe : public IAutomationLatentCommand
-	{
-		FAutomationTestBase* Test;
-		UHALNetworkGameInstance* GI=nullptr;
-		UWorld* World=nullptr;
-		UHALGameFlowScreenWidget* Flow=nullptr;
-		UWidgetSwitcher* Switcher=nullptr;
-		UWidget* Loading=nullptr;
-		UWidget* Results=nullptr;
-		TSharedPtr<SWidget> Slate;
-		FHALRoomView View;
-		int32 Stage=0;
-		void Deliver()
-		{ Flow->PrepareView(View); IHALRoomScreenInterface::Execute_ApplyView(Flow,View); Flow->FinishView(); }
-		void Active(bool Value)
-		{ Flow->UpdateActive(Value); IHALRoomScreenInterface::Execute_SetScreenActive(Flow,Value); }
-		UTextBlock* RowText(int32 Index,const TCHAR* Name)
-		{
-			auto* Page=Cast<UUserWidget>(Results);
-			auto* Row=Page?Cast<UUserWidget>(Page->GetWidgetFromName(FName(*FString::Printf(TEXT("Row_Top%d"),Index+1)))):nullptr;
-			return Row?Cast<UTextBlock>(Row->GetWidgetFromName(Name)):nullptr;
-		}
-		void Capture(const TCHAR* Name)
-		{
-#if WITH_EDITOR
-			if (!FParse::Param(FCommandLine::Get(),TEXT("HALResultsRender")) || GUsingNullRHI) { return; }
-			FWidgetRenderer Renderer(true);
-			auto* Target=Renderer.DrawWidget(Slate.ToSharedRef(),FVector2D(1920,1080));
-			FlushRenderingCommands(); TArray<FColor> Pixels;
-			if (!Test->TestTrue(TEXT("Actual Blueprint renders to a readable texture"),Target && Target->GameThread_GetRenderTargetResource()->ReadPixels(Pixels))) { return; }
-			for (auto& Pixel:Pixels) { Pixel.A=255; }
-			TArray64<uint8> PNG; FImageUtils::PNGCompressImageArray(1920,1080,TArrayView64<const FColor>(Pixels.GetData(),Pixels.Num()),PNG);
-			const FString Path=FPaths::ProjectDir()/TEXT("Saved/ResultsRanking/20261125/")+Name;
-			Test->TestTrue(TEXT("Rendered Blueprint evidence saved"),FFileHelper::SaveArrayToFile(PNG,*Path));
-#endif
-		}
-	public:
-		explicit FHALResultsBlueprintProbe(FAutomationTestBase* InTest):Test(InTest)
-		{
-			GI=NewObject<UHALNetworkGameInstance>(GEngine); GI->AddToRoot(); GI->InitializeStandalone(); World=GI->GetWorld();
-			auto* Class=LoadClass<UHALGameFlowScreenWidget>(nullptr,TEXT("/Game/UI/GameFlow/Screens/MatchFlow/WBP_GF_MatchFlow.WBP_GF_MatchFlow_C"));
-			if (!Test->TestNotNull(TEXT("Existing MatchFlow Blueprint loads"),Class)) { return; }
-			Flow=CreateWidget<UHALGameFlowScreenWidget>(GI,Class); Flow->AddToRoot(); Slate=Flow->TakeWidget();
-			Switcher=Cast<UWidgetSwitcher>(Flow->GetWidgetFromName(TEXT("MatchPageSwitcher")));
-			Loading=Flow->GetWidgetFromName(TEXT("LoadingWidget")); Results=Flow->GetWidgetFromName(TEXT("ResultsWidget"));
-			Test->TestTrue(TEXT("Uses existing Loading and Results instances"),Switcher && Loading && Results);
-			View.bRoomAvailable=true; View.Phase=EHALRoomPhase::Results; View.bShowResults=true; View.RoundId=51;
-			View.Match.bActive=true; View.Match.RoundId=51;
-			for (int32 I=0;I<4;++I)
-			{
-				auto& P=View.Match.Players.AddDefaulted_GetRef(); P.Number=I+1; P.PlayerName=FString::Printf(TEXT("PLAYER %d"),I+1);
-				P.Life=I<3?EHALRoundLife::Alive:EHALRoundLife::Eliminated; P.HP=I<2?80:I==2?25:0; P.MaxHP=100; P.EliminationBatch=I==3?1:0;
-			}
-			HALRoundMatch::Decide(View.Match,true);
-			if (!World->GetTimerManager().HasBeenTickedThisFrame()) { World->GetTimerManager().Tick(0.f); }
-			Active(true); Deliver();
-			if (Switcher) { Test->TestTrue(TEXT("Complete snapshot first shows Loading"),Switcher->GetActiveWidget()==Loading); }
-			if (auto* LoadingScreen=Cast<UUserWidget>(Loading))
-			{
-				auto* ResultPanel=LoadingScreen->GetWidgetFromName(TEXT("ResultLoadingPanel"));
-				auto* MapPanel=LoadingScreen->GetWidgetFromName(TEXT("MapLoadingPanel"));
-				auto* PlayersPanel=LoadingScreen->GetWidgetFromName(TEXT("PlayersLoadingPanel"));
-				Test->TestTrue(TEXT("Actual Loading shows its dedicated result panel"),ResultPanel && ResultPanel->GetVisibility()==ESlateVisibility::SelfHitTestInvisible);
-				Test->TestTrue(TEXT("Actual result transition hides map and player loading"),MapPanel && PlayersPanel && MapPanel->GetVisibility()==ESlateVisibility::Collapsed && PlayersPanel->GetVisibility()==ESlateVisibility::Collapsed);
-			}
-			Capture(TEXT("Loading.png"));
-		}
-		virtual ~FHALResultsBlueprintProbe()
-		{
-			if (Flow) { Active(false); Flow->RemoveFromRoot(); } Slate.Reset();
-			if (GI) { GI->Shutdown(); }
-			if (World) { World->DestroyWorld(false); GEngine->DestroyWorldContext(World); }
-			if (GI) { GI->RemoveFromRoot(); }
-		}
-		virtual bool Update() override
-		{
-			if (!Flow || !Switcher || !Loading || !Results) { return true; }
-			if (World->GetTimerManager().HasBeenTickedThisFrame()) { return false; }
-			switch (Stage++)
-			{
-			case 0:
-				World->GetTimerManager().Tick(.1f); Deliver();
-				Test->TestTrue(TEXT("Duplicate View keeps the existing transition"),Switcher->GetActiveWidget()==Loading); return false;
-			case 1:
-				World->GetTimerManager().Tick(.19f);
-				Test->TestTrue(TEXT("Loading remains visible before 0.3 seconds"),Switcher->GetActiveWidget()==Loading); return false;
-			case 2:
-				World->GetTimerManager().Tick(.03f);
-				Test->TestTrue(TEXT("Results appears after 0.3 seconds without restarting on repeat View"),Switcher->GetActiveWidget()==Results);
-				for (int32 I=0;I<4;++I)
-				{
-					auto* Rank=RowText(I,TEXT("Text_Rank")); auto* Status=RowText(I,TEXT("Text_Status"));
-					Test->TestTrue(TEXT("Each existing row displays its snapshot rank"),Rank && Rank->GetText().ToString().Replace(TEXT(" "),TEXT(""))==FString::Printf(TEXT("TOP%d"),I<2?1:I+1));
-					Test->TestTrue(TEXT("Both first-place rows show WINNER"),Status && Status->GetText().ToString().Contains(TEXT("WINNER"))==(I<2));
-				}
-				Capture(TEXT("SharedWinners.png")); Deliver();
-				Test->TestTrue(TEXT("Finished transition does not replay on repeat View"),Switcher->GetActiveWidget()==Results);
-				View.RoundId=52; View.Match.RoundId=52; Deliver();
-				Test->TestTrue(TEXT("New round gets its own transition"),Switcher->GetActiveWidget()==Loading); return false;
-			case 3:
-				World->GetTimerManager().Tick(.1f); View.Phase=EHALRoomPhase::Open; View.bShowResults=false; Deliver(); return false;
-			case 4:
-				World->GetTimerManager().Tick(.31f);
-				Test->TestTrue(TEXT("Leaving Results cancels its pending callback"),Switcher->GetActiveWidget()!=Results);
-				View.Phase=EHALRoomPhase::Results; View.bShowResults=true; View.RoundId=53; View.Match.RoundId=53; Deliver(); Active(false); return false;
-			case 5:
-				World->GetTimerManager().Tick(.31f);
-				Test->TestTrue(TEXT("Deactivation cancels pending Results activation"),Switcher->GetActiveWidget()!=Results);
-				View.RoundId=54; View.Match=FHALRoundMatchData(); View.Match.RoundId=54; View.Match.bActive=true; View.Match.bSinglePlayerTest=true;
-				{ auto& P=View.Match.Players.AddDefaulted_GetRef(); P.Number=1; P.PlayerName=TEXT("SOLO TEST"); P.Life=EHALRoundLife::Eliminated; P.EliminationBatch=1; P.MaxHP=100; }
-				HALRoundMatch::Decide(View.Match,false); Active(true); Deliver(); return false;
-			case 6:
-				World->GetTimerManager().Tick(.31f);
-				Test->TestTrue(TEXT("Next solo round reaches Results"),Switcher->GetActiveWidget()==Results);
-				Test->TestTrue(TEXT("Dead solo winner is shown as WINNER"),RowText(0,TEXT("Text_Status")) && RowText(0,TEXT("Text_Status"))->GetText().ToString().Contains(TEXT("WINNER")));
-				for (int32 I=1;I<4;++I)
-				{ Test->TestTrue(TEXT("Unused rows clear previous round ranks"),RowText(I,TEXT("Text_Rank")) && !RowText(I,TEXT("Text_Rank"))->GetText().ToString().Contains(TEXT("TOP"))); }
-				Capture(TEXT("SoloWinner.png")); return true;
-			default: return true;
-			}
-		}
-	};
-}
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALResultsBlueprintTest,"HAL.FutureCreation.GameFlow.UIIntegration.ResultsRankingBlueprints",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
 bool FHALResultsBlueprintTest::RunTest(const FString&)
 {
-	FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<FHALResultsBlueprintProbe>(this));
+	auto* GI=NewObject<UHALNetworkGameInstance>(GEngine);
+	GI->AddToRoot(); GI->InitializeStandalone(); UWorld* World=GI->GetWorld();
+	auto* Class=LoadClass<UHALGameFlowScreenWidget>(nullptr,TEXT("/Game/UI/GameFlow/Screens/MatchFlow/WBP_GF_MatchFlow.WBP_GF_MatchFlow_C"));
+	auto* Flow=Class?CreateWidget<UHALGameFlowScreenWidget>(GI,Class):nullptr;
+	if (TestNotNull(TEXT("Production MatchFlow loads"),Flow))
+	{
+		const auto Slate=Flow->TakeWidget();
+		Flow->UpdateActive(true);
+		auto* Pages=Cast<UWidgetSwitcher>(Flow->GetWidgetFromName(TEXT("MatchPageSwitcher")));
+		FHALRoomView View; View.RoundId=81; View.Match.RoundId=81; View.bRoomAvailable=true; View.Phase=EHALRoomPhase::Playing;
+		Flow->PresentView(View);
+		auto* HUD=Pages?Pages->GetActiveWidget():nullptr;
+		View.bShowResults=true; View.Phase=EHALRoomPhase::Results; View.Match.bActive=true;
+		for (int32 I=0; I<4; ++I)
+		{
+			auto& P=View.Match.Players.AddDefaulted_GetRef(); P.Number=I+1; P.Life=EHALRoundLife::Alive;
+			P.HP=I<2?80.f:35.f-I; P.MaxHP=100; P.PlayerName=FString::Printf(TEXT("PILOT %d"),I+1);
+		}
+		HALRoundMatch::Decide(View.Match,true); View.Match.FinishedAt=100.; View.ServerWorldTimeSeconds=100.12;
+		Flow->PresentView(View);
+		TestTrue(TEXT("Finish begins on the fading HUD"),Pages && HUD && Pages->GetActiveWidget()==HUD && HUD->GetRenderOpacity()<1.f);
+		View.ServerWorldTimeSeconds=100.86; Flow->PresentView(View);
+		auto* Finish=Pages?Cast<UHALMatchFinishWidget>(Pages->GetActiveWidget()):nullptr;
+		if (TestNotNull(TEXT("Production switcher presents broadcast directly"),Finish))
+		{
+			const auto Shown=Finish->GetScreenView();
+			if (TestEqual(TEXT("All ranked entries reach broadcast"),Shown.Match.RankedPlayers.Num(),4))
+			{ TestTrue(TEXT("Shared winners survive"),Shown.Match.RankedPlayers[0].bWinner && Shown.Match.RankedPlayers[1].bWinner); }
+			TestTrue(TEXT("Studio, whistle and both scripts have assets"),Finish->PortraitMaterial && Finish->Whistle && Finish->JapaneseFont && Finish->HeadlineFont);
+			View.ServerWorldTimeSeconds=102.4; Flow->PresentView(View);
+			TestTrue(TEXT("A repeated view reuses the broadcast"),Pages->GetActiveWidget()==Finish);
+			View.bShowResults=false; View.Phase=EHALRoomPhase::Countdown; Flow->PresentView(View);
+			TestTrue(TEXT("Next countdown dismisses the broadcast"),Pages->GetActiveWidget()!=Finish);
+		}
+		Flow->UpdateActive(false);
+	}
+	FHALRoundParticipant P; P.Number=3; P.PlayerName=TEXT("Wths50878-01108A8E4B");
+	TestEqual(TEXT("Generated online ID uses seat"),UHALMatchFinishWidget::DriverLabel(P),FString(TEXT("PLAYER 03")));
+	P.PlayerName=TEXT("Momo-1234");
+	TestEqual(TEXT("Real nickname is retained"),UHALMatchFinishWidget::DriverLabel(P),P.PlayerName);
+	GI->Shutdown(); World->DestroyWorld(false); GEngine->DestroyWorldContext(World); GI->RemoveFromRoot();
 	return true;
 }
 #endif

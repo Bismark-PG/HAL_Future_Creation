@@ -1,6 +1,8 @@
 #include "HALGameFlowWidgets.h"
 #include "HALPracticeRoomWidget.h"
 #include "HALMatchHUDWidget.h"
+#include "HALMatchFinishWidget.h"
+#include "GameFramework/GameStateBase.h"
 #include "HALVehicleCatalog.h"
 #include "HALVehicleHUDStyleLibrary.h"
 #include "Blueprint/WidgetTree.h"
@@ -83,12 +85,16 @@ bool UHALGameFlowScreenWidget::ShowFlowScreen(UHALGameFlowScreenWidget* Screen)
 	auto* Switcher=Screen?Cast<UWidgetSwitcher>(Screen->GetParent()):nullptr;
 	if (Screen && (!Switcher || Switcher->GetTypedOuter<UUserWidget>()!=this || Screen->bMatchFlowContainer)) { return false; }
 	const bool Changed=ActiveFlowScreen!=Screen;
-	if (Changed) { UpdateFlowScreenActive(false); ActiveFlowScreen=Screen; }
+	if (Changed)
+	{
+		UpdateFlowScreenActive(false);
+		if (ActiveFlowScreen && FinishScreenClass) { ActiveFlowScreen->SetRenderOpacity(1.f); }
+		ActiveFlowScreen=Screen;
+	}
 	if (Screen)
 	{
 		Switcher->SetActiveWidget(Screen);
-		Screen->SetRoomRoot(RoomRoot); Screen->PrepareView(LatestView);
-		IHALRoomScreenInterface::Execute_ApplyView(Screen,LatestView); Screen->FinishView();
+		Screen->SetRoomRoot(RoomRoot); Screen->PresentView(LatestView);
 		if (Changed || Screen->IsRoomScreenActive()!=bScreenActive) { UpdateFlowScreenActive(bScreenActive); }
 	}
 	// Internal page changes do not reactivate the container or steal an open local menu's focus.
@@ -129,6 +135,43 @@ void UHALGameFlowScreenWidget::PrepareView(const FHALRoomView& View)
 		}
 	}
 	if (OwnedPreview) { HALFlowDisplay::PreviewValue(OwnedPreview,TEXT("SetPreviewVehicle"),false,View.SelectedVehicleId); }
+}
+void UHALGameFlowScreenWidget::PresentView(const FHALRoomView& View)
+{
+	PrepareView(View);
+	if (bMatchFlowContainer && FinishScreenClass && View.Match.bComplete && View.Match.RoundId==View.RoundId
+		&& (View.bShowResults || View.Phase==EHALRoomPhase::Results || View.Phase==EHALRoomPhase::Playing))
+	{
+		if (!FinishScreen && WidgetTree)
+		{
+			UWidgetSwitcher* Pages=nullptr;
+			WidgetTree->ForEachWidget([&](UWidget* W)
+			{
+				auto* Page=Cast<UHALGameFlowScreenWidget>(W);
+				if (Page && Page->Panel==EHALGameFlowPanel::Results) { Pages=Cast<UWidgetSwitcher>(Page->GetParent()); }
+			});
+			if (Pages)
+			{
+				FinishScreen=CreateWidget<UHALMatchFinishWidget>(this,FinishScreenClass);
+				if (FinishScreen) { Pages->AddChild(FinishScreen); }
+			}
+		}
+		if (FinishScreen)
+		{
+			const auto* Clock=GetWorld()?GetWorld()->GetGameState():nullptr;
+			const double Now=View.ServerWorldTimeSeconds>0. || !Clock ? View.ServerWorldTimeSeconds : Clock->GetServerWorldTimeSeconds();
+			const double Age=Now-View.Match.FinishedAt;
+			if (View.Match.FinishedAt>=0. && Age<UHALMatchFinishWidget::HUDFadeSeconds && ActiveFlowScreen && ActiveFlowScreen!=FinishScreen)
+			{
+				ActiveFlowScreen->SetRenderOpacity(1.-FMath::SmoothStep(0.,double(UHALMatchFinishWidget::HUDFadeSeconds),Age));
+				return;
+			}
+			ShowFlowScreen(FinishScreen);
+			return;
+		}
+	}
+	IHALRoomScreenInterface::Execute_ApplyView(this,View);
+	FinishView();
 }
 void UHALGameFlowScreenWidget::ApplyView_Implementation(const FHALRoomView& View)
 {
@@ -231,6 +274,7 @@ void UHALGameFlowScreenWidget::NativeDestruct()
 		if (auto* P=FindFProperty<FObjectPropertyBase>(GetClass(),TEXT("PreviewActor")); P && P->GetObjectPropertyValue_InContainer(this)==OwnedPreview) { P->SetObjectPropertyValue_InContainer(this,nullptr); }
 		OwnedPreview->Destroy(); OwnedPreview=nullptr;
 	}
+	if (FinishScreen) { FinishScreen->RemoveFromParent(); FinishScreen=nullptr; }
 	ActiveFlowScreen=nullptr; RoomRoot=nullptr; LatestView={}; bUsesRoomView=false; bScreenActive=false; Super::NativeDestruct();
 }
 void UHALGameFlowSeatWidget::ApplySeat(const FHALRoomSeatView& Seat,const TArray<FHALVehicleDisplayView>& Vehicles)

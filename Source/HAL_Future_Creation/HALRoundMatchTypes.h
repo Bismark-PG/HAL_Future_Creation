@@ -58,6 +58,8 @@ struct HAL_FUTURE_CREATION_API FHALRoundMatchData
 	/** Negative until Fever first starts in this round. Shared server game clock. */
 	UPROPERTY(BlueprintReadOnly, Category="Match|Fever") double FeverStartedAt=-1.;
 	UPROPERTY(BlueprintReadOnly, Category="Match") double ReturnServerTime=0;
+	/** Time the authority froze the standings, shared by every local broadcast. */
+	UPROPERTY(BlueprintReadOnly, Category="Match") double FinishedAt=-1.;
 	UPROPERTY(BlueprintReadOnly, Category="Match") EHALMatchEndReason Reason=EHALMatchEndReason::None;
 	UPROPERTY(BlueprintReadOnly, Category="Match") FHALMatchRules Rules;
 	UPROPERTY(BlueprintReadOnly, Category="Match") TArray<FHALRoundParticipant> Players;
