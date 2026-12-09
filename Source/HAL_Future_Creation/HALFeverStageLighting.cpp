@@ -129,39 +129,33 @@ void AHALFeverStageLighting::SynchronizeMusicPlayback(double PositionSeconds)
 	UpdateAccent();
 }
 
-void AHALFeverStageLighting::UpdateAccent()
+FHALFeverBeat AHALFeverStageLighting::SampleBeat(double ServerNow, double RoundFeverStart) const
 {
 	constexpr double Rise = .08, Hold = .16, Release = .44;
 	const double Period = FMath::Clamp(BeatsPerAccent, 4, 64) * 60. / FMath::Clamp(TempoBPM, 30.f, 240.f);
-	const double SinceFirstRise = ServerTime() - MusicStartedAt.Get(FeverStartedAt) - FMath::Max(FirstDownbeatSeconds, 0.f) + Rise;
-	float Weight = 0.f;
-	double Delay = -SinceFirstRise;
-	if (SinceFirstRise >= 0.)
+	const double Origin = RoundFeverStart == FeverStartedAt ? MusicStartedAt.Get(RoundFeverStart) : RoundFeverStart;
+	const double SinceFirstRise = ServerNow - Origin - FMath::Max(FirstDownbeatSeconds, 0.f) + Rise;
+	if (SinceFirstRise < 0.) { return {SinceFirstRise - Rise, 0.f, -SinceFirstRise}; }
+	// Sample absolute time. Late joiners and skipped frames go straight to the current accent.
+	const double Phase = FMath::Fmod(SinceFirstRise, Period);
+	const double FromPeak = Phase - Rise;
+	if (Phase < Rise)
 	{
-		// Sample absolute time on every wake. Late-joining and low-FPS clients skip elapsed accents.
-		const double Phase = FMath::Fmod(SinceFirstRise, Period);
-		if (Phase < Rise)
-		{
-			Weight = FMath::SmoothStep(0., Rise, Phase);
-			Delay = FMath::Min(Rise - Phase, 1. / 60.);
-		}
-		else if (Phase < Rise + Hold)
-		{
-			Weight = 1.f;
-			Delay = Rise + Hold - Phase;
-		}
-		else if (Phase < Rise + Hold + Release)
-		{
-			Weight = 1. - FMath::SmoothStep(Rise + Hold, Rise + Hold + Release, Phase);
-			Delay = FMath::Min(Rise + Hold + Release - Phase, 1. / 60.);
-		}
-		else
-		{
-			Delay = Period - Phase;
-		}
+		return {FromPeak, float(FMath::SmoothStep(0., Rise, Phase)), FMath::Min(Rise - Phase, 1. / 60.)};
 	}
-	ApplyWeight(Weight);
-	GetWorldTimerManager().SetTimer(AccentTimer, this, &ThisClass::UpdateAccent, FMath::Max(float(Delay), .001f), false);
+	if (FromPeak < Hold) { return {FromPeak, 1.f, Hold - FromPeak}; }
+	if (FromPeak < Hold + Release)
+	{
+		return {FromPeak, float(1. - FMath::SmoothStep(Hold, Hold + Release, FromPeak)), FMath::Min(Hold + Release - FromPeak, 1. / 60.)};
+	}
+	return {FromPeak, 0.f, Period - Phase};
+}
+
+void AHALFeverStageLighting::UpdateAccent()
+{
+	const FHALFeverBeat Beat = SampleBeat(ServerTime(), FeverStartedAt);
+	ApplyWeight(Beat.Weight);
+	GetWorldTimerManager().SetTimer(AccentTimer, this, &ThisClass::UpdateAccent, FMath::Max(float(Beat.NextLightUpdate), .001f), false);
 }
 
 void AHALFeverStageLighting::ApplyWeight(float Weight)

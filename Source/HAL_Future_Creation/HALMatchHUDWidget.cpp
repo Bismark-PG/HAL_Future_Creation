@@ -1,4 +1,5 @@
 #include "HALMatchHUDWidget.h"
+#include "HALFeverHUDOverlay.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/CanvasPanelSlot.h"
 #include "Engine/World.h"
@@ -18,6 +19,7 @@
 
 TSharedRef<SWidget> UHALMatchHUDWidget::RebuildWidget()
 {
+	if (FeverArt) { FeverArt->SetFever(-1., false); }
 	// A future Designer subclass may replace the layout without changing the data source.
 	TSharedRef<SWidget> Clock = WidgetTree && WidgetTree->RootWidget ? Super::RebuildWidget() : MakeNativeClock();
 	auto Overlay = SNew(SOverlay);
@@ -25,12 +27,16 @@ TSharedRef<SWidget> UHALMatchHUDWidget::RebuildWidget()
 	Overlay->AddSlot()[ClockPanel.ToSharedRef()];
 	const auto Amber = FLinearColor(1.f,.59f,.095f);
 	FeverBadge = SNew(SBorder).Visibility(EVisibility::Collapsed)
-		.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(FLinearColor(.09f,.028f,.012f,.92f))
+		.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(Amber)
 		.Padding(FMargin(9,2))
-		[SNew(STextBlock).Text(NSLOCTEXT("HALMatch", "Fever", "FEVER")).Font(FCoreStyle::GetDefaultFontStyle("BoldItalic", 21)).ColorAndOpacity(Amber)];
+		[SNew(STextBlock).Text(NSLOCTEXT("HALMatch", "Fever", "FEVER")).Font(FCoreStyle::GetDefaultFontStyle("BoldItalic", 21)).ColorAndOpacity(FLinearColor(.045f,.013f,.025f))];
 	TWeakObjectPtr<UWidget> TimerWidget = WidgetTree ? WidgetTree->FindWidget(TEXT("TimeBorder")) : nullptr;
+	const TWeakObjectPtr<UWidget> RightPlayer = GetWidgetFromName(TEXT("PlayerRow03"));
+	const TWeakObjectPtr<UWidget> LastPlayer = GetWidgetFromName(TEXT("PlayerRow04"));
+	const TWeakPtr<SWidget> SmallBadge = FeverBadge;
 	const auto* TimerSlot = TimerWidget.IsValid() ? Cast<UCanvasPanelSlot>(TimerWidget->Slot) : nullptr;
 	const FVector2D ClockPosition = TimerSlot ? TimerSlot->GetPosition() : FVector2D(0,24);
+	const FVector2D ClockAlignment = TimerSlot ? TimerSlot->GetAlignment() : FVector2D(.5,0);
 	const auto ClockSize = [this, TimerWidget]() -> FVector2D
 	{
 		if (const auto* Timer = TimerWidget.Get()) { return Timer->GetDesiredSize(); }
@@ -42,13 +48,26 @@ TSharedRef<SWidget> UHALMatchHUDWidget::RebuildWidget()
 			.ColorAndOpacity(FLinearColor(.045f,.013f,.025f))];
 	Overlay->AddSlot()[SNew(SConstraintCanvas).Visibility(EVisibility::SelfHitTestInvisible)
 		+ SConstraintCanvas::Slot().Anchors(FAnchors(.5f,0.f)).AutoSize(true).Alignment(FVector2D(0,.5))
-		.Offset_Lambda([ClockPosition, ClockSize] {
-			const FVector2D Center = ClockPosition + ClockSize() * .5;
-			return FMargin(Center.X + 8, Center.Y, 0, 0);
+		.Offset_Lambda([ClockPosition, ClockAlignment, ClockSize, SmallBadge, RightPlayer, LastPlayer] {
+			const FVector2D Size = ClockSize();
+			if ((RightPlayer.IsValid() && RightPlayer->IsVisible()) || (LastPlayer.IsValid() && LastPlayer->IsVisible()))
+			{
+				// In a full grid the third driver's portrait sits immediately to the right of the clock.
+				const auto Badge = SmallBadge.Pin();
+				const FVector2D BadgeSize = Badge ? Badge->GetDesiredSize() : FVector2D::ZeroVector;
+				const FVector2D Bottom = ClockPosition + (FVector2D(.5,1) - ClockAlignment) * Size;
+				return FMargin(Bottom.X - BadgeSize.X*.5, Bottom.Y + 4 + BadgeSize.Y*.5, 0, 0);
+			}
+			const FVector2D RightCenter = ClockPosition + (FVector2D(1,.5) - ClockAlignment) * Size;
+			return FMargin(RightCenter.X + 8, RightCenter.Y, 0, 0);
 		})[FeverBadge.ToSharedRef()]
 		+ SConstraintCanvas::Slot().Anchors(FAnchors(.5f,0.f)).AutoSize(true).Alignment(FVector2D(.5,0))
-		.Offset_Lambda([ClockPosition, ClockSize] { return FMargin(ClockPosition.X, ClockPosition.Y + ClockSize().Y + 10, 0, 0); })
+		.Offset_Lambda([ClockPosition, ClockAlignment, ClockSize] {
+			const FVector2D Bottom = ClockPosition + (FVector2D(.5,1) - ClockAlignment) * ClockSize();
+			return FMargin(Bottom.X, Bottom.Y + 10, 0, 0);
+		})
 		[FeverBanner.ToSharedRef()]];
+	Overlay->AddSlot()[SAssignNew(FeverArt, SHALFeverHUDOverlay, this, NativeClockPlate, CountdownText)];
 	return Overlay;
 }
 TSharedRef<SWidget> UHALMatchHUDWidget::MakeNativeClock()
@@ -56,7 +75,7 @@ TSharedRef<SWidget> UHALMatchHUDWidget::MakeNativeClock()
 	return SNew(SOverlay)
 	+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Top).Padding(FMargin(0,24,0,0))
 	[
-		SNew(SBorder)
+		SAssignNew(NativeClockPlate, SBorder)
 		.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
 		.BorderBackgroundColor(FLinearColor(1.f,1.f,1.f,.5f))
 		.Padding(FMargin(24,8))
@@ -70,7 +89,9 @@ TSharedRef<SWidget> UHALMatchHUDWidget::MakeNativeClock()
 }
 void UHALMatchHUDWidget::ReleaseSlateResources(bool bReleaseChildren)
 {
+	if (FeverArt) { FeverArt->SetFever(-1., false); }
 	Super::ReleaseSlateResources(bReleaseChildren);
+	FeverArt.Reset(); NativeClockPlate.Reset();
 	CountdownText.Reset();
 	FeverBadge.Reset(); FeverBanner.Reset();
 	ClockPanel.Reset();
@@ -110,6 +131,7 @@ void UHALMatchHUDWidget::NativeConstruct()
 }
 void UHALMatchHUDWidget::NativeDestruct()
 {
+	if (FeverArt) { FeverArt->SetFever(-1., false); }
 	if (auto* World=GetWorld()) { World->GetTimerManager().ClearTimer(RefreshTimer); }
 	Super::NativeDestruct();
 }
@@ -138,6 +160,7 @@ void UHALMatchHUDWidget::RefreshCountdown()
 	if (FeverBadge) { FeverBadge->SetVisibility(FeverVisible && !Announcing ? EVisibility::HitTestInvisible : EVisibility::Collapsed); }
 	const bool Driving = ScreenActive && (bRoomManaged ? RoomView.bShowUltimateEnergy
 		: Energy.Cost > 0 && HALGameFlow::Permissions(GetWorld(), GetOwningPlayerPawn()).bAbilities);
+	if (FeverArt) { FeverArt->SetFever(FeverVisible ? MatchData.FeverStartedAt : -1., Driving); }
 	SetVisibility(ScreenActive && (!Text.IsEmpty() || Driving) ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 	if (ClockPanel) { ClockPanel->SetVisibility(ScreenActive && (!Text.IsEmpty() || Driving) ? EVisibility::HitTestInvisible : EVisibility::Collapsed); }
 	if (CountdownText) { CountdownText->SetText(Text); }
