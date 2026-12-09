@@ -16,7 +16,7 @@
 
 FHALEntryView UHALArcadeEntryWidget::GetEntryView() const
 {
-	FHALEntryView View; View.bAttract=bAttract;
+	FHALEntryView View; View.bAttract=bAttract; View.bSkipAttractTransition=bSkipAttractTransition;
 	if (const auto* GI=GetGameInstance<UHALNetworkGameInstance>())
 	{ View.bConnecting=GI->IsConnecting(); View.Message=HALMenuFeedback::Connection(GI->GetConnectionMessage()); View.LastHostAddress=GI->GetLastHostAddress(); }
 	return View;
@@ -27,7 +27,12 @@ void UHALArcadeEntryWidget::PublishEntryView()
 	if (!bHasPublishedView || !FHALEntryView::StaticStruct()->CompareScriptStruct(&View,&PublishedView,0))
 	{ PublishedView=View; bHasPublishedView=true; ReceiveEntryView(View); }
 }
-void UHALArcadeEntryWidget::OpenConnections() { bAttract=false; PublishEntryView(); FocusMenu(); }
+void UHALArcadeEntryWidget::OpenConnections()
+{
+	bAttract=false; bSkipAttractTransition=false;
+	if (auto* GI=GetGameInstance<UHALNetworkGameInstance>()) { GI->MarkInitialAttractPassed(); }
+	PublishEntryView(); FocusMenu();
+}
 bool UHALArcadeEntryWidget::HostRoom()
 { auto* GI=GetGameInstance<UHALNetworkGameInstance>(); const bool Result=GI && GI->HostMatch(); PublishEntryView(); return Result; }
 bool UHALArcadeEntryWidget::JoinRoom(const FString& HostIPv4)
@@ -39,7 +44,7 @@ void UHALArcadeEntryWidget::Join()
 void UHALArcadeEntryWidget::BackMenu()
 {
 	if (auto* GI=GetGameInstance<UHALNetworkGameInstance>(); GI && GI->IsConnecting()) { GI->CancelConnection(); return; }
-	bAttract=!bAttract; PublishEntryView(); FocusMenu();
+	bSkipAttractTransition=false; bAttract=!bAttract; PublishEntryView(); FocusMenu();
 }
 void UHALArcadeEntryWidget::RefreshEntry()
 {
@@ -50,14 +55,18 @@ void UHALArcadeEntryWidget::RefreshEntry()
 }
 void UHALArcadeEntryWidget::NativeConstruct()
 {
-	if (const auto* GI=GetGameInstance<UHALNetworkGameInstance>()) { bAttract=GI->GetConnectionMessage().IsEmpty(); }
+	if (const auto* GI=GetGameInstance<UHALNetworkGameInstance>())
+	{
+		bAttract=GI->GetConnectionMessage().IsEmpty() && !GI->HasPassedInitialAttract();
+		bSkipAttractTransition=!bAttract && GI->HasPassedInitialAttract();
+	}
 	Super::NativeConstruct(); PublishEntryView();
 	GetWorld()->GetTimerManager().SetTimer(RefreshTimer,this,&ThisClass::RefreshEntry,.1f,true);
 }
 void UHALArcadeEntryWidget::NativeDestruct()
 {
 	if (GetWorld()) { GetWorld()->GetTimerManager().ClearTimer(RefreshTimer); }
-	bHasPublishedView=false; PublishedView={}; ResetMenuControls(); Address.Reset(); Super::NativeDestruct();
+	bHasPublishedView=false; bSkipAttractTransition=false; PublishedView={}; ResetMenuControls(); Address.Reset(); Super::NativeDestruct();
 }
 TSharedRef<SWidget> UHALArcadeEntryWidget::RebuildWidget()
 {

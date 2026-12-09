@@ -112,6 +112,7 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Vehicle|Input")
 	FVehicleInputCmd GetCurrentInputCommand() const { return CurrentInputCommand; }
+	void ApplyVehicleInputCommand(const FVehicleInputCmd& Command);
 	/** Local discrete request shared by Enhanced Input and the test console. No target or result parameters. */
 	bool RequestPrimarySkill();
 	/** The follow-up addresses this cast's server-owned dart, never a client-selected victim. */

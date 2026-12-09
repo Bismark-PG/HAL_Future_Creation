@@ -16,6 +16,8 @@ struct HAL_FUTURE_CREATION_API FHALEntryView
 	GENERATED_BODY()
 	UPROPERTY(BlueprintReadOnly, Category="UI") bool bAttract=true;
 	UPROPERTY(BlueprintReadOnly, Category="UI") bool bConnecting=false;
+	/** True when Entry opens directly on the connection menu (returning from a room/session), so BP can cut to MenuCam without flashing TitleCam. */
+	UPROPERTY(BlueprintReadOnly, Category="UI") bool bSkipAttractTransition=false;
 	UPROPERTY(BlueprintReadOnly, Category="UI") FText Message;
 	UPROPERTY(BlueprintReadOnly, Category="UI") FString LastHostAddress;
 };

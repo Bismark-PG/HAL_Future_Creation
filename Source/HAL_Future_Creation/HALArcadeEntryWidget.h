@@ -29,7 +29,7 @@ private:
 	void PublishEntryView();
 	void RefreshEntry();
 	void Join();
-	bool bAttract=true,bLastBusy=false;
+	bool bAttract=true,bLastBusy=false,bSkipAttractTransition=false;
 	bool bHasPublishedView=false;
 	UPROPERTY(Transient) FHALEntryView PublishedView;
 	TSharedPtr<SEditableTextBox> Address;
