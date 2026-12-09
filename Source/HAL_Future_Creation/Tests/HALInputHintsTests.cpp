@@ -2,7 +2,9 @@
 #include "Misc/AutomationTest.h"
 #include "../HALInputHintSubsystem.h"
 #include "../HALInputHintsWidget.h"
+#include "../HALSkillIconWidget.h"
 #include "Components/HorizontalBox.h"
+#include "Components/TextBlock.h"
 #include "Engine/Engine.h"
 #include "Engine/LocalPlayer.h"
 #include "UObject/StrongObjectPtr.h"
@@ -34,6 +36,25 @@ namespace
 		TStrongObjectPtr<UHALInputHintSubsystem> Source{NewObject<UHALInputHintSubsystem>(Player.Get())};
 	};
 }
+
+struct FHALSkillIconTestAccess
+{
+	static void Configure(UHALSkillIconWidget* W) { W->TXT_InputKey=NewObject<UTextBlock>(W,TEXT("TXT_InputKey")); }
+	static void Bind(UHALSkillIconWidget* W,UHALInputHintSubsystem* S) { W->BindInputSource(S); }
+	static void Destruct(UHALSkillIconWidget* W) { W->NativeDestruct(); }
+	static FString Text(UHALSkillIconWidget* W) { return W->TXT_InputKey->GetText().ToString(); }
+	static void Labels(UHALSkillIconWidget* W,const TCHAR* Keyboard,const TCHAR* Gamepad)
+	{
+		W->KeyboardInputText=FText::FromString(Keyboard); W->GamepadInputText=FText::FromString(Gamepad);
+	}
+#if WITH_EDITOR
+	static void Preview(UHALSkillIconWidget* W,EHALInputHintDevice Device)
+	{
+		W->SetDesignerFlags(EWidgetDesignFlags::Designing); W->PreviewInputDevice=Device; W->NativePreConstruct();
+	}
+	static void LeaveDesigner(UHALSkillIconWidget* W) { W->SetDesignerFlags(EWidgetDesignFlags::None); }
+#endif
+};
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALInputHintSignalsTest,"HAL.FutureCreation.GameFlow.InputHints.SignalFiltering",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
 bool FHALInputHintSignalsTest::RunTest(const FString&)
@@ -111,6 +132,98 @@ bool FHALInputHintWidgetsTest::RunTest(const FString&)
 	TestTrue(TEXT("A reconstructed screen resynchronizes from the surviving local player"),FHALInputHintsTestAccess::Shows(PreMatch.Get(),EHALInputHintDevice::Gamepad));
 	FHALInputHintsTestAccess::Destruct(PreMatch.Get()); FHALInputHintsTestAccess::Destruct(Match.Get());
 	TestFalse(TEXT("All screen subscriptions are released"),F.Source->OnInputDeviceChanged.IsBound());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALSkillKeyTextTest,"HAL.FutureCreation.GameFlow.InputHints.SkillKeyText",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FHALSkillKeyTextTest::RunTest(const FString&)
+{
+	FInputHintFixture F;
+	TStrongObjectPtr<UHALSkillIconWidget> Widget(NewObject<UHALSkillIconWidget>());
+	FHALSkillIconTestAccess::Configure(Widget.Get());
+	FHALSkillIconTestAccess::Bind(Widget.Get(),F.Source.Get());
+	TestEqual(TEXT("Keyboard initially displays the configured skill key"),FHALSkillIconTestAccess::Text(Widget.Get()),FString(TEXT("Q")));
+	FHALInputHintsTestAccess::Key(F.Source.Get(),EKeys::Gamepad_LeftTrigger);
+	TestEqual(TEXT("A device event immediately replaces the skill text"),FHALSkillIconTestAccess::Text(Widget.Get()),FString(TEXT("LT")));
+	Widget->SetVisibility(ESlateVisibility::Collapsed);
+	FHALInputHintsTestAccess::Key(F.Source.Get(),EKeys::Q);
+	Widget->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+	TestEqual(TEXT("A hidden icon is current when shown again"),FHALSkillIconTestAccess::Text(Widget.Get()),FString(TEXT("Q")));
+	FHALSkillIconTestAccess::Labels(Widget.Get(),TEXT("F"),TEXT("LB"));
+	FHALInputHintsTestAccess::Key(F.Source.Get(),EKeys::Gamepad_LeftShoulder);
+	TestEqual(TEXT("Designer labels are configurable instead of hard-coded during updates"),FHALSkillIconTestAccess::Text(Widget.Get()),FString(TEXT("LB")));
+	FHALSkillIconTestAccess::Bind(Widget.Get(),nullptr);
+	TestEqual(TEXT("A missing local input source falls back to the configured keyboard text"),FHALSkillIconTestAccess::Text(Widget.Get()),FString(TEXT("F")));
+	TestFalse(TEXT("The old source is released on fallback"),F.Source->OnInputDeviceChanged.IsBoundToObject(Widget.Get()));
+	FHALSkillIconTestAccess::Destruct(Widget.Get());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALSkillKeyLifecycleTest,"HAL.FutureCreation.GameFlow.InputHints.SkillKeyLifecycle",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FHALSkillKeyLifecycleTest::RunTest(const FString&)
+{
+	FInputHintFixture First,Second;
+	TStrongObjectPtr<UHALSkillIconWidget> A(NewObject<UHALSkillIconWidget>()),B(NewObject<UHALSkillIconWidget>());
+	FHALSkillIconTestAccess::Configure(A.Get()); FHALSkillIconTestAccess::Configure(B.Get());
+	FHALInputHintsTestAccess::Key(First.Source.Get(),EKeys::Gamepad_LeftTrigger);
+	FHALSkillIconTestAccess::Bind(A.Get(),First.Source.Get()); FHALSkillIconTestAccess::Bind(B.Get(),Second.Source.Get());
+	TestEqual(TEXT("Construction reads the latest device instead of assuming keyboard"),FHALSkillIconTestAccess::Text(A.Get()),FString(TEXT("LT")));
+	TestEqual(TEXT("Another local player's skill text stays independent"),FHALSkillIconTestAccess::Text(B.Get()),FString(TEXT("Q")));
+	FHALSkillIconTestAccess::Bind(A.Get(),Second.Source.Get());
+	TestFalse(TEXT("Rebinding disconnects the previous player"),First.Source->OnInputDeviceChanged.IsBoundToObject(A.Get()));
+	FHALInputHintsTestAccess::Key(First.Source.Get(),EKeys::Q);
+	FHALInputHintsTestAccess::Key(First.Source.Get(),EKeys::Gamepad_LeftTrigger);
+	TestEqual(TEXT("The old player cannot overwrite rebound text"),FHALSkillIconTestAccess::Text(A.Get()),FString(TEXT("Q")));
+	FHALSkillIconTestAccess::Bind(A.Get(),Second.Source.Get()); FHALSkillIconTestAccess::Destruct(A.Get());
+	TestFalse(TEXT("Repeated binding leaves no subscription after destruction"),Second.Source->OnInputDeviceChanged.IsBoundToObject(A.Get()));
+	FHALInputHintsTestAccess::Key(Second.Source.Get(),EKeys::Gamepad_LeftTrigger);
+	TestEqual(TEXT("Destroying one icon does not disconnect another"),FHALSkillIconTestAccess::Text(B.Get()),FString(TEXT("LT")));
+	FHALSkillIconTestAccess::Bind(A.Get(),Second.Source.Get());
+	TestEqual(TEXT("Reconstruction resynchronizes from the surviving player"),FHALSkillIconTestAccess::Text(A.Get()),FString(TEXT("LT")));
+	FHALSkillIconTestAccess::Destruct(A.Get()); FHALSkillIconTestAccess::Destruct(B.Get());
+	TestFalse(TEXT("Final destruction releases all text subscriptions"),Second.Source->OnInputDeviceChanged.IsBound());
+	return true;
+}
+
+#if WITH_EDITOR
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALSkillKeyPreviewTest,"HAL.FutureCreation.GameFlow.InputHints.SkillKeyPreview",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FHALSkillKeyPreviewTest::RunTest(const FString&)
+{
+	FInputHintFixture F;
+	TStrongObjectPtr<UHALSkillIconWidget> Widget(NewObject<UHALSkillIconWidget>());
+	FHALSkillIconTestAccess::Configure(Widget.Get());
+	FHALSkillIconTestAccess::Preview(Widget.Get(),EHALInputHintDevice::Gamepad);
+	TestEqual(TEXT("Designer can preview the hand-controller label"),FHALSkillIconTestAccess::Text(Widget.Get()),FString(TEXT("LT")));
+	FHALSkillIconTestAccess::Preview(Widget.Get(),EHALInputHintDevice::KeyboardMouse);
+	TestEqual(TEXT("Designer can preview the keyboard label"),FHALSkillIconTestAccess::Text(Widget.Get()),FString(TEXT("Q")));
+	FHALSkillIconTestAccess::Preview(Widget.Get(),EHALInputHintDevice::Gamepad);
+	FHALSkillIconTestAccess::LeaveDesigner(Widget.Get()); FHALSkillIconTestAccess::Bind(Widget.Get(),F.Source.Get());
+	TestEqual(TEXT("Runtime state overrides the Designer preview"),FHALSkillIconTestAccess::Text(Widget.Get()),FString(TEXT("Q")));
+	FHALSkillIconTestAccess::Destruct(Widget.Get());
+	return true;
+}
+#endif
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALSkillKeyBlueprintTest,"HAL.FutureCreation.GameFlow.InputHints.SkillKeyBlueprint",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FHALSkillKeyBlueprintTest::RunTest(const FString&)
+{
+	const auto WidgetClass=LoadClass<UHALSkillIconWidget>(nullptr,TEXT("/Game/UI/GameFlow/Components/WBP_GF_SkillIcon.WBP_GF_SkillIcon_C"));
+	if (!TestNotNull(TEXT("The saved skill icon inherits its input-text driver"),WidgetClass)) { return false; }
+	FInputHintFixture F;
+	TStrongObjectPtr<UHALSkillIconWidget> Widget(NewObject<UHALSkillIconWidget>(GetTransientPackage(),WidgetClass));
+	if (!TestTrue(TEXT("The real widget initializes its Designer tree"),Widget->Initialize())) { return false; }
+	auto* Label=Cast<UTextBlock>(Widget->GetWidgetFromName(TEXT("TXT_InputKey")));
+	if (!TestNotNull(TEXT("The existing key TextBlock is still present"),Label)) { return false; }
+	const auto Font=Label->GetFont(); const auto Colour=Label->GetColorAndOpacity();
+	FHALSkillIconTestAccess::Bind(Widget.Get(),F.Source.Get());
+	TestEqual(TEXT("BindWidget updates the real Designer text"),Label->GetText().ToString(),FString(TEXT("Q")));
+	FHALInputHintsTestAccess::Key(F.Source.Get(),EKeys::Gamepad_LeftTrigger);
+	TestEqual(TEXT("The real Blueprint switches to LT"),Label->GetText().ToString(),FString(TEXT("LT")));
+	TestTrue(TEXT("Updating text preserves the authored font"),Label->GetFont()==Font);
+	TestTrue(TEXT("Updating text preserves the authored colour"),Label->GetColorAndOpacity()==Colour);
+	TestNotNull(TEXT("Existing skill refresh remains available"),Widget->FindFunction(TEXT("RefreshSkillIcon")));
+	TestNotNull(TEXT("Existing energy presentation remains available"),Widget->FindFunction(TEXT("SetEnergyVisual")));
+	FHALSkillIconTestAccess::Destruct(Widget.Get());
 	return true;
 }
 #endif

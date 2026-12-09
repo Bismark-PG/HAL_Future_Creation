@@ -1,5 +1,10 @@
 # HAL Future Creation：项目状态与接续入口
 
+**2026-12-10　技能图标按当前输入设备自动显示 Q／LT。** `WBP_GF_SkillIcon` 的父类由 `UserWidget` 改为 `HALSkillIconWidget`，现有 `TXT_InputKey` 在键鼠操作时显示 `Q`、手柄操作时显示 `LT`，两种手柄驾驶模式共用该技能键。文字由所属本地玩家的设备变化事件更新，创建或重建时立即同步，隐藏期间仍更新，销毁时解绑；无需 Text 绑定、Select 接线、Tick 或定时刷新。两套文字和 Designer 预览设备可配置。`TXT_InputKey` 的字体、字号、尺寸、颜色及父级布局参数保持原值，技能纹理、能量和就绪表现沿用现有逻辑。[技能按键文字](Presentation/Vehicle_Skill_Icons_CN.md#skill-input-key-text-20261210)
+
+- UE 5.8.3 Editor 编译、7 项输入提示和 13 项 UI 回归通过，四个相关 WBP 编译通过。
+- 实际技能控件的 Q／LT 切换、重建解绑及玩家隔离通过；字体、颜色和布局属性保持一致，实体手柄画面待验。
+
 **2026-12-09　比赛终局演出。** [最后一击、终场转场与冠军展示](Presentation/Match_Countdown_HUD_CN.md#终局转场与冠军展示)
 
 - 本机双端复测通过。致胜命中触发慢动作，随后显示终场横幅、旋转冠军车与排名。超时并列及同时淘汰均可结算。

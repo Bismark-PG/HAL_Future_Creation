@@ -37,6 +37,14 @@
 
 HUD 从当前 View 的车型 ID 和 LoadedCatalog 获取图标。更换技能图时保留纹理透明边距；图标层与禁用遮罩保持一致尺寸。不可发动时通过 `IMG_DisabledMask` 压暗，图标本身保持不透明。
 
+<a id="skill-input-key-text-20261210"></a>
+
+## 技能按键文字
+
+`UHALSkillIconWidget` 为技能图标提供本地设备对应的按键文字。`WBP_GF_SkillIcon` 继承该类，保留现有的 `TXT_InputKey` TextBlock；默认键鼠显示 `Q`，手柄显示 `LT`，两种手柄驾驶方式共用该技能按键。`Keyboard Input Text`、`Gamepad Input Text` 可在 Class Defaults 或控件实例中配置，`Preview Input Device` 只用于 Designer 预览。
+
+文字由所属本地玩家的 `HALInputHintSubsystem` 设备变化事件更新，创建或重建时同步当前状态，隐藏期间仍更新，销毁时解除订阅。无需 Text 属性绑定、Select 接线、Tick 或定时刷新；未取得本地输入状态时回退键鼠文字。`TXT_InputKey` 的字体、字号、尺寸、边距、颜色及父级布局参数保留原值，技能纹理、能量和就绪表现仍由原蓝图管理，代码只更新文字内容。
+
 <a id="2026-12-07技能可发动时的同步闪动"></a>
 <a id="2026-12-07沿就绪外框绘制同色尖刺"></a>
 <a id="2026-12-08圆滑尖刺与顺时针沿框移动"></a>
