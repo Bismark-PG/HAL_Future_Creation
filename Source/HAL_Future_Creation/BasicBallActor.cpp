@@ -258,7 +258,8 @@ void ABasicBallActor::CommitContactHolder(AActor& Holder, const FHALBallCaptureS
 bool ABasicBallActor::LaunchFromControl(
 	AActor* ExpectedHolder,
 	AActor* NewLauncher,
-	const FVector& InitialVelocity)
+	const FVector& InitialVelocity,
+	double ValidatedYawOffset)
 {
 	if (!HALGameFlow::Permissions(GetWorld(),Cast<APawn>(NewLauncher)).bBallControl) { return false; }
 	if (UHALAbilitySystemComponent::IsActorStunned(ExpectedHolder)) { return false; }
@@ -269,7 +270,7 @@ bool ABasicBallActor::LaunchFromControl(
 	{
 		return false;
 	}
-	return CommitLaunch(NewLauncher, InitialVelocity, ExpectedHolder);
+	return CommitLaunch(NewLauncher, InitialVelocity, ExpectedHolder, ValidatedYawOffset);
 }
 
 bool ABasicBallActor::LaunchFreeFromBattleTop(AActor* NewLauncher, const FVector& InitialVelocity)
@@ -319,7 +320,7 @@ bool ABasicBallActor::DeflectByTornado(AHALTornado& Source, const FVector& Initi
 	return true;
 }
 
-bool ABasicBallActor::CommitLaunch(AActor* NewLauncher, const FVector& InitialVelocity, const AActor* FrameSource)
+bool ABasicBallActor::CommitLaunch(AActor* NewLauncher, const FVector& InitialVelocity, const AActor* FrameSource, double ValidatedYawOffset)
 {
 	if (!AllowsNormalLaunch() || !CanUseBall()) { return false; }
 	FHALAttackSourceSnapshot Attack;
@@ -351,10 +352,10 @@ bool ABasicBallActor::CommitLaunch(AActor* NewLauncher, const FVector& InitialVe
 	Attack.Impact = RuntimeImpactConfig;
 	Attack.EffectTags = RuntimeDamageConfig.EffectTags;
 	Attack.bCanHitInstigator = false;
-	return DeliverLaunch(Attack, NewLauncher, InitialVelocity, FrameSource);
+	return DeliverLaunch(Attack, NewLauncher, InitialVelocity, FrameSource, ValidatedYawOffset);
 }
 
-bool ABasicBallActor::DeliverLaunch(const FHALAttackSourceSnapshot& Attack, AActor* NewLauncher, const FVector& InitialVelocity, const AActor* FrameSource)
+bool ABasicBallActor::DeliverLaunch(const FHALAttackSourceSnapshot& Attack, AActor* NewLauncher, const FVector& InitialVelocity, const AActor* FrameSource, double ValidatedYawOffset)
 {
 	// A water intercept changes attack ownership without inserting an observable Free state.
 	if (!LaunchAction.Replace(*this, Attack)) { return false; }
@@ -373,8 +374,9 @@ bool ABasicBallActor::DeliverLaunch(const FHALAttackSourceSnapshot& Attack, AAct
 	CommitRepState(Next, FrameSource);
 
 	PhysicsRoot->WakeAllRigidBodies();
-	PhysicsRoot->SetPhysicsLinearVelocity(InitialVelocity);
-	BallPresentation->PublishLaunch(InitialVelocity);
+	const FVector ShotVelocity = InitialVelocity.RotateAngleAxis(ValidatedYawOffset, FVector::UpVector);
+	PhysicsRoot->SetPhysicsLinearVelocity(ShotVelocity);
+	BallPresentation->PublishLaunch(ShotVelocity);
 	AccumulatedLowSpeedTime = 0.0f;
 	if (UsesStandardFlight()) { StartLowSpeedMonitor(); }
 	return true;

@@ -362,6 +362,54 @@ bool FBallVehicleExitCleanupTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNormalShotHeadingTest, "HAL.FutureCreation.Ball.NormalShotHeading",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FNormalShotHeadingTest::RunTest(const FString&)
+{
+	FConfigurationTestWorld Fixture;
+	auto* Holder = Fixture.World->SpawnActor<AActor>();
+	auto* Body = NewObject<UBoxComponent>(Holder);
+	Holder->SetRootComponent(Body);
+	Body->SetCollisionProfileName(TEXT("PhysicsActor"));
+	Body->RegisterComponent();
+	Body->SetSimulatePhysics(true);
+	auto* Control = NewObject<UBallControlComponent>(Holder);
+	Control->SetVehicleComponents(Body, nullptr, nullptr);
+	const double Increment = FBallControlLaunchConfig().LaunchSpeedIncrement;
+
+	const auto CheckShot = [&](const TCHAR* Label, FRotator Pose, FVector LocalVelocity)
+	{
+		Body->SetWorldRotation(Pose, false, nullptr, ETeleportType::TeleportPhysics);
+		const FVector Forward = Body->GetForwardVector();
+		const FVector Velocity = Pose.RotateVector(LocalVelocity);
+		Body->SetPhysicsLinearVelocity(Velocity);
+		FVector Shot;
+		if (!TestTrue(Label, Control->GetNormalShotVelocity(Shot))) { return; }
+		const FVector Combined = Velocity + Increment * Forward;
+		const FVector Heading = Forward.GetSafeNormal2D();
+		TestTrue(FString::Printf(TEXT("%s keeps launch speed and vertical motion"), Label),
+			FMath::IsNearlyEqual(Shot.Size2D(), Combined.Size2D(), .1) && FMath::IsNearlyEqual(Shot.Z, Combined.Z, .1));
+		if (Heading.IsZero() || Combined.Size2D() < .1)
+		{
+			TestTrue(FString::Printf(TEXT("%s has no horizontal aim to redirect"), Label), Shot.Equals(Combined, .1));
+		}
+		else
+		{
+			TestTrue(FString::Printf(TEXT("%s follows the chassis heading"), Label), Shot.GetSafeNormal2D().Equals(Heading, .0001));
+		}
+	};
+	CheckShot(TEXT("Standstill"), FRotator(0,65,0), FVector::ZeroVector);
+	CheckShot(TEXT("Straight drive"), FRotator(0,-40,0), FVector(1600,0,0));
+	CheckShot(TEXT("Reverse"), FRotator(0,80,0), FVector(-650,0,0));
+	CheckShot(TEXT("Reverse faster than the shot increment"), FRotator::ZeroRotator, FVector(-Increment-200,0,0));
+	CheckShot(TEXT("Zero net speed"), FRotator::ZeroRotator, FVector(-Increment,0,0));
+	CheckShot(TEXT("Left drift"), FRotator(0,65,0), FVector(1200,-800,0));
+	CheckShot(TEXT("Right drift"), FRotator(0,-40,0), FVector(1200,800,0));
+	CheckShot(TEXT("Airborne lateral motion"), FRotator(27,80,15), FVector(1300,1200,500));
+	CheckShot(TEXT("Vertical nose"), FRotator(90,30,0), FVector(700,400,0));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FControlledBallProxyPresentationTest,
 	"HAL.FutureCreation.Ball.ControlledProxyPresentation",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

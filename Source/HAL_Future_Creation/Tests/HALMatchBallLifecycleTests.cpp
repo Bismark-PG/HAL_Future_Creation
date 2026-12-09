@@ -406,7 +406,10 @@ bool FHALMatchBallLifecycleTest::RunTest(const FString&)
 	Pump(2.f);
 	TestTrue(TEXT("Holding preserves ball and constraint"), Original->GetControlledBy() == Driver && Control->GetHeldBall() == Original);
 	FVector Recoil;
-	if (!TestTrue(TEXT("Normal active launch"), Control->LaunchHeldBall(Recoil))) { return false; }
+	if (!TestTrue(TEXT("Normal active launch"), Control->LaunchHeldBall(Recoil, 15.))) { return false; }
+	const FVector Aim = Driver->GetActorForwardVector().RotateAngleAxis(15., FVector::UpVector).GetSafeNormal2D();
+	TestTrue(TEXT("Authoritative velocity follows the approved heading"), Original->GetPhysicsRoot()->GetPhysicsLinearVelocity().GetSafeNormal2D().Equals(Aim, .001));
+	TestTrue(TEXT("Recoil opposes the approved heading"), Recoil.GetSafeNormal2D().Equals(-Aim, .001));
 	Original->SetActorLocation(FVector(0, 0, 5000), false, nullptr, ETeleportType::TeleportPhysics);
 	Pump(2.f);
 	TestTrue(TEXT("In-bounds airborne launch keeps its attack"), Original->GetBallState() == EBasicBallState::Launched && Life->PrimaryBall.Get() == Original);

@@ -38,7 +38,7 @@ public:
 		USceneComponent* InControlPoint,
 		UPhysicsConstraintComponent* InBallConstraint);
 
-	bool LaunchHeldBall(FVector& OutRecoilDeltaVelocity);
+	bool LaunchHeldBall(FVector& OutRecoilDeltaVelocity, double ValidatedYawOffset = 0.);
 	bool GetNormalShotVelocity(FVector& OutVelocity) const;
 	bool LaunchBattleTopHeldBall(float LaunchSpeed);
 	bool LaunchSkillHeldBall(float LaunchSpeed);
@@ -150,7 +150,7 @@ private:
 	FVector GetControlTargetLocation(const ABasicBallActor* Ball) const;
 	void ReleaseConstraint();
 	void ReleaseHeldBall(const FVector& ReleaseDirection, bool bApplyReleaseImpulse, FName Reason = NAME_None);
-	bool LaunchHeldBallWithVelocity(const FVector& InitialVelocity);
+	bool LaunchHeldBallWithVelocity(const FVector& InitialVelocity, double ValidatedYawOffset = 0.);
 	void DrawAcquisitionDebug(const ABasicBallActor* BestCandidate) const;
 
 	UPROPERTY(Transient)

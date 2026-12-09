@@ -736,13 +736,20 @@ void ATestVehiclePawn::ProcessLaunchRequest(const FVehicleLaunchRequest& Request
 		&& HeldBall->GetControlledBy() == this
 		&& HeldBall->GetBallStateSequence() == Request.ExpectedBallStateSequence;
 	const int32 CurrentFrame = ArcadeMovement ? ArcadeMovement->GetLastPhysicsFrame() : INDEX_NONE;
-	const bool bFramePlausible = !bNetworkPhysicsHistoryActive
+	const bool bRecoilFramePlausible = !bNetworkPhysicsHistoryActive
 		|| (CurrentFrame >= 0 && Request.ServerPhysicsFrame >= CurrentFrame - 60
 			&& Request.ServerPhysicsFrame <= CurrentFrame + 4);
 	FVector RecoilDeltaVelocity = FVector::ZeroVector;
-	// The client frame only diagnoses alignment. It never authorizes or blocks a valid ball launch.
+	// The reported pose can refine bearing only. Possession, launch timing, speed and hits remain authoritative.
+	double AimYawOffset = 0.;
+	if (bMatchingBall && !IsLocallyControlled() && bNetworkPhysicsHistoryActive)
+	{
+		const APlayerState* State = GetPlayerState();
+		AimYawOffset = Request.ValidatePressYaw(CollisionRoot->GetForwardVector(), CollisionRoot->GetPhysicsAngularVelocityInRadians(),
+			CurrentFrame, GetDefault<UPhysicsSettings>()->AsyncFixedTimeStepSize, State ? State->GetPingInMilliseconds() : 0.);
+	}
 	const bool bAccepted = bMatchingBall && BallControl
-		&& BallControl->LaunchHeldBall(RecoilDeltaVelocity);
+		&& BallControl->LaunchHeldBall(RecoilDeltaVelocity, AimYawOffset);
 	if (bNetworkPhysicsHistoryActive && NetworkPhysicsHistory)
 	{
 		FVehicleRecoilAction Action;
@@ -768,11 +775,11 @@ void ATestVehiclePawn::ProcessLaunchRequest(const FVehicleLaunchRequest& Request
 #if !UE_BUILD_SHIPPING
 	if (CVarHALVehicleNetLog.GetValueOnGameThread() > 0)
 	{
-		UE_LOG(LogTemp, Log, TEXT("Vehicle launch %s: %s Seq=%u ClientFrame=%d ReportedServerFrame=%d ActualServerFrame=%d FramePlausible=%d BallSeq=%u"),
+		UE_LOG(LogTemp, Log, TEXT("Vehicle launch %s: %s Seq=%u ClientFrame=%d ReportedServerFrame=%d ActualServerFrame=%d RecoilFramePlausible=%d BallSeq=%u NoseYaw=%.2f PressYawRaw=%d AimOffset=%.2f"),
 			bAccepted ? TEXT("accepted") : TEXT("rejected"), *GetNameSafe(this),
 			Request.LaunchSequence, Request.ClientPhysicsFrame,
-			Request.ServerPhysicsFrame, CurrentFrame, bFramePlausible ? 1 : 0,
-			Request.ExpectedBallStateSequence);
+			Request.ServerPhysicsFrame, CurrentFrame, bRecoilFramePlausible ? 1 : 0,
+			Request.ExpectedBallStateSequence, GetActorForwardVector().Rotation().Yaw, int32(Request.PressedYawCentidegrees), AimYawOffset);
 	}
 #else
 	(void)bAccepted;
@@ -888,6 +895,7 @@ void ATestVehiclePawn::OnLaunchStarted(const FInputActionValue& Value)
 		? ObservedBall->GetBallStateSequence() : 0;
 	if (!HasAuthority() && IsLocallyControlled() && IsValid(ObservedBall) && BallControl)
 	{
+		Request.CapturePressYaw(CollisionRoot->GetForwardVector());
 		FVector Velocity;
 		if (BallControl->GetNormalShotVelocity(Velocity) && ObservedBall->GetBallPresentation()->PredictLocalShot(*this,Request.LaunchSequence,Velocity))
 		{ PredictedShotBall = ObservedBall; }

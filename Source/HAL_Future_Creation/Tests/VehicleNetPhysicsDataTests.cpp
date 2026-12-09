@@ -7,6 +7,40 @@
 #include "Serialization/MemoryWriter.h"
 #include <limits>
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVehicleLaunchPressYawTest, "HAL.FutureCreation.Ball.RemotePressYaw",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FVehicleLaunchPressYawTest::RunTest(const FString&)
+{
+	constexpr int32 HostFrame = 100;
+	constexpr double Step = 1. / 60.;
+	FVehicleLaunchRequest Request;
+	Request.ServerPhysicsFrame = HostFrame + 7;
+	const auto Check = [&](double HostYaw, double Rate, double RTT = 0.)
+	{
+		return Request.ValidatePressYaw(FRotator(0., HostYaw, 0.).Vector(),
+			FVector(0., 0., FMath::DegreesToRadians(Rate)), HostFrame, Step, RTT);
+	};
+	TestEqual(TEXT("Missing bearing falls back"), Check(0., 150.), 0.);
+	Request.CapturePressYaw(FRotator(0., -171., 0.).Vector());
+	TestNearlyEqual(TEXT("A forward turn across 180 uses the pressed bearing"), Check(174., 150.), 15., .001);
+	Request.CapturePressYaw(FRotator(0., 161., 0.).Vector());
+	TestNearlyEqual(TEXT("Right and left use the same validation"), Check(176., -150.), -15., .001);
+	TestEqual(TEXT("Opposite turn falls back"), Check(176., 150.), 0.);
+	TestEqual(TEXT("Stationary body cannot aim independently"), Check(176., 0.), 0.);
+	Request.ServerPhysicsFrame = HostFrame - 5;
+	TestNearlyEqual(TEXT("An older valid press can point behind the current turn"), Check(176., 150.), -15., .001);
+	Request.ServerPhysicsFrame = 1;
+	TestEqual(TEXT("Stale timestamp falls back"), Check(176., 150.), 0.);
+	Request.ServerPhysicsFrame = MAX_int32;
+	TestEqual(TEXT("An unbounded lead falls back even at high ping"), Check(176., -150., 1500.), 0.);
+	Request.ServerPhysicsFrame = HostFrame + 7;
+	Request.CapturePressYaw(FRotator(0., 130., 0.).Vector());
+	TestEqual(TEXT("Impact spin cannot authorize a wide correction"), Check(176., -800.), 0.);
+	Request.CapturePressYaw(FVector::UpVector);
+	TestEqual(TEXT("Vertical nose has no horizontal sample"), Check(0., 0.), 0.);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVehicleNetPhysicsInputValidationTest,
 	"HAL.FutureCreation.Vehicle.PhysicsInput.Validation",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

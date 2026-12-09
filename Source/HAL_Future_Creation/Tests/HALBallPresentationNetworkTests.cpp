@@ -27,6 +27,11 @@ struct FHALBallRelativeNetworkAccess
 	{
 		return Control && Ball && Control->AcquireBall(Ball);
 	}
+	static FVector PredictedLaunchVelocity(const UHALBallPresentationComponent& View)
+	{
+		return View.PendingShot ? FVector(View.PredictedFlight.Velocity) : FVector::ZeroVector;
+	}
+	static const FHALBallFlightSample& ConfirmedFlight(const UHALBallPresentationComponent& View) { return View.AcceptedFlight; }
 };
 
 namespace
@@ -39,12 +44,20 @@ namespace
 		float DriveStart=0, SpawnTime=0; FVector InitialOwn=FVector::ZeroVector;
 		TWeakObjectPtr<ABasicBallActor> OwnBall,RemoteBall;
 		const bool bHomingFacing=FParse::Param(FCommandLine::Get(),TEXT("HALHomingFacing"));
+		const float ClientSteering = FParse::Param(FCommandLine::Get(), TEXT("HALBallMirrorTurn")) ? -.7f : .7f;
 		bool bRequestedDrift=bHomingFacing || FParse::Param(FCommandLine::Get(),TEXT("HALBallDrift"));
 		bool bHandbrakeApplied=false, bLostHeldDisplay=false;
 		double MaxFacingError=0., MaxCarTurn=0., MaxSlipAngle=0.;
 		bool bHeldPhoto=false;
+		int32 HostLagMs = 80;
+		double PressedYaw = 0.;
+		uint32 LaunchStateSequence = 0;
+		bool bCheckedConfirmedAim = false;
 	public:
-		explicit FBallRelativeLiveTest(FAutomationTestBase* T):Test(T){}
+		explicit FBallRelativeLiveTest(FAutomationTestBase* T):Test(T)
+		{
+			FParse::Value(FCommandLine::Get(), TEXT("HALBallLagMs="), HostLagMs);
+		}
 		virtual bool Update() override
 		{
 			if (Complete>0) { return FPlatformTime::Seconds()-Complete>4; }
@@ -81,7 +94,7 @@ namespace
 				if (!HALGameFlow::Permissions(World,Own).bBallControl || !HALGameFlow::Permissions(World,Other).bBallControl
 					|| UHALAbilitySystemComponent::IsActorStunned(Own) || UHALAbilitySystemComponent::IsActorStunned(Other)
 					|| !Own->IsConfigurationValid() || !Other->IsConfigurationValid()) { return false; }
-				FPacketSimulationSettings Lag; Lag.PktLag=80; World->GetNetDriver()->SetPacketSimulationSettings(Lag);
+				FPacketSimulationSettings Lag; Lag.PktLag=HostLagMs; World->GetNetDriver()->SetPacketSimulationSettings(Lag);
 				auto* BallClass=bHomingFacing ? AHALHomingBall::StaticClass() : GetDefault<UHALDebugSettings>()->DefaultBallClass.LoadSynchronous();
 				if (!BallClass) { Test->AddError(TEXT("Missing configured ball class")); return true; }
 				int Index=0;
@@ -141,14 +154,14 @@ namespace
 			if (!bDriving && ((Host && OtherName.Contains(TEXT("Bound"))) || (!Host && OtherName.Contains(TEXT("Drive")))))
 			{
 				bDriving=true; DriveStart=World->GetTimeSeconds(); InitialOwn=Own->GetActorLocation();
-				FHALPresentationTestAccess::SetInput(Own,Host ? -.7f:.7f,1);
+				FHALPresentationTestAccess::SetInput(Own,Host ? -ClientSteering : ClientSteering,1);
 				if (Host) { PC->SetName(TEXT("HAL_BallRDriveH")); }
 			}
 			if (!bDriving) { return false; }
 			const float Elapsed=World->GetTimeSeconds()-DriveStart;
 			if (bRequestedDrift && !bHandbrakeApplied && Elapsed>.6f)
 			{
-				FHALPresentationTestAccess::SetInput(Own,Host ? -.7f:.7f,1,true);
+				FHALPresentationTestAccess::SetInput(Own,Host ? -ClientSteering : ClientSteering,1,true);
 				bHandbrakeApplied=true;
 			}
 			if (bHomingFacing && !bShot)
@@ -202,16 +215,43 @@ namespace
 					UE_LOG(LogTemp,Display,TEXT("HAL held-ball drive: LocalSamples=%u RemoteSamples=%u LostHeldDisplay=%d Handbrake=%d"),
 						Local->GetReceivedSampleCount(),Remote->GetReceivedSampleCount(),bLostHeldDisplay,bHandbrakeApplied);
 				}
-				FHALPresentationTestAccess::SetInput(Own,0);
 				if (bHomingFacing)
 				{
+					FHALPresentationTestAccess::SetInput(Own,0);
 					Test->TestTrue(TEXT("Both held missile noses track their respective cars"),MaxFacingError<2.);
 					Test->TestTrue(TEXT("Driver changed heading and slid across its forward axis"),MaxCarTurn>15. && MaxSlipAngle>8.);
 					Test->AddInfo(FString::Printf(TEXT("Homing held: host=%d max facing error %.2f deg, car turn %.1f, handbrake slip %.1f"),Host,MaxFacingError,MaxCarTurn,MaxSlipAngle));
 					Complete=FPlatformTime::Seconds();
 					return false;
 				}
-				FHALPresentationTestAccess::StartLaunch(Own); bShot=true;
+				PressedYaw = Own->GetActorForwardVector().Rotation().Yaw;
+				LaunchStateSequence = OwnBall->GetBallStateSequence() + 1;
+				const FVector CarVelocity = FHALPresentationTestAccess::Body(Own)->GetPhysicsLinearVelocity();
+				FHALPresentationTestAccess::StartLaunch(Own);
+				if (bRequestedDrift)
+				{
+					const FVector Shot = Host ? FVector(Local->GetFlightSample().Velocity) : FHALBallRelativeNetworkAccess::PredictedLaunchVelocity(*Local);
+					const double Slip = FMath::FindDeltaAngleDegrees(PressedYaw, CarVelocity.Rotation().Yaw);
+					const double Error = FMath::FindDeltaAngleDegrees(PressedYaw, Shot.Rotation().Yaw);
+					Test->AddInfo(FString::Printf(TEXT("Drift shot %s: nose=%.2f slip=%.2f shot=%.2f error=%.2f deg"),
+						Host ? TEXT("authority") : TEXT("owner prediction"), PressedYaw, Slip, Shot.Rotation().Yaw, Error));
+					Test->TestTrue(TEXT("Shot taken while sliding across the nose"), bHandbrakeApplied && FMath::Abs(Slip) > 5. && CarVelocity.Size2D() > 100.);
+					Test->TestTrue(TEXT("Initial shot travels along the nose while drifting"), Shot.Size2D() > 100. && FMath::Abs(Error) < .1);
+				}
+				FHALPresentationTestAccess::SetInput(Own,0);
+				bShot=true;
+			}
+			if (bShot && bRequestedDrift && !Host && !bCheckedConfirmedAim)
+			{
+				const auto& Sample = FHALBallRelativeNetworkAccess::ConfirmedFlight(*Local);
+				if (Sample.Segment == 1 && Sample.StateSequence == LaunchStateSequence)
+				{
+					const double ConfirmedYaw = FVector(Sample.Velocity).Rotation().Yaw;
+					const double Error = FMath::FindDeltaAngleDegrees(PressedYaw, ConfirmedYaw);
+					Test->AddInfo(FString::Printf(TEXT("Drift shot owner confirmation: press=%.2f server=%.2f error=%.3f deg"), PressedYaw, ConfirmedYaw, Error));
+					Test->TestTrue(TEXT("The accepted server shot follows the client nose at press"), FMath::Abs(Error) < .1);
+					bCheckedConfirmedAim = true;
+				}
 			}
 			const auto ReleaseDisplayed = [](const UHALBallPresentationComponent& View, const ABasicBallActor& Ball)
 			{
@@ -222,10 +262,11 @@ namespace
 				&& (Host || (ReleaseDisplayed(*Local,*OwnBall.Get()) && ReleaseDisplayed(*Remote,*RemoteBall.Get()))))
 			{
 				Test->TestTrue(TEXT("Both ball physics roots remain alive after launch"),OwnBall->GetPhysicsRoot()->IsSimulatingPhysics() && RemoteBall->GetPhysicsRoot()->IsSimulatingPhysics());
+				if (bRequestedDrift && !Host) { Test->TestTrue(TEXT("Received the initial authoritative flight of the client's shot"), bCheckedConfirmedAim); }
 				if (!Host) { Test->TestEqual(TEXT("Only an active confirmed flight owns the released mesh"),OwnBall->GetVisualMesh()->IsUsingAbsoluteLocation(),Local->GetVisualMode()==EHALBallVisualMode::Flight); }
-				UE_LOG(LogTemp,Display,TEXT("HAL BallRelative smoke: Host=%d Complete=1 OwnSamples=%u RemoteSamples=%u OwnRelativeFrames=%u RemoteRelativeFrames=%u Resimulations=%d HostOutgoingLag=80ms"),
+				UE_LOG(LogTemp,Display,TEXT("HAL BallRelative smoke: Host=%d Complete=1 OwnSamples=%u RemoteSamples=%u OwnRelativeFrames=%u RemoteRelativeFrames=%u Resimulations=%d HostOutgoingLag=%dms"),
 					Host,Host ? Local->GetPublishedSampleCount():Local->GetReceivedSampleCount(),Host ? Remote->GetPublishedSampleCount():Remote->GetReceivedSampleCount(),
-					Local->GetRelativeDisplayFrames(),Remote->GetRelativeDisplayFrames(),Own->FindComponentByClass<UArcadeVehicleMovementComponent>()->GetResimulationRunCount());
+					Local->GetRelativeDisplayFrames(),Remote->GetRelativeDisplayFrames(),Own->FindComponentByClass<UArcadeVehicleMovementComponent>()->GetResimulationRunCount(),HostLagMs);
 				Complete=FPlatformTime::Seconds();
 			}
 			return false;

@@ -69,6 +69,15 @@ struct HAL_FUTURE_CREATION_API FVehicleLaunchRequest
 	UPROPERTY()
 	int32 ServerPhysicsFrame = INDEX_NONE;
 
+	/** Horizontal chassis yaw at press in 0.01 degrees. Values outside [-18000,18000] mean no bearing. */
+	UPROPERTY()
+	int16 PressedYawCentidegrees = MIN_int16;
+
+	void CapturePressYaw(const FVector& Forward);
+	/** Returns a bounded offset from the authority nose, or zero if the observation is incompatible with its turn. */
+	double ValidatePressYaw(const FVector& Forward, const FVector& AngularVelocityRad, int32 AuthorityFrame,
+		double PhysicsStepSeconds, double PingMilliseconds) const;
+
 	/** Ball identity and possession epoch observed on press; the server verifies both against its own held ball. */
 	UPROPERTY()
 	TObjectPtr<ABasicBallActor> ExpectedBall;

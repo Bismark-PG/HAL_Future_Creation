@@ -1,5 +1,10 @@
 # HAL Future Creation：项目状态与接续入口
 
+**2026-12-09　漂移发球按玩家按键时看到的车头瞄准。** 侧滑仍计入球速，水平出射方向随车头。Host 用车辆实际转动验证远端玩家的按键朝向，负责球权、出球和命中。超出合理转角时按 Host 车头出球。追踪导弹起飞和无目标陨石的落点也使用校验后的方向。[发射与联机瞄准规则](Networking/MVPB_ControlledBall_RelativePresentation_CN_v0.1.md#高速发射与弹飞)
+
+- Editor 构建和 20 项回归通过，覆盖漂移、倒车、空中出球、无效朝向回退、后坐、导弹起飞和陨石落点。
+- 本机双端直连和 Host 出站增加 80 毫秒时，左右漂移发球均通过。客户端按键朝向与服务器确认弹道的偏差均小于 0.01°。
+
 **2026-12-09　选车后可以用双卡动画比较两种手柄模式。** `WBP_GF_Room` 通过 `Driving Mode Select Class` 打开独立弹窗 `WBP_GF_DrivingModeSelect`。两张卡同步演示车头朝下时向右推杆的不同走向。确认后按本地选择进入练习，取消会保留原车型和已存模式，并将焦点还给选车页。[驾驶流程与动画规格](Networking/Room_VehicleSelection_Practice_Match_Construction_CN_v0.2.md#正式版手柄驾驶模式选择)
 
 - Editor 编译、双蓝图重载和八项回归通过。两端可同时播放 2.5 秒循环动画。

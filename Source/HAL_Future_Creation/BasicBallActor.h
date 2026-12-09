@@ -139,7 +139,7 @@ public:
 	bool UsesFlightGravity() const { return bAuthoredGravityEnabled; }
 	virtual bool AllowsAutomaticPickup() const { return true; }
 	bool BeginControl(AActor* NewHolder, const FHALBallCaptureStart& Start = {});
-	bool LaunchFromControl(AActor* ExpectedHolder, AActor* NewLauncher, const FVector& InitialVelocity);
+	bool LaunchFromControl(AActor* ExpectedHolder, AActor* NewLauncher, const FVector& InitialVelocity, double ValidatedYawOffset = 0.);
 	bool LaunchFreeFromBattleTop(AActor* NewLauncher, const FVector& InitialVelocity);
 	bool LaunchFreeFromVehicleSkill(AActor* NewLauncher, const FVector& InitialVelocity);
 	/** Narrow authority capability: only the tornado's current accepted contact may call this. */
@@ -177,7 +177,7 @@ protected:
 	/** Pure presentation; called on authority and when the charge snapshot replicates. */
 	UFUNCTION(BlueprintImplementableEvent, Category="Ball|Electric") void OnElectricChargeChanged(bool bCharged);
 	/** Called once after a formal shot has captured its source. False keeps the ball with its current holder. */
-	virtual bool DeliverLaunch(const FHALAttackSourceSnapshot& Attack, AActor* Launcher, const FVector& Velocity, const AActor* FrameSource);
+	virtual bool DeliverLaunch(const FHALAttackSourceSnapshot& Attack, AActor* Launcher, const FVector& Velocity, const AActor* FrameSource, double ValidatedYawOffset);
 	virtual void OnAuthorityBallStateChanged(EBasicBallState Previous) {}
 	virtual void ResolveLaunchedContact(AActor* OtherActor, UPrimitiveComponent* OtherComponent, FVector NormalImpulse, const FHitResult& Hit);
 	virtual void OnAcceptedVehicleHit();
@@ -244,7 +244,7 @@ private:
 	void OnRep_BallRepState();
 
 	void CommitRepState(const FBallRepState& NewState, const AActor* PhysicsFrameSource);
-	bool CommitLaunch(AActor* NewLauncher, const FVector& InitialVelocity, const AActor* FrameSource);
+	bool CommitLaunch(AActor* NewLauncher, const FVector& InitialVelocity, const AActor* FrameSource, double ValidatedYawOffset = 0.);
 	void ApplyReplicatedPresentation();
 	void SyncBallEffects();
 	void StopControlledPresentation();

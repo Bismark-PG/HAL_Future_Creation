@@ -63,7 +63,7 @@ public:
 	const UHALHomingBallDefinition* GetHomingType() const { return Cast<UHALHomingBallDefinition>(Definition); }
 protected:
 	virtual UHALSpecialBallDefinition* DefaultType() const override;
-	virtual bool DeliverLaunch(const FHALAttackSourceSnapshot& Attack, AActor* Launcher, const FVector& Velocity, const AActor* FrameSource) override;
+	virtual bool DeliverLaunch(const FHALAttackSourceSnapshot& Attack, AActor* Launcher, const FVector& Velocity, const AActor* FrameSource, double ValidatedYawOffset) override;
 	virtual void OnAuthorityBallStateChanged(EBasicBallState Previous) override;
 	virtual void UpdateFlightMovement() override;
 	virtual bool ApplyContact(AActor* Other, const FVector& Origin, const FVector& Normal, const FVector& Travel) override;

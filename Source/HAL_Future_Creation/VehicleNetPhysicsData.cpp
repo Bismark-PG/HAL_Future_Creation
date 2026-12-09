@@ -5,6 +5,41 @@
 
 #include "Serialization/Archive.h"
 
+namespace
+{
+	// A nearly vertical chassis has no stable horizontal bearing for the aim marker.
+	constexpr double MinAimProjectionSquared = .25 * .25;
+}
+
+void FVehicleLaunchRequest::CapturePressYaw(const FVector& Forward)
+{
+	PressedYawCentidegrees = Forward.SizeSquared2D() >= MinAimProjectionSquared
+		? int16(FMath::RoundToInt(Forward.Rotation().Yaw * 100.)) : MIN_int16;
+}
+
+double FVehicleLaunchRequest::ValidatePressYaw(const FVector& Forward, const FVector& AngularVelocityRad,
+	int32 AuthorityFrame, double PhysicsStepSeconds, double PingMilliseconds) const
+{
+	if (FMath::Abs(int32(PressedYawCentidegrees)) > 18000 || ServerPhysicsFrame <= 0 || AuthorityFrame < 0
+		|| !(PhysicsStepSeconds > 0.) || Forward.SizeSquared2D() < MinAimProjectionSquared) { return 0.; }
+
+	// The request names the scheduled recoil frame, one physics step after the sampled press.
+	const double FrameTime = (double(ServerPhysicsFrame) - 1. - AuthorityFrame) * PhysicsStepSeconds;
+	// Allow the ordinary physics prediction lead (8 fixed steps) and measured one-way transit, up to 200 ms.
+	const double MaxSkewSeconds = FMath::Min(.2, 8. * PhysicsStepSeconds + FMath::Max(0., PingMilliseconds) * .0005);
+	if (FMath::Abs(FrameTime) > MaxSkewSeconds) { return 0.; }
+
+	const double Offset = FMath::FindDeltaAngleDegrees(Forward.Rotation().Yaw, PressedYawCentidegrees * .01);
+	const FVector ForwardRate = FVector::CrossProduct(AngularVelocityRad, Forward);
+	const double YawRate = FMath::RadiansToDegrees(FVector::CrossProduct(Forward, ForwardRate).Z / Forward.SizeSquared2D());
+	const double ExpectedTurn = YawRate * FrameTime;
+	// Account for two ticks between the physics pose and the drawn frame, even when the angle wraps at 180.
+	const double Tolerance = FMath::Min(8., 1. + FMath::Abs(YawRate) * 2. * PhysicsStepSeconds);
+	const bool bReachable = FMath::IsWithinInclusive(Offset, FMath::Min(0., ExpectedTurn) - Tolerance,
+		FMath::Max(0., ExpectedTurn) + Tolerance);
+	return bReachable && FMath::Abs(Offset) <= 40. ? Offset : 0.;
+}
+
 void FVehiclePhysicsHistoryInput::ApplyData(UActorComponent* NetworkComponent) const
 {
 	if (UArcadeVehicleMovementComponent* Movement = Cast<UArcadeVehicleMovementComponent>(NetworkComponent))

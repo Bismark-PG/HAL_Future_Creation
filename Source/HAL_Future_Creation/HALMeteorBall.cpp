@@ -69,10 +69,10 @@ ATestVehiclePawn* ChooseMeteorOpponent(const AActor& Launcher, const FHALAttackS
 	return Chosen;
 }
 
-bool FindUntargetedGround(const AActor& Launcher, const UHALMeteorBallDefinition& Type, FVector& Ground)
+bool FindUntargetedGround(const AActor& Launcher, const UHALMeteorBallDefinition& Type, double ValidatedYawOffset, FVector& Ground)
 {
 	const FVector Origin = Launcher.GetActorLocation();
-	const FVector Forward = FRotator(0., Launcher.GetActorRotation().Yaw, 0.).Vector();
+	const FVector Forward = FRotator(0., Launcher.GetActorRotation().Yaw + ValidatedYawOffset, 0.).Vector();
 	// Keep a stationary launcher's chassis outside the blast, even when the arena edge shortens the shot.
 	const float Nearest = Type.DamageRadius + Launcher.GetSimpleCollisionRadius() + 1.f;
 	const float Preferred = FMath::Max(Type.UntargetedDistance, Nearest);
@@ -119,13 +119,13 @@ UHALSpecialBallDefinition* AHALMeteorBall::DefaultType() const
 	return GetDefault<UHALMatchBallSettings>()->MeteorBallType.LoadSynchronous();
 }
 
-bool AHALMeteorBall::DeliverLaunch(const FHALAttackSourceSnapshot& Attack, AActor* Launcher, const FVector&, const AActor*)
+bool AHALMeteorBall::DeliverLaunch(const FHALAttackSourceSnapshot& Attack, AActor* Launcher, const FVector&, const AActor*, double ValidatedYawOffset)
 {
 	auto* Type = Cast<UHALMeteorBallDefinition>(Definition);
 	if (!HasAuthority() || GetNetMode() == NM_Client || !Type || !IsValid(Launcher) || bConsumed) { return false; }
 	FVector Ground;
 	ATestVehiclePawn* Target = ChooseMeteorOpponent(*Launcher, Attack, Ground);
-	if (!Target && !FindUntargetedGround(*Launcher, *Type, Ground))
+	if (!Target && !FindUntargetedGround(*Launcher, *Type, ValidatedYawOffset, Ground))
 	{
 		UE_LOG(LogHALMeteorBall, Log, TEXT("Untargeted shot dispersed: no safe ground ahead of %s"), *Launcher->GetName());
 		Expire();

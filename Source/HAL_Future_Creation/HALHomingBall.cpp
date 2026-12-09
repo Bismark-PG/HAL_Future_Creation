@@ -117,13 +117,13 @@ void AHALHomingBall::BeginPlay()
 	}
 }
 
-bool AHALHomingBall::DeliverLaunch(const FHALAttackSourceSnapshot& Attack, AActor* Launcher, const FVector& Velocity, const AActor* FrameSource)
+bool AHALHomingBall::DeliverLaunch(const FHALAttackSourceSnapshot& Attack, AActor* Launcher, const FVector& Velocity, const AActor* FrameSource, double ValidatedYawOffset)
 {
 	const auto* Type = GetHomingType();
 	if (!HasAuthority() || !IsValid(Launcher) || !Type || bConsumed) { return false; }
-	const FVector Forward = VehicleLaunchDirection(*Launcher);
+	const FVector Forward = VehicleLaunchDirection(*Launcher).RotateAngleAxis(ValidatedYawOffset, FVector::UpVector);
 	const FVector Direction = GetBallState() == EBasicBallState::Controlled ? Forward : Velocity.GetSafeNormal2D(UE_SMALL_NUMBER, Forward);
-	if (!Super::DeliverLaunch(Attack, Launcher, Direction * Type->InitialSpeed, FrameSource)) { return false; }
+	if (!Super::DeliverLaunch(Attack, Launcher, Direction * Type->InitialSpeed, FrameSource, 0.)) { return false; }
 	Heading = Direction;
 	Flight.Started = LastUpdate = ServerNow();
 	Flight.Target = NearestOpponent(*Launcher, Attack);

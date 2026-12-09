@@ -475,15 +475,20 @@ bool FHALHomingBallTest::RunTest(const FString&)
 		Ball->PreInitializeComponents(); Ball->DispatchBeginPlay();
 		return Ball;
 	};
-	auto Fire = [&](AHALHomingBall* Ball)
+	auto Fire = [&](AHALHomingBall* Ball, double AimYawOffset = 0.)
 	{
-		return Ball->BeginControl(Shooter) && Ball->LaunchFromControl(Shooter,Shooter,FVector(3000,490,100));
+		return Ball->BeginControl(Shooter) && Ball->LaunchFromControl(Shooter,Shooter,FVector(3000,490,100), AimYawOffset);
 	};
 	auto Advance = [&](AHALHomingBall* Ball, float Dt)
 	{
 		F.World->TimeSeconds += Dt;
 		Ball->UpdateFlightMovement();
 	};
+	auto* Aimed = Spawn();
+	if (!TestTrue(TEXT("A validated drift bearing releases the missile"), Fire(Aimed, 15.))) { return false; }
+	TestTrue(TEXT("The missile starts on the accepted bearing at its configured speed"),
+		Aimed->GetPhysicsRoot()->GetPhysicsLinearVelocity().Equals(FRotator(0., 15., 0.).Vector() * Type->InitialSpeed, 1.));
+	Aimed->Destroy();
 	auto* Lonely = Spawn();
 	F.World->TimeSeconds += Type->FreeLifeSeconds*.60f;
 	const float Remaining = Lonely->RemainingFreeSeconds();
@@ -733,7 +738,7 @@ IMPLEMENT_COMPLEX_AUTOMATION_TEST(FHALUntargetedMeteorTest, "HAL.FutureCreation.
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 void FHALUntargetedMeteorTest::GetTests(TArray<FString>& Names, TArray<FString>& Commands) const
 {
-	Names = {TEXT("ClearDeck"), TEXT("ShortDeck"), TEXT("NoSafeGround")};
+	Names = {TEXT("ClearDeck"), TEXT("ShortDeck"), TEXT("NoSafeGround"), TEXT("PressedBearing")};
 	Commands = Names;
 }
 bool FHALUntargetedMeteorTest::RunTest(const FString& Scenario)
@@ -746,6 +751,7 @@ bool FHALUntargetedMeteorTest::RunTest(const FString& Scenario)
 	Shooter->SetActorRotation(FRotator(0,90,0), ETeleportType::TeleportPhysics);
 	const bool bNoGround = Scenario == TEXT("NoSafeGround");
 	const bool bShort = Scenario == TEXT("ShortDeck");
+	const double AimYawOffset = Scenario == TEXT("PressedBearing") ? 15. : 0.;
 	const float SafeDistance = Type->DamageRadius + Shooter->GetSimpleCollisionRadius() + 1.f;
 	const float Preferred = FMath::Max(Type->UntargetedDistance, SafeDistance);
 	const float DeckAhead = bNoGround ? SafeDistance * .65f : bShort ? (SafeDistance + Preferred) * .5f + 2.f : Preferred + 500.f;
@@ -753,7 +759,7 @@ bool FHALUntargetedMeteorTest::RunTest(const FString& Scenario)
 	auto* Ball = F->World->SpawnActor<AHALMeteorBall>(Origin + FVector(0,250,20), FRotator::ZeroRotator);
 	Ball->PreInitializeComponents(); Ball->DispatchBeginPlay();
 	if (!TestTrue(TEXT("Solo holder can fire the meteor"), Ball->BeginControl(Shooter)
-		&& Ball->LaunchFromControl(Shooter,Shooter,FVector(1100,3000,40)))) { return false; }
+		&& Ball->LaunchFromControl(Shooter,Shooter,FVector(1100,3000,40), AimYawOffset))) { return false; }
 	TestTrue(TEXT("The shot spends the held ball"), Ball->IsActorBeingDestroyed());
 	TestFalse(TEXT("A repeat input cannot spend it again"), Ball->LaunchFromControl(Shooter,Shooter,FVector(0,3000,0)));
 	TActorIterator<AHALMeteorStrike> It(F->World);
@@ -774,9 +780,10 @@ bool FHALUntargetedMeteorTest::RunTest(const FString& Scenario)
 	const auto& State = Strike->GetStrikeState();
 	const FVector Ground = State.Ground;
 	TestTrue(TEXT("Ground warning starts on launch without a vehicle marker"), State.bGroundTargeted && !State.Target);
-	TestTrue(TEXT("Ground follows chassis yaw on the drive surface"), FMath::IsNearlyEqual(Ground.X,Origin.X,1.)
-		&& FMath::IsNearlyZero(Ground.Z,1.) && Ground.Y > Origin.Y);
-	const double Distance = Ground.Y - Origin.Y;
+	const FVector ExpectedHeading = FRotator(0., 90. + AimYawOffset, 0.).Vector();
+	TestTrue(TEXT("Ground follows the accepted heading on the drive surface"),
+		(Ground - Origin).GetSafeNormal2D().Equals(ExpectedHeading, .001) && FMath::IsNearlyZero(Ground.Z,1.));
+	const double Distance = FVector::Dist2D(Ground, Origin);
 	TestTrue(TEXT("Fits inside the deck outside initial self damage"), Distance >= SafeDistance - .2 && Distance <= DeckAhead);
 	TestTrue(TEXT("Uses the DA distance unless the deck ends first"), bShort ? Distance < Preferred : FMath::IsNearlyEqual(Distance, double(Preferred), 1.));
 	Shooter->SetActorRotation(FRotator(0,-90,0), ETeleportType::TeleportPhysics);

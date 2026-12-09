@@ -139,16 +139,25 @@ bool UBallControlComponent::GetControlTargetWorldTransform(FTransform& OutTransf
 bool UBallControlComponent::GetNormalShotVelocity(FVector& OutVelocity) const
 {
 	if (!VehicleBody || UHALBattleTopComponent::IsActiveOn(GetOwner()) || UHALBullChargeComponent::IsActiveOn(GetOwner())) { return false; }
-	OutVelocity = VehicleBody->GetPhysicsLinearVelocity() + VehicleBody->GetForwardVector().GetSafeNormal() * LaunchSpeedIncrement;
+	const FVector Forward = VehicleBody->GetForwardVector();
+	OutVelocity = VehicleBody->GetPhysicsLinearVelocity() + Forward * LaunchSpeedIncrement;
+	const FVector Heading = Forward.GetSafeNormal2D();
+	if (!Heading.IsZero())
+	{
+		// Drift contributes speed. The horizontal chassis heading sets the shot bearing.
+		const double HorizontalSpeed = OutVelocity.Size2D();
+		OutVelocity.X = Heading.X * HorizontalSpeed;
+		OutVelocity.Y = Heading.Y * HorizontalSpeed;
+	}
 	return true;
 }
 
-bool UBallControlComponent::LaunchHeldBall(FVector& OutRecoilDeltaVelocity)
+bool UBallControlComponent::LaunchHeldBall(FVector& OutRecoilDeltaVelocity, double ValidatedYawOffset)
 {
 	OutRecoilDeltaVelocity = FVector::ZeroVector;
 	FVector Velocity;
-	if (!GetNormalShotVelocity(Velocity) || !LaunchHeldBallWithVelocity(Velocity)) { return false; }
-	OutRecoilDeltaVelocity = CalculateRecoilDeltaVelocity();
+	if (!GetNormalShotVelocity(Velocity) || !LaunchHeldBallWithVelocity(Velocity, ValidatedYawOffset)) { return false; }
+	OutRecoilDeltaVelocity = CalculateRecoilDeltaVelocity().RotateAngleAxis(ValidatedYawOffset, FVector::UpVector);
 	return true;
 }
 
@@ -170,7 +179,7 @@ bool UBallControlComponent::LaunchWaterJetHeldBall(AHALWaterCannon& Source, ABas
 		&& !Velocity.ContainsNaN() && !Velocity.IsNearlyZero() && LaunchHeldBallWithVelocity(Velocity);
 }
 
-bool UBallControlComponent::LaunchHeldBallWithVelocity(const FVector& InitialVelocity)
+bool UBallControlComponent::LaunchHeldBallWithVelocity(const FVector& InitialVelocity, double ValidatedYawOffset)
 {
 	if(UHALHookComponent::BlocksActionsOn(GetOwner())) { return false; }
 	AActor* Owner = GetOwner();
@@ -189,7 +198,7 @@ bool UBallControlComponent::LaunchHeldBallWithVelocity(const FVector& InitialVel
 
 	ABasicBallActor* BallToLaunch = HeldBall;
 	ReleaseConstraint();
-	if (!BallToLaunch->LaunchFromControl(Owner, Owner, InitialVelocity))
+	if (!BallToLaunch->LaunchFromControl(Owner, Owner, InitialVelocity, ValidatedYawOffset))
 	{
 		ConfigureConstraint(BallToLaunch);
 		return false;

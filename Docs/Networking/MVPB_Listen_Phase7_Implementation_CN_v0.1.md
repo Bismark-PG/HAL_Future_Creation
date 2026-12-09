@@ -7,7 +7,7 @@
 - 发射仍是一次按键边沿，不进入连续驾驶输入历史。`LaunchSequence` 是 Pawn 内单调序号；服务器只处理新序号。客户端同时提交已观察到的球 `StateSequence`、本地物理帧和估算的服务器物理帧。服务器用当前真实 `HeldBall`、Holder 和球序号决定是否允许发射；客户端位置、方向、力度和声称的命中结果均不能授权发射。球权快照仍是唯一玩法状态来源，不在车辆上复制第二份持球指针。
 - `UBallControlComponent::CalculateRecoilDeltaVelocity` 复用既有 DA 调好的 `BaseRecoilDeltaSpeed`、`MovingRecoilFraction`、`MaxRecoilDeltaSpeed`，客户端本地预测与服务器接受时采用同一计算。发射成功时，服务器立即提交球的权威状态和初速度；反作用力交给车辆 Network Physics Action 在物理线程执行。没有 Network Physics 历史的单机路径继续使用原来的下一物理步队列。不修改任何车辆／球的 Data Asset 数值。
 - 持球客户端按键时，仅在已收到**唯一且有效**的 `Controlled + Holder=this` 快照、并已取得 Network Physics 物理帧偏移时，向自己的车辆历史排入一次预测反作用力。服务器收到 RPC 后排入一次权威 Action；即使拒绝，也排入零反作用力 Action，并向拥有客户端发回接受／拒绝回执。客户端的 Action 使用 `PredictedAutonomousOnly`：其预测冲量不会作为服务器指令上报。远端车辆不执行此本地动作，继续显示服务器物理复制。
-- 客户端上报的物理帧只用于诊断时序，不用于要求服务器回滚过去的物理帧，也不替代球权验证。服务器在当前可执行帧施加权威反作用力；网络延迟使客户端预测帧与服务器执行帧不同，差异由 Network Physics 权威状态及重模拟消化。这一点需要实际测试确认观感，不能仅由编译证明。`hal.VehicleNetLog 1` 可查看请求、球序号、帧偏差、接受／拒绝及客户端回执；结束后设回 `0`。
+- 服务器在当前可执行帧处理球权和反作用力。2026-12-09 起，按键帧也参与水平瞄准校验，Host 用自身角速度和帧差核对客户端看到的车头方向。Network Physics 负责反作用力的权威同步和重模拟。`hal.VehicleNetLog 1` 可查看请求、球序号、帧差、朝向修正及客户端回执，结束后设回 `0`。[当前瞄准规则](MVPB_ControlledBall_RelativePresentation_CN_v0.1.md#高速发射与弹飞)
 - 目前没有客户端权威球轨迹或另一个本地假球。真实球发射和命中仍等服务器确认，避免复制出两套可碰撞球。现有输入触发的即时车辆反作用力是本阶段的首个本地反馈；额外的非权威 VFX／音效接线须经团队实际手感测试后决定。
 
 ## Unreal Editor 接线

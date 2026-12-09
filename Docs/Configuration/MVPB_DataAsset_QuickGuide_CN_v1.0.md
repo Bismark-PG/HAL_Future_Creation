@@ -31,7 +31,7 @@
 | 转向与手刹旋转 | 玩家 → Movement.Steering | SteeringAngularAcceleration、FullSteeringSpeed、手刹转向倍率与 Yaw 阻尼 |
 | 顶墙时转出 | 玩家 → Movement.WallEscape | 低速组合输入下的离墙辅助；ExitSpeed 必须 ≥ EnterSpeed |
 | 控球范围、跟随稳定性 | 玩家 → BallControl.Acquisition / Control | 获取半径/检查间隔、控球距离、位置/速度约束强度与最大力 |
-| 球的发射速度、车辆后坐 | 玩家 → BallControl.Launch | LaunchSpeedIncrement 叠加于车辆速度；Base/MaxRecoilDeltaSpeed 管后坐范围，Max 必须 ≥ Base |
+| 球的发射速度、车辆后坐 | 玩家 → BallControl.Launch | LaunchSpeedIncrement 与车速共同决定球速，漂移中普通发射的水平方向跟随车头。Base/MaxRecoilDeltaSpeed 管后坐范围，Max 必须 ≥ Base |
 | 多强的冲击会脱球、基础冲击抗性 | 玩家／木桩 → Impact | TieredV1下用MinimumDropTier／DropOnImpact与TierReduction；规则脱球比较实际档位，不使用旧原始冲量阈值 |
 | 脱球后的重捕等待／球弹出 | 玩家 → BallControl.ForcedRelease | DropReacquireLockDuration、DropBallImpulse／DropBallUpwardImpulse；旧DropCollisionImpulseThreshold只供Legacy路径 |
 | 初始生命值 | 玩家或木桩 → Health.Health.MaxHP | 下次启动玩法的初始/最大 HP，不直接编辑当前 HP |
