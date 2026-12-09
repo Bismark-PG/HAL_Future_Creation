@@ -12,6 +12,8 @@
 
 配套素材位于 `/Game/UI/Materials/MapLoadingText`：`T_UI_MAP_Shape` 保存原轮廓，`T_UI_MAP_Progress` 保存逐笔时间，`M_UI_MAP_Reveal` 是包含 `Progress`、`TextColor` 参数的 UI 半透明材质。两张贴图均为 816×619 的线性灰度图，无 mip 和运行时串流。遮罩与当前 Barlow Condensed 字体、字重、字号及 MAP 显示区域配套；改变这些 MAP 属性时需更新配套素材，不提供任意文本的自动笔顺识别。
 
+Progress 源 PNG 的新版笔顺采用允许重叠的完整笔画覆盖区，重叠处按最早显现时间合成。M 的两条斜笔沿原 V 形展开，A 的双腿及 P 的竖干在后续横梁／弧环出现前保持完整，笔端为平直截口，连接处没有预留的三角插入。原 Shape 不变。此次只覆盖源 PNG，UE 中的 Progress 贴图重导入及新版实际播放尚待完成；下文已有播放验证对应原 UE 贴图。
+
 | 表现属性 | 默认值 | 含义 |
 |---|---|---|
 | Map Draw Seconds | 1.8 秒 | 九段 MAP 的总绘制时长 |
