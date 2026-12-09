@@ -107,10 +107,24 @@ FText UHALPracticeRoomWidget::DrivingOptionLabel() const
 	auto* Driving = UHALDrivingControls::For(GetOwningPlayer());
 	return Driving ? Driving->OptionLabel() : FText::GetEmpty();
 }
+bool UHALPracticeRoomWidget::CanChangeDrivingOption() const
+{
+	const auto* Driving = UHALDrivingControls::For(GetOwningPlayer());
+	return Driving && Driving->CanChangeMode();
+}
+void UHALPracticeRoomWidget::RefreshDrivingOption()
+{
+	if (DrivingOptionButton) { DrivingOptionButton->SetIsEnabled(CanChangeDrivingOption()); }
+	if (DrivingOptionText)
+	{
+		const FText Label = DrivingOptionLabel();
+		if (!DrivingOptionText->GetText().EqualTo(Label)) { DrivingOptionText->SetText(Label); }
+	}
+}
 void UHALPracticeRoomWidget::ToggleDrivingOption()
 {
 	if (auto* Driving = UHALDrivingControls::For(GetOwningPlayer())) { Driving->Toggle(); }
-	if (DrivingOptionText) { DrivingOptionText->SetText(DrivingOptionLabel()); }
+	RefreshDrivingOption();
 }
 void UHALPracticeRoomWidget::AddDrivingOptionToMenu()
 {
@@ -152,9 +166,10 @@ void UHALPracticeRoomWidget::AddDrivingOptionToMenu()
 	}
 	else { DrivingOptionText = Cast<UTextBlock>(Button->GetContent()); }
 	DrivingOptionMenu = Menu;
+	DrivingMenuResumeButton = Resume;
 	DrivingOptionButton = Button;
 	Button->OnClicked.AddUniqueDynamic(this,&ThisClass::ToggleDrivingOption);
-	if (DrivingOptionText) { DrivingOptionText->SetText(DrivingOptionLabel()); }
+	RefreshDrivingOption();
 }
 void UHALPracticeRoomWidget::NativeDestruct()
 {
@@ -252,6 +267,7 @@ TSharedRef<SWidget> UHALPracticeRoomWidget::RebuildWidget()
 	AddAction(TEXT("RESUME"),FSimpleDelegate::CreateUObject(this,&ThisClass::ResumeDriving),TAttribute<bool>::CreateLambda([this]{ return CanResume(); }));
 	const auto ToggleDrive = FSimpleDelegate::CreateUObject(this,&ThisClass::ToggleDrivingOption);
 	auto DriveButton = SNew(SButton).Text_UObject(this,&ThisClass::DrivingOptionLabel)
+		.IsEnabled_UObject(this,&ThisClass::CanChangeDrivingOption)
 		.OnClicked_Lambda([ToggleDrive]{ ToggleDrive.ExecuteIfBound(); return FReply::Handled(); });
 	RegisterMenuControl(DriveButton,ToggleDrive);
 	Actions->AddSlot().AutoHeight().Padding(0,4)[DriveButton];

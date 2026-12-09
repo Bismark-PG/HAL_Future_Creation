@@ -167,6 +167,7 @@ private:
 	bool bUIOnlyBeforeTuner = false;
 #endif
 	void HandleRoomMenuTab();
+	void TogglePracticeDrivingMode();
 	void OpenLocalDrivingMenu();
 	void CloseLocalDrivingMenu(bool bRestoreInput);
 	UPROPERTY(Transient) TObjectPtr<class UHALDrivingMenuWidget> LocalDrivingMenu;

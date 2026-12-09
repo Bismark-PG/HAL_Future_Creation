@@ -20,6 +20,7 @@ public:
 protected:
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
+	UPROPERTY(meta=(BindWidget)) TObjectPtr<UTextBlock> GuideTitle;
 	UPROPERTY(meta=(BindWidget)) TObjectPtr<UTextBlock> SteeringLabel;
 	UPROPERTY(meta=(BindWidget)) TObjectPtr<UTextBlock> SteeringKeys;
 	UPROPERTY(meta=(BindWidget)) TObjectPtr<UTextBlock> PedalKeys;
@@ -33,11 +34,16 @@ protected:
 private:
 	UFUNCTION() void RefreshBindings();
 	void DeviceChanged(EHALInputHintDevice Device);
+	void DrivingModeChanged(bool bScreen);
+	void EndModeHighlight();
 	TWeakObjectPtr<ATestVehiclePawn> Driver;
 	TWeakObjectPtr<UHALVehicleCatalog> Catalog;
 	TWeakObjectPtr<UEnhancedInputLocalPlayerSubsystem> Inputs;
 	TWeakObjectPtr<UHALInputHintSubsystem> HintSource;
 	FDelegateHandle DeviceHandle;
+	FText GuideTitleText;
+	FSlateColor GuideTitleColor;
+	FTimerHandle ModeHighlightTimer;
 	FName VehicleId;
 	bool bScreenDriving = false;
 };

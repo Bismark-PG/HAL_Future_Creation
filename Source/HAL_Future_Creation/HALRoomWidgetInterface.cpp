@@ -150,11 +150,12 @@ void UHALPracticeRoomWidget::DeliverRoomView(const FHALRoomView& View)
 {
 	// Let the existing Blueprint decide its visibility afresh, then apply the exclusive MatchFlow mask.
 	RestoreResultsSiblings(); ReceiveRoomView(View); ApplyRoomPresentation(View);
+	if (View.bMenuVisible) { RefreshDrivingOption(); }
 	// The authored pre-match menu is a plain UserWidget. Its Blueprint only shows it during practice.
 	if (DrivingOptionMenu && !LocalMenuScreen && View.bRoomAvailable && View.Phase == EHALRoomPhase::Playing)
 	{
 		DrivingOptionMenu->SetVisibility(View.bMenuVisible ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
-		if (View.bMenuVisible) { SetMenuFocusTarget(DrivingOptionButton); }
+		if (View.bMenuVisible) { SetMenuFocusTarget(DrivingMenuResumeButton); }
 	}
 	UpdateSelectionPreviewDetail(View);
 }

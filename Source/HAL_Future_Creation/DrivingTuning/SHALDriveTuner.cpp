@@ -49,10 +49,16 @@ namespace
 			auto Basic = SNew(SVerticalBox);
 			Basic->AddSlot().AutoHeight().Padding(0,0,0,4)
 			[SNew(SButton).Tag(TEXT("Drive.InputMode")).HAlign(HAlign_Center)
+				.IsEnabled_Lambda([this]
+				{
+					const auto* Driving = UHALDrivingControls::For(Controller.Get());
+					return Driving && Driving->CanChangeMode();
+				})
 				.Text_Lambda([this]
 				{
 					auto* Driving=UHALDrivingControls::For(Controller.Get());
-					return Text(Driving && Driving->UsesScreenDriving() ? TEXT("手柄驾驶　屏幕方向") : TEXT("手柄驾驶　方向盘"));
+					const FString Mode = Driving && Driving->UsesScreenDriving() ? TEXT("手柄驾驶　屏幕方向") : TEXT("手柄驾驶　方向盘");
+					return FText::FromString(Driving && !Driving->CanChangeMode() ? Mode + TEXT("（比赛锁定）") : Mode);
 				})
 				.OnClicked_Lambda([this]
 				{

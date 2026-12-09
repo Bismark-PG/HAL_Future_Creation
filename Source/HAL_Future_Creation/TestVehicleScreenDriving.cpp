@@ -39,19 +39,19 @@ void ATestVehiclePawn::RefreshDrivingControls()
 	auto* Subsystem = DrivingInputSubsystem.Get();
 	auto* PC = Cast<APlayerController>(GetController());
 	auto* Controls = UHALDrivingControls::For(PC);
-	const bool bEnable = Subsystem && Controls && Controls->UsesScreenDriving();
-	if (bEnable == bScreenContextActive) { return; }
-	bScreenContextActive = bEnable;
+	if (!Subsystem || !Controls) { return; }
+	bScreenContextActive = Controls->UsesScreenDriving();
 	ResetInputCommand();
-	if (bEnable)
+	if (!HasAuthority() && !bNetworkPhysicsHistoryActive) { SendInputSnapshot(); }
+	bRequireStickCenter = !FilterStick(FVector2D(PC->GetInputAnalogKeyState(EKeys::Gamepad_LeftX),
+		PC->GetInputAnalogKeyState(EKeys::Gamepad_LeftY))).IsNearlyZero();
+	// After a switch or menu resume, capture both axes until neutral before handing them to wheel steering.
+	if (bScreenContextActive || bRequireStickCenter)
 	{
 		PrepareScreenDriveMapping();
-		// The two gamepad axes override only their own keys. Keyboard bindings stay in the vehicle IMC.
-		bRequireStickCenter = !FilterStick(FVector2D(PC->GetInputAnalogKeyState(EKeys::Gamepad_LeftX),
-			PC->GetInputAnalogKeyState(EKeys::Gamepad_LeftY))).IsNearlyZero();
-		Subsystem->AddMappingContext(ScreenDriveContext,1);
+		if (!Subsystem->HasMappingContext(ScreenDriveContext)) { Subsystem->AddMappingContext(ScreenDriveContext,1); }
 	}
-	else if (Subsystem) { Subsystem->RemoveMappingContext(ScreenDriveContext); }
+	else if (ScreenDriveContext && Subsystem->HasMappingContext(ScreenDriveContext)) { Subsystem->RemoveMappingContext(ScreenDriveContext); }
 }
 
 FQuat ATestVehiclePawn::DrivingView() const
@@ -64,7 +64,11 @@ FQuat ATestVehiclePawn::DrivingView() const
 
 void ATestVehiclePawn::OnScreenStick(const FInputActionValue& Value)
 {
-	if (!bScreenContextActive) { return; }
+	if (!bScreenContextActive)
+	{
+		if (bRequireStickCenter && FilterStick(Value.Get<FVector2D>()).IsNearlyZero()) { OnScreenStickReleased(Value); }
+		return;
+	}
 	ScreenStick = FilterStick(Value.Get<FVector2D>());
 	if (ScreenStick.IsNearlyZero()) { bRequireStickCenter = false; }
 	PushInputCommand();
@@ -73,6 +77,10 @@ void ATestVehiclePawn::OnScreenStick(const FInputActionValue& Value)
 void ATestVehiclePawn::OnScreenStickReleased(const FInputActionValue&)
 {
 	ScreenStick = FVector2D::ZeroVector;
+	if (!bScreenContextActive && bRequireStickCenter && DrivingInputSubsystem.IsValid())
+	{
+		DrivingInputSubsystem->RemoveMappingContext(ScreenDriveContext);
+	}
 	bRequireStickCenter = false;
 	if (bScreenContextActive) { PushInputCommand(); }
 }

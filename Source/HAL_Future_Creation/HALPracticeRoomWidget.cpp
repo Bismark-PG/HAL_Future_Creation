@@ -1,4 +1,7 @@
 #include "HALPracticeRoomWidget.h"
+#include "HALDrivingControls.h"
+#include "HALInputHintSubsystem.h"
+#include "Engine/LocalPlayer.h"
 #include "HALSmokeScreenTypes.h"
 #include "HALArcadeStyle.h"
 #include "HALNetworkGameInstance.h"
@@ -173,7 +176,17 @@ FText UHALPracticeRoomWidget::MatchResultText() const
 FText UHALPracticeRoomWidget::DrivingText() const
 {
 	const auto* R=Room(this); const auto* PS=GetOwningPlayerState<AHALPlayerState>(); const auto* PC=GetOwningPlayer<AHALPlayerController>();
-	if (!R || !R->GetData().Match.bActive) { return FText::FromString(FString::Printf(TEXT("P%d / PRACTICE     TAB / ESC / START : MENU"),PS?PS->GetRoomData().Number:0)); }
+	if (!R || !R->GetData().Match.bActive)
+	{
+		const auto* Local = GetOwningLocalPlayer();
+		const auto* Hints = Local ? Local->GetSubsystem<UHALInputHintSubsystem>() : nullptr;
+		auto* Driving = UHALDrivingControls::For(PC);
+		if (R && R->GetData().Phase == EHALRoomPhase::Open && Driving && Hints && Hints->GetCurrentInputDevice() == EHALInputHintDevice::Gamepad)
+		{
+			return FText::Format(NSLOCTEXT("HALPractice","FallbackControls","{0}　｜　十字キー ↑ で切替　｜　Menu"), Driving->OptionLabel());
+		}
+		return FText::FromString(FString::Printf(TEXT("P%d / PRACTICE     TAB / ESC / START : MENU"),PS?PS->GetRoomData().Number:0));
+	}
 	const auto& M=R->GetData().Match; int32 Alive=0; for (const auto& P:M.Players) { if (P.Life==EHALRoundLife::Alive) { ++Alive; } }
 	const int32 Seconds=FMath::CeilToInt(FMath::Max(0.0,M.EndServerTime-GetWorld()->GetGameState<AHALMatchGameState>()->GetServerWorldTimeSeconds()));
 	FString Who=FString::Printf(TEXT("P%d"),PS?PS->GetRoomData().Number:0);

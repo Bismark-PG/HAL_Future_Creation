@@ -1,7 +1,12 @@
 #include "HALDrivingControls.h"
 
 #include "Engine/LocalPlayer.h"
+#include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
+#include "HALMatchGameState.h"
+#include "HALPracticeRoomGameMode.h"
+#include "HALRoomComponent.h"
+#include "HALVehicleTestGameMode.h"
 #include "TestVehiclePawn.h"
 
 UHALDrivingControls* UHALDrivingControls::For(const APlayerController* Player)
@@ -29,9 +34,23 @@ bool UHALDrivingControls::UsesScreenDriving()
 	return Profile && Profile->bScreenDriving;
 }
 
+bool UHALDrivingControls::CanChangeMode() const
+{
+	const UWorld* World = GetWorld();
+	if (!World || World->bIsTearingDown || World->IsInSeamlessTravel()) { return false; }
+	const auto* State = World->GetGameState<AHALMatchGameState>();
+	if (!State || !State->GameModeClass) { return false; }
+	const auto* Room = State->GetRoom();
+	if (Room->IsEnabled()) { return Room->GetData().Phase == EHALRoomPhase::Open; }
+	// A newly travelled client can receive the game mode class before the room snapshot.
+	if (State->GameModeClass->IsChildOf(AHALPracticeRoomGameMode::StaticClass())) { return false; }
+	return State->GameModeClass->IsChildOf(AHALVehicleTestGameMode::StaticClass())
+		|| State->GetMatchPhase() == EHALMatchPhase::WaitingForPlayers;
+}
+
 void UHALDrivingControls::SetScreenDriving(bool bEnabled)
 {
-	if (!GetProfile() || Save->bScreenDriving == bEnabled) { return; }
+	if (!CanChangeMode() || !GetProfile() || Save->bScreenDriving == bEnabled) { return; }
 	Save->bScreenDriving = bEnabled;
 	if (!Save->SaveGameToSlotForLocalPlayer())
 	{
@@ -41,13 +60,15 @@ void UHALDrivingControls::SetScreenDriving(bool bEnabled)
 	{
 		if (auto* Car = PC->GetPawn<ATestVehiclePawn>()) { Car->RefreshDrivingControls(); }
 	}
+	OnModeChanged.Broadcast(bEnabled);
 }
 
 FText UHALDrivingControls::OptionLabel()
 {
-	return UsesScreenDriving()
+	const FText Mode = UsesScreenDriving()
 		? NSLOCTEXT("HALDrivingControls", "Screen", "パッド操作　画面方向")
 		: NSLOCTEXT("HALDrivingControls", "Classic", "パッド操作　ハンドル");
+	return CanChangeMode() ? Mode : FText::Format(NSLOCTEXT("HALDrivingControls","Locked","{0}（試合中は固定）"), Mode);
 }
 
 namespace

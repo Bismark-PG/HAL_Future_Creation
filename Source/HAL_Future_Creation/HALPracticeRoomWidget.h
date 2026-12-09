@@ -54,6 +54,9 @@ private:
 	void ClearRoomScreens();
 	void RegisterDesignerScreens();
 	void AddDrivingOptionToMenu();
+	bool CanChangeDrivingOption() const;
+	void RefreshDrivingOption();
+	UPROPERTY(Transient) TObjectPtr<class UButton> DrivingMenuResumeButton;
 	UPROPERTY(Transient) TObjectPtr<UUserWidget> DrivingOptionMenu;
 	UPROPERTY(Transient) TObjectPtr<class UButton> DrivingOptionButton;
 	UPROPERTY(Transient) TObjectPtr<class UTextBlock> DrivingOptionText;

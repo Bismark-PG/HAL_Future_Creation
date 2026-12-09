@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "HALPlayerController.h"
+#include "HALDrivingControls.h"
 #include "HALDrivingMenuWidget.h"
 #include "HALVehicleTestPlayerController.h"
 #include "Engine/LocalPlayer.h"
@@ -103,6 +104,22 @@ void AHALPlayerController::BindLocalMenuKeys()
 	InputComponent->BindKey(EKeys::Tab,IE_Pressed,this,&ThisClass::HandleRoomMenuTab);
 	InputComponent->BindKey(EKeys::Escape,IE_Pressed,this,&ThisClass::ToggleRoomMenu);
 	InputComponent->BindKey(EKeys::Gamepad_Special_Right,IE_Pressed,this,&ThisClass::ToggleRoomMenu);
+	InputComponent->BindKey(EKeys::Gamepad_DPad_Up,IE_Pressed,this,&ThisClass::TogglePracticeDrivingMode).bConsumeInput=false;
+}
+void AHALPlayerController::TogglePracticeDrivingMode()
+{
+	const auto* State = GetWorld()->GetGameState<AHALMatchGameState>();
+	auto* Car = GetPawn<ATestVehiclePawn>();
+	if (!IsLocalController() || !State || !State->GetRoom()->GetData().bPracticeRoom
+		|| State->GetRoom()->GetData().Phase != EHALRoomPhase::Open || WantsRoomMenu()
+		|| !Car || !Car->IsLocalInputInitialized()) { return; }
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+	if (IsDriveTunerEditing()) { return; }
+#endif
+#if WITH_EDITOR
+	if (IsCameraTunerOpen()) { return; }
+#endif
+	if (auto* Driving = UHALDrivingControls::For(this)) { Driving->Toggle(); }
 }
 void AHALPlayerController::HandleRoomMenuTab()
 {

@@ -6,6 +6,17 @@
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/SBoxPanel.h"
 
+bool UHALDrivingMenuWidget::CanSwitchMode() const
+{
+	const auto* Preference = UHALDrivingControls::For(GetOwningPlayer());
+	return Preference && Preference->CanChangeMode();
+}
+
+TSharedPtr<SWidget> UHALDrivingMenuWidget::InitialFocus() const
+{
+	return CanSwitchMode() ? ModeButton.Pin() : ResumeButton.Pin();
+}
+
 FText UHALDrivingMenuWidget::ModeLabel() const
 {
 	auto* Preference = UHALDrivingControls::For(GetOwningPlayer());
@@ -33,10 +44,12 @@ TSharedRef<SWidget> UHALDrivingMenuWidget::RebuildWidget()
 	const auto Back = FSimpleDelegate::CreateUObject(this, &ThisClass::BackMenu);
 	auto Mode = SNew(SButton).Tag(TEXT("HALDrivingMenu.Mode")).HAlign(HAlign_Center)
 		.ContentPadding(FMargin(18,10))
+		.IsEnabled_UObject(this, &ThisClass::CanSwitchMode)
 		.OnClicked_Lambda([Switch] { Switch.ExecuteIfBound(); return FReply::Handled(); })
 		[SNew(STextBlock).Text_UObject(this, &ThisClass::ModeLabel).Font(FCoreStyle::GetDefaultFontStyle("Bold",17))];
 	auto Resume = HALArcade::Button(TEXT("ゲームに戻る"), Back);
 	ModeButton = Mode;
+	ResumeButton = Resume;
 	RegisterMenuControl(Mode, Switch);
 	RegisterMenuControl(Resume, Back);
 	return SNew(SBorder).HAlign(HAlign_Center).VAlign(VAlign_Center)

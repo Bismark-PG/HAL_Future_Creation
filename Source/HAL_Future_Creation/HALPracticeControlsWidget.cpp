@@ -7,6 +7,7 @@
 #include "Engine/LocalPlayer.h"
 #include "EnhancedInputSubsystems.h"
 #include "InputAction.h"
+#include "TimerManager.h"
 
 namespace
 {
@@ -30,10 +31,13 @@ void UHALPracticeControlsWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
 	SetIsFocusable(false);
+	GuideTitleText = GuideTitle->GetText();
+	GuideTitleColor = GuideTitle->GetColorAndOpacity();
 	if (auto* Player = GetOwningLocalPlayer())
 	{
 		Inputs = Player->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>();
 		HintSource = Player->GetSubsystem<UHALInputHintSubsystem>();
+		Player->GetSubsystem<UHALDrivingControls>()->OnModeChanged.AddUObject(this, &ThisClass::DrivingModeChanged);
 		if (Inputs.IsValid()) { Inputs->ControlMappingsRebuiltDelegate.AddUniqueDynamic(this, &ThisClass::RefreshBindings); }
 		if (HintSource.IsValid()) { DeviceHandle = HintSource->OnInputDeviceChanged.AddUObject(this, &ThisClass::DeviceChanged); }
 	}
@@ -42,6 +46,10 @@ void UHALPracticeControlsWidget::NativeConstruct()
 
 void UHALPracticeControlsWidget::NativeDestruct()
 {
+	if (auto* Controls = UHALDrivingControls::For(GetOwningPlayer())) { Controls->OnModeChanged.RemoveAll(this); }
+	if (GetWorld()) { GetWorld()->GetTimerManager().ClearTimer(ModeHighlightTimer); }
+	GuideTitle->SetText(GuideTitleText);
+	EndModeHighlight();
 	if (Inputs.IsValid()) { Inputs->ControlMappingsRebuiltDelegate.RemoveDynamic(this, &ThisClass::RefreshBindings); }
 	if (HintSource.IsValid()) { HintSource->OnInputDeviceChanged.Remove(DeviceHandle); }
 	Inputs.Reset(); HintSource.Reset(); Driver.Reset(); Catalog.Reset(); VehicleId = NAME_None;
@@ -49,6 +57,19 @@ void UHALPracticeControlsWidget::NativeDestruct()
 }
 
 void UHALPracticeControlsWidget::DeviceChanged(EHALInputHintDevice) { RefreshBindings(); }
+
+void UHALPracticeControlsWidget::DrivingModeChanged(bool bScreen)
+{
+	bScreenDriving = bScreen;
+	RefreshBindings();
+	if (Driver.IsValid() && HintSource.IsValid() && HintSource->GetCurrentInputDevice() == EHALInputHintDevice::Gamepad)
+	{
+		GuideTitle->SetColorAndOpacity(FLinearColor(1.f, .76f, .25f));
+		GetWorld()->GetTimerManager().SetTimer(ModeHighlightTimer, this, &ThisClass::EndModeHighlight, 1.5f, false);
+	}
+}
+
+void UHALPracticeControlsWidget::EndModeHighlight() { GuideTitle->SetColorAndOpacity(GuideTitleColor); }
 
 void UHALPracticeControlsWidget::ApplyPracticeView(const FHALRoomView& View)
 {
@@ -83,9 +104,14 @@ void UHALPracticeControlsWidget::RefreshBindings()
 		return Names.IsEmpty() ? FString(TEXT("—")) : FString::Join(Names,TEXT(" · "));
 	};
 	const bool bScreen = bPad && bScreenDriving;
+	GuideTitle->SetText(!bPad ? GuideTitleText : bScreen
+		? NSLOCTEXT("HALPractice","ScreenModeHint","画面方向　｜　十字キー ↑ で切替")
+		: NSLOCTEXT("HALPractice","WheelModeHint","ハンドル　｜　十字キー ↑ で切替"));
 	SteeringLabel->SetText(bScreen ? NSLOCTEXT("HALPractice","ScreenSteer","画面方向へ走行") : NSLOCTEXT("HALPractice","Steer","ハンドル"));
 	SteeringKeys->SetText(FText::FromString(bScreen ? KeyLabel(EKeys::Gamepad_LeftX) : Keys(Car->GetSteeringAction())));
-	PedalKeys->SetText(FText::FromString(Keys(Car->GetThrottleAction()) + TEXT(" / ") + Keys(Car->GetBrakeAction())));
+	PedalKeys->SetText(bScreen
+		? FText::Format(NSLOCTEXT("HALPractice","StickPedals","L スティック / 逆入力・{0}"), FText::FromString(Keys(Car->GetBrakeAction())))
+		: FText::FromString(Keys(Car->GetThrottleAction()) + TEXT(" / ") + Keys(Car->GetBrakeAction())));
 	DriftKeys->SetText(FText::FromString(Keys(Car->GetHandbrakeAction())));
 	LaunchKeys->SetText(FText::FromString(Keys(Car->GetLaunchAction())));
 	SkillKeys->SetText(FText::FromString(Keys(Car->GetPrimarySkillAction())));

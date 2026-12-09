@@ -13,6 +13,8 @@ public:
 	UPROPERTY(SaveGame) bool bScreenDriving = false;
 };
 
+DECLARE_MULTICAST_DELEGATE_OneParam(FHALDrivingModeChanged, bool);
+
 /** One preference per local driver, independent of the selected vehicle and the listen server. */
 UCLASS()
 class UHALDrivingControls : public ULocalPlayerSubsystem
@@ -22,9 +24,12 @@ public:
 	static UHALDrivingControls* For(const APlayerController* Player);
 	UFUNCTION(BlueprintPure, Category="Input|Driving")
 	bool UsesScreenDriving();
+	UFUNCTION(BlueprintPure, Category="Input|Driving")
+	bool CanChangeMode() const;
 	UFUNCTION(BlueprintCallable, Category="Input|Driving")
 	void SetScreenDriving(bool bEnabled);
 	void Toggle() { SetScreenDriving(!UsesScreenDriving()); }
+	FHALDrivingModeChanged OnModeChanged;
 	FText OptionLabel();
 private:
 	UHALDrivingControlSave* GetProfile();

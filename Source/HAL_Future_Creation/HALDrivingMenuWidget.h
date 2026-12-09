@@ -9,12 +9,14 @@ class UHALDrivingMenuWidget : public UHALMenuWidgetBase
 {
 	GENERATED_BODY()
 public:
-	TSharedPtr<SWidget> InitialFocus() const { return ModeButton.Pin(); }
+	TSharedPtr<SWidget> InitialFocus() const;
 protected:
 	virtual TSharedRef<SWidget> RebuildWidget() override;
 	virtual void BackMenu() override;
 private:
 	TWeakPtr<SWidget> ModeButton;
+	TWeakPtr<SWidget> ResumeButton;
+	bool CanSwitchMode() const;
 	FText ModeLabel() const;
 	void SwitchMode();
 };

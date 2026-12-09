@@ -600,11 +600,12 @@ bool ATestVehiclePawn::ApplyDefinition(bool bPreview)
 
 void ATestVehiclePawn::RemoveDefaultInputContext()
 {
-	if (auto* Subsystem = DrivingInputSubsystem.Get(); Subsystem && bScreenContextActive)
+	if (auto* Subsystem = DrivingInputSubsystem.Get(); Subsystem && (bScreenContextActive || bRequireStickCenter))
 	{
 		Subsystem->RemoveMappingContext(ScreenDriveContext);
 	}
 	bScreenContextActive = false;
+	bRequireStickCenter = false;
 	DrivingInputSubsystem.Reset();
 	APlayerController* PlayerController = Cast<APlayerController>(GetController());
 	ULocalPlayer* LocalPlayer = PlayerController ? PlayerController->GetLocalPlayer() : nullptr;

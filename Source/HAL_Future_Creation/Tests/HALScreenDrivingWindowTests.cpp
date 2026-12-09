@@ -61,6 +61,7 @@ namespace
 			case 0:
 				if (!Button || !Car->IsLocalInputInitialized()) { return false; }
 				Original = Settings->UsesScreenDriving();
+				OriginalCarClass = Car->GetClass();
 				if (Original) { Button->SimulateClick(); }
 				Key(TEXT("Input.+key Gamepad_LeftX 1"));
 				break;
@@ -185,6 +186,8 @@ namespace
 					}
 				}
 				if (Settings->UsesScreenDriving()!=Original) { Settings->Toggle(); }
+				// The temporary room screen took UI-only focus and removed the vehicle mappings.
+				PC->ApplyTestVehicle(OriginalCarClass);
 				return true;
 			}
 			++Stage;
@@ -198,6 +201,7 @@ namespace
 		double SpeedBeforeBraking = 0., BrakeStart = 0.;
 		int32 Stage = 0;
 		bool Original = false;
+		TSubclassOf<ATestVehiclePawn> OriginalCarClass;
 		FVector Forward = FVector::ForwardVector;
 	};
 }
@@ -276,7 +280,6 @@ namespace
 				break;
 			case 3:
 				if (!Test.TestTrue(TEXT("Esc opens the driving menu in the active match or test world"), Open)) { return true; }
-				if (!NavigationSteps)
 				{
 					FString ScreenshotPath;
 					if (FParse::Value(FCommandLine::Get(),TEXT("DrivingMenuScreenshot="),ScreenshotPath))
@@ -287,22 +290,24 @@ namespace
 						Option ? *Option->GetCachedGeometry().GetLocalSize().ToString() : TEXT("-"),
 						Focus ? *Focus->ToString() : TEXT("-")));
 				}
-				if (Room)
+				if (!Cast<AHALVehicleTestPlayerController>(PC))
 				{
-					FWidgetPath Path;
-					const auto Control = Option ? Option->GetCachedWidget() : nullptr;
-					if (!Test.TestTrue(TEXT("Authored option is visible on the rendered match menu"), Control && Control->IsEnabled()
-						&& Slate.GeneratePathToWidgetUnchecked(Control.ToSharedRef(), Path) && Control->GetCachedGeometry().GetLocalSize().Y>0)) { return true; }
-					if (!Control->HasUserFocus(User).IsSet())
+					Test.TestFalse(TEXT("A running match locks the preference"), Preference->CanChangeMode());
+					if (Room)
 					{
-						if (++NavigationSteps > 8) { Test.AddError(TEXT("D-pad cannot reach the mode option")); return true; }
-						Key(EKeys::Gamepad_DPad_Down); Next=Now+.2; return false;
+						FWidgetPath Path;
+						const auto Control = Option ? Option->GetCachedWidget() : nullptr;
+						Test.TestTrue(TEXT("Rendered match menu shows the locked option"), Control && !Control->IsEnabled()
+							&& Slate.GeneratePathToWidgetUnchecked(Control.ToSharedRef(), Path) && Control->GetCachedGeometry().GetLocalSize().Y>0);
 					}
+					Preference->SetScreenDriving(!Original);
+					break;
 				}
 				Key(EKeys::Gamepad_FaceButton_Bottom);
 				break;
 			case 4:
-				if (!Test.TestTrue(TEXT("Gamepad confirm toggles the preference on this menu"), Preference->UsesScreenDriving()!=Original)) { return true; }
+				Test.TestEqual(TEXT("Only the standalone vehicle lab can switch during simulated play"),
+					Preference->UsesScreenDriving()!=Original, Cast<AHALVehicleTestPlayerController>(PC)!=nullptr);
 				Key(EKeys::Gamepad_Special_Right);
 				break;
 			case 5:
@@ -331,7 +336,7 @@ namespace
 		FAutomationTestBase& Test;
 		const double Deadline = FPlatformTime::Seconds()+95;
 		double Next = 0;
-		int32 Stage = 0, NavigationSteps = 0;
+		int32 Stage = 0;
 		bool Original = false;
 	};
 }
