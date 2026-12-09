@@ -1,0 +1,170 @@
+#include "HALMapLoadingTextWidget.h"
+
+#include "HALGameFlowWidgets.h"
+#include "Animation/MovieScene2DTransformSection.h"
+#include "Animation/MovieScene2DTransformTrack.h"
+#include "Animation/WidgetAnimation.h"
+#include "Blueprint/WidgetTree.h"
+#include "Components/CanvasPanel.h"
+#include "Components/CanvasPanelSlot.h"
+#include "Components/Image.h"
+#include "Components/SizeBox.h"
+#include "Components/TextBlock.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "MovieScene.h"
+#include "Sections/MovieSceneFloatSection.h"
+#include "Tracks/MovieSceneFloatTrack.h"
+
+namespace
+{
+	constexpr int32 LoadingFramesPerSecond=1000;
+	float LoadingFinite(float Value,float Default,float Min,float Max)
+	{ return FMath::Clamp(FMath::IsFinite(Value)?Value:Default,Min,Max); }
+}
+
+void UHALMapLoadingTextWidget::NativeConstruct()
+{
+	Super::NativeConstruct();
+	OnNativeVisibilityChanged.RemoveAll(this);
+	OnNativeVisibilityChanged.AddUObject(this,&ThisClass::HandleVisibility);
+	// Embedded instances follow the parent's Loading panel events. A standalone preview/travel instance can play itself.
+	if (!GetTypedOuter<UHALGameFlowScreenWidget>()) { SetMapLoadingActive(IsVisible()); }
+}
+
+bool UHALMapLoadingTextWidget::PreparePresentation()
+{
+	if (bPrepared) { return true; }
+	MapImage=Cast<UImage>(GetWidgetFromName(TEXT("IMG_MAP")));
+	MapReference=Cast<UTextBlock>(GetWidgetFromName(TEXT("TXT_MAPReference")));
+	LoadingText=Cast<UTextBlock>(GetWidgetFromName(TEXT("TXT_LOADING")));
+	auto* Clip=LoadingText?Cast<UCanvasPanel>(LoadingText->GetParent()):nullptr;
+	auto* Root=Cast<USizeBox>(GetRootWidget());
+	auto* MapSlot=MapImage?Cast<UCanvasPanelSlot>(MapImage->Slot):nullptr;
+	auto* ClipSlot=Clip?Cast<UCanvasPanelSlot>(Clip->Slot):nullptr;
+	if (!Root || Root->GetFName()!=TEXT("SB_Root") || !MapImage || !MapReference || !LoadingText
+		|| !Clip || Clip->GetClipping()!=EWidgetClipping::ClipToBounds || !MapSlot || !ClipSlot
+		|| MapReference->GetVisibility()!=ESlateVisibility::Collapsed || !RevealMaterial
+		|| MapSlot->GetSize().X<=0 || MapSlot->GetSize().Y<=0 || ClipSlot->GetSize().X<=0 || ClipSlot->GetSize().Y<=0)
+	{
+		UE_LOG(LogTemp,Warning,TEXT("Map loading text %s is not ready: check its saved layout and Reveal Material."),*GetName());
+		return false;
+	}
+	TArray<FMaterialParameterInfo> Parameters; TArray<FGuid> Ids;
+	RevealMaterial->GetAllScalarParameterInfo(Parameters,Ids);
+	if (!Parameters.ContainsByPredicate([](const FMaterialParameterInfo& P){return P.Name==TEXT("Progress");}))
+	{
+		UE_LOG(LogTemp,Warning,TEXT("Map loading text material has no Progress scalar: %s"),*RevealMaterial->GetPathName());
+		return false;
+	}
+	OriginalMapBrush=MapImage->GetBrush(); OriginalMapOpacity=MapImage->GetRenderOpacity();
+	LoadingFinalTransform=LoadingText->GetRenderTransform();
+	RevealInstance=UMaterialInstanceDynamic::Create(RevealMaterial,this);
+	RevealInstance->SetVectorParameterValue(TEXT("TextColor"),MapReference->GetColorAndOpacity().GetSpecifiedColor());
+	MapImage->SetBrushFromMaterial(RevealInstance); MapImage->SetRenderOpacity(1.f);
+	// Include the final local X offset so the whole text begins to the left of the fixed clipping boundary.
+	ForceLayoutPrepass();
+	const auto* TextSlot=Cast<UCanvasPanelSlot>(LoadingText->Slot);
+	const double Width=FMath::Max(LoadingText->GetDesiredSize().X,ClipSlot->GetSize().X);
+	const double Left=TextSlot?TextSlot->GetPosition().X:0.;
+	BuildPlayback(Width+FMath::Max(0.,Left+LoadingFinalTransform.Translation.X)+1.);
+	bPrepared=true;
+	SetRevealProgress(0.f);
+	return true;
+}
+
+void UHALMapLoadingTextWidget::BuildPlayback(double SlideDistance)
+{
+	const double Draw=LoadingFinite(MapDrawSeconds,1.8f,.1f,20.f);
+	const double Start=Draw*LoadingFinite(LoadingStartFraction,.85f,0.f,1.f);
+	const double Slide=LoadingFinite(LoadingSlideSeconds,.45f,.1f,5.f);
+	const int32 DrawFrame=FMath::RoundToInt(Draw*LoadingFramesPerSecond);
+	const int32 StartFrame=FMath::RoundToInt(Start*LoadingFramesPerSecond);
+	const int32 SlideFrames=FMath::Max(1,FMath::RoundToInt(Slide*LoadingFramesPerSecond));
+	const int32 EndFrame=FMath::Max(DrawFrame,StartFrame+SlideFrames)+1;
+	PlaybackAnimation=NewObject<UWidgetAnimation>(this,NAME_None,RF_Transient);
+	auto* Scene=NewObject<UMovieScene>(PlaybackAnimation,NAME_None,RF_Transient);
+	PlaybackAnimation->MovieScene=Scene;
+	Scene->SetTickResolutionDirectly(FFrameRate(LoadingFramesPerSecond,1));
+	Scene->SetDisplayRate(FFrameRate(60,1)); Scene->SetPlaybackRange(0,EndFrame,false);
+	const TRange<FFrameNumber> Range(FFrameNumber(0),FFrameNumber(EndFrame));
+
+	const FGuid OwnerId=Scene->AddPossessable(GetName(),GetClass());
+	FWidgetAnimationBinding OwnerBinding; OwnerBinding.AnimationGuid=OwnerId; OwnerBinding.bIsRootWidget=true;
+	PlaybackAnimation->AnimationBindings.Add(OwnerBinding);
+	auto* ProgressTrack=Scene->AddTrack<UMovieSceneFloatTrack>(OwnerId);
+	ProgressTrack->SetPropertyNameAndPath(TEXT("RevealProgress"),TEXT("RevealProgress"));
+	auto* ProgressSection=CastChecked<UMovieSceneFloatSection>(ProgressTrack->CreateNewSection());
+	ProgressSection->SetRange(Range); ProgressSection->SetCompletionMode(EMovieSceneCompletionMode::KeepState);
+	ProgressSection->GetChannel().AddLinearKey(0,0.f);
+	ProgressSection->GetChannel().AddLinearKey(DrawFrame,1.f);
+	ProgressTrack->AddSection(*ProgressSection);
+
+	const FGuid TextId=Scene->AddPossessable(LoadingText->GetName(),UTextBlock::StaticClass());
+	FWidgetAnimationBinding TextBinding; TextBinding.AnimationGuid=TextId; TextBinding.WidgetName=LoadingText->GetFName();
+	PlaybackAnimation->AnimationBindings.Add(TextBinding);
+	auto* SlideTrack=Scene->AddTrack<UMovieScene2DTransformTrack>(TextId);
+	SlideTrack->SetPropertyNameAndPath(TEXT("RenderTransform"),TEXT("RenderTransform"));
+	auto* SlideSection=CastChecked<UMovieScene2DTransformSection>(SlideTrack->CreateNewSection());
+	SlideSection->SetMask(FMovieScene2DTransformMask(EMovieScene2DTransformChannel::TranslationX));
+	SlideSection->SetRange(Range); SlideSection->SetCompletionMode(EMovieSceneCompletionMode::KeepState);
+	const float FinalX=LoadingFinalTransform.Translation.X;
+	const float InitialX=FinalX-float(SlideDistance);
+	auto& X=SlideSection->Translation[0]; X.SetDefault(InitialX);
+	if (StartFrame>0) { X.AddLinearKey(0,InitialX); }
+	FMovieSceneTangentData StartTangent; StartTangent.LeaveTangent=float(3.*SlideDistance/SlideFrames);
+	X.AddCubicKey(StartFrame,InitialX,RCTM_Break,StartTangent);
+	X.AddCubicKey(StartFrame+SlideFrames,FinalX,RCTM_Break,FMovieSceneTangentData());
+	SlideTrack->AddSection(*SlideSection);
+}
+
+void UHALMapLoadingTextWidget::SetRevealProgress(float InProgress)
+{
+	RevealProgress=LoadingFinite(InProgress,0.f,0.f,1.f);
+	if (RevealInstance) { RevealInstance->SetScalarParameterValue(TEXT("Progress"),RevealProgress); }
+}
+
+void UHALMapLoadingTextWidget::SetMapLoadingActive(bool bActive)
+{
+	if (IsDesignTime() || bRequestedActive==bActive) { return; }
+	if (!bActive)
+	{
+		bRequestedActive=false; bResetting=true;
+		if (PlaybackAnimation) { StopAnimation(PlaybackAnimation); }
+		SetRevealProgress(0.f);
+		if (LoadingText) { LoadingText->SetRenderTransform(LoadingFinalTransform); LoadingText->SetRenderOpacity(0.f); }
+		bResetting=false;
+		return;
+	}
+	if (!PreparePresentation()) { return; }
+	bRequestedActive=true;
+	LoadingText->SetRenderOpacity(1.f);
+	SetRevealProgress(0.f);
+	PlayAnimation(PlaybackAnimation,0.f,1,EUMGSequencePlayMode::Forward,1.f,false);
+}
+
+void UHALMapLoadingTextWidget::HandleVisibility(ESlateVisibility InVisibility)
+{
+	if (InVisibility==ESlateVisibility::Collapsed || InVisibility==ESlateVisibility::Hidden) { SetMapLoadingActive(false); }
+	else if (!GetTypedOuter<UHALGameFlowScreenWidget>()) { SetMapLoadingActive(true); }
+}
+
+void UHALMapLoadingTextWidget::OnAnimationFinished_Implementation(const UWidgetAnimation* Animation)
+{
+	Super::OnAnimationFinished_Implementation(Animation);
+	if (Animation==PlaybackAnimation && bRequestedActive && !bResetting)
+	{ SetRevealProgress(1.f); LoadingText->SetRenderTransform(LoadingFinalTransform); }
+}
+
+void UHALMapLoadingTextWidget::RestorePresentation()
+{
+	SetMapLoadingActive(false);
+	if (bPrepared && MapImage) { MapImage->SetBrush(OriginalMapBrush); MapImage->SetRenderOpacity(OriginalMapOpacity); }
+	if (bPrepared && LoadingText) { LoadingText->SetRenderTransform(LoadingFinalTransform); LoadingText->SetRenderOpacity(1.f); }
+	PlaybackAnimation=nullptr; RevealInstance=nullptr; bPrepared=false;
+}
+
+void UHALMapLoadingTextWidget::NativeDestruct()
+{
+	OnNativeVisibilityChanged.RemoveAll(this); RestorePresentation();
+	Super::NativeDestruct();
+}

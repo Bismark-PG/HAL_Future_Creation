@@ -2,6 +2,7 @@
 #include "HALPracticeRoomWidget.h"
 #include "HALMatchHUDWidget.h"
 #include "HALMatchFinishWidget.h"
+#include "HALMapLoadingTextWidget.h"
 #include "GameFramework/GameStateBase.h"
 #include "HALVehicleCatalog.h"
 #include "HALVehicleHUDStyleLibrary.h"
@@ -20,7 +21,7 @@ namespace HALFlowDisplay
 {
 	void Text(UUserWidget* Owner,FName Name,const FString& Value)
 	{ if (auto* W=Cast<UTextBlock>(Owner->GetWidgetFromName(Name))) { W->SetText(FText::FromString(Value)); } }
-	void LoadingParts(UUserWidget* Owner,const FHALRoomView& View)
+	void LoadingParts(UUserWidget* Owner,const FHALRoomView& View,bool bActive)
 	{
 		const bool bPlayersAvailable=View.bRoomAvailable && !View.bShowResults && View.Phase!=EHALRoomPhase::Results;
 		auto* Map=Owner->GetWidgetFromName(TEXT("MapLoadingPanel"));
@@ -32,6 +33,18 @@ namespace HALFlowDisplay
 		Map->SetVisibility(bPlayersAvailable || bResultAvailable?ESlateVisibility::Collapsed:ESlateVisibility::SelfHitTestInvisible);
 		Players->SetVisibility(bPlayersAvailable?ESlateVisibility::SelfHitTestInvisible:ESlateVisibility::Collapsed);
 		if (Result) { Result->SetVisibility(bResultAvailable?ESlateVisibility::SelfHitTestInvisible:ESlateVisibility::Collapsed); }
+		if (Owner->WidgetTree)
+		{
+			Owner->WidgetTree->ForEachWidget([&](UWidget* Widget)
+			{
+				auto* Text=Cast<UHALMapLoadingTextWidget>(Widget);
+				if (!Text) { return; }
+				for (auto* Parent=Text->GetParent(); Parent; Parent=Parent->GetParent())
+				{
+					if (Parent==Map) { Text->SetMapLoadingActive(bActive && !bPlayersAvailable && !bResultAvailable); break; }
+				}
+			});
+		}
 	}
 	bool Allowed(EHALGameFlowUIAction Action,const FHALRoomView& V)
 	{
@@ -68,7 +81,7 @@ void UHALGameFlowScreenWidget::NativeConstruct()
 {
 	Super::NativeConstruct(); BindActions();
 	if (!bMatchFlowContainer && UsesPanelPresentation() && Panel==EHALGameFlowPanel::Loading)
-	{ HALFlowDisplay::LoadingParts(this,LatestView); }
+	{ HALFlowDisplay::LoadingParts(this,LatestView,!bUsesRoomView || bScreenActive); }
 	if (bMatchFlowContainer && WidgetTree)
 	{
 		// Inactive HUDs must not run their standalone refresh before the first Room view.
@@ -189,6 +202,7 @@ void UHALGameFlowScreenWidget::UpdateActive(bool bActive)
 	if (bMatchFlowContainer) { UpdateFlowScreenActive(bActive); }
 	else if (UsesPanelPresentation())
 	{
+		if (Panel==EHALGameFlowPanel::Loading) { HALFlowDisplay::LoadingParts(this,LatestView,bActive); }
 		if (OwnedPreview) { HALFlowDisplay::PreviewValue(OwnedPreview,TEXT("SetPreviewActive"),bActive); }
 		if (WidgetTree) { WidgetTree->ForEachWidget([&](UWidget* W){ if (auto* HUD=Cast<UHALMatchHUDWidget>(W)) { IHALRoomScreenInterface::Execute_SetScreenActive(HUD,bActive); } }); }
 	}
@@ -198,7 +212,7 @@ void UHALGameFlowScreenWidget::FinishView()
 {
 	if (bMatchFlowContainer || !UsesPanelPresentation()) { return; }
 	using namespace HALFlowDisplay;
-	if (Panel==EHALGameFlowPanel::Loading) { LoadingParts(this,LatestView); }
+	if (Panel==EHALGameFlowPanel::Loading) { LoadingParts(this,LatestView,!bUsesRoomView || bScreenActive); }
 	for (const auto& Pair:Actions)
 	{
 		if (auto* Button=Cast<UButton>(GetWidgetFromName(Pair.Key)))

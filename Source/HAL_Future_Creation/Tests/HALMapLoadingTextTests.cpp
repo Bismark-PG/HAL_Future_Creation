@@ -1,0 +1,302 @@
+#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+#include "Misc/AutomationTest.h"
+#include "../HALMapLoadingTextWidget.h"
+#include "../HALGameFlowWidgets.h"
+#include "AssetCompilingManager.h"
+#include "Animation/MovieScene2DTransformSection.h"
+#include "Animation/MovieScene2DTransformTrack.h"
+#include "Animation/WidgetAnimation.h"
+#include "Blueprint/WidgetTree.h"
+#include "Components/CanvasPanel.h"
+#include "Components/CanvasPanelSlot.h"
+#include "Components/Image.h"
+#include "Components/SizeBox.h"
+#include "Components/TextBlock.h"
+#include "Engine/GameInstance.h"
+#include "Engine/World.h"
+#include "Engine/Engine.h"
+#include "Engine/TextureRenderTarget2D.h"
+#include "Engine/Texture2D.h"
+#include "Framework/Application/SlateApplication.h"
+#include "HAL/FileManager.h"
+#include "ImageUtils.h"
+#include "Materials/Material.h"
+#include "Materials/MaterialExpressionScalarParameter.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "MaterialShared.h"
+#include "MovieScene.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "ShaderCompiler.h"
+#include "Slate/WidgetRenderer.h"
+#include "Sections/MovieSceneFloatSection.h"
+#include "Styling/CoreStyle.h"
+#include "Tracks/MovieSceneFloatTrack.h"
+#include "UObject/StrongObjectPtr.h"
+#include "UObject/UnrealType.h"
+#include "Widgets/Images/SImage.h"
+#include <limits>
+
+struct FHALMapLoadingTextTestAccess
+{
+	static void Layout(UHALMapLoadingTextWidget* W,UMaterial* Material)
+	{
+		W->RevealMaterial=Material;
+		W->WidgetTree=NewObject<UWidgetTree>(W);
+		auto* Tree=W->WidgetTree.Get();
+		auto* Root=Tree->ConstructWidget<USizeBox>(USizeBox::StaticClass(),TEXT("SB_Root"));
+		Root->SetWidthOverride(610.25f); Root->SetHeightOverride(154.71f); Tree->RootWidget=Root;
+		auto* Canvas=Tree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(),TEXT("CP_Root")); Root->SetContent(Canvas);
+		auto* Ref=Tree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(),TEXT("TXT_MAPReference"));
+		Ref->SetText(FText::FromString(TEXT("MAP"))); Ref->SetFont(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"),96));
+		Ref->SetColorAndOpacity(FSlateColor(FLinearColor(1,0,.246201f,1))); Ref->SetVisibility(ESlateVisibility::Collapsed);
+		Canvas->AddChildToCanvas(Ref)->SetSize(FVector2D(204,154.71));
+		auto* Image=Tree->ConstructWidget<UImage>(UImage::StaticClass(),TEXT("IMG_MAP")); Image->SetRenderOpacity(0);
+		Canvas->AddChildToCanvas(Image)->SetSize(FVector2D(204,154.71));
+		auto* Clip=Tree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(),TEXT("CP_LoadingClip"));
+		Clip->SetClipping(EWidgetClipping::ClipToBounds);
+		auto* ClipSlot=Canvas->AddChildToCanvas(Clip); ClipSlot->SetPosition(FVector2D(205,0)); ClipSlot->SetSize(FVector2D(400,154.71));
+		auto* Text=Tree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(),TEXT("TXT_LOADING"));
+		Text->SetText(FText::FromString(TEXT("LOADING"))); Text->SetFont(Ref->GetFont());
+		Text->SetColorAndOpacity(Ref->GetColorAndOpacity()); Clip->AddChildToCanvas(Text)->SetAutoSize(true);
+	}
+	static bool Prepare(UHALMapLoadingTextWidget* W) { return W->PreparePresentation(); }
+	static UWidgetAnimation* Animation(UHALMapLoadingTextWidget* W) { return W->PlaybackAnimation; }
+	static UMaterialInstanceDynamic* Material(UHALMapLoadingTextWidget* W) { return W->RevealInstance; }
+	static FWidgetTransform FinalTransform(UHALMapLoadingTextWidget* W) { return W->LoadingFinalTransform; }
+	static void Progress(UHALMapLoadingTextWidget* W,float Value) { W->SetRevealProgress(Value); }
+	static void Finish(UHALMapLoadingTextWidget* W)
+	{ W->bRequestedActive=true; W->OnAnimationFinished_Implementation(W->PlaybackAnimation); }
+	static void Restore(UHALMapLoadingTextWidget* W) { W->RestorePresentation(); }
+};
+
+namespace
+{
+	UMaterial* MapTestMaterial()
+	{
+		auto* Material=NewObject<UMaterial>(); Material->MaterialDomain=MD_UI; Material->BlendMode=BLEND_Translucent;
+		auto* Parameter=NewObject<UMaterialExpressionScalarParameter>(Material); Parameter->ParameterName=TEXT("Progress");
+		Material->GetExpressionCollection().AddExpression(Parameter); Material->GetEditorOnlyData()->Opacity.Connect(0,Parameter); Material->PostEditChange();
+		return Material;
+	}
+	UMovieScene2DTransformSection* MapSlideSection(UHALMapLoadingTextWidget* Widget)
+	{
+		const UMovieScene* Scene=FHALMapLoadingTextTestAccess::Animation(Widget)->MovieScene;
+		for (const auto& Binding:Scene->GetBindings())
+		{ for (auto* Track:Binding.GetTracks()) if (auto* Slide=Cast<UMovieScene2DTransformTrack>(Track)) { return Cast<UMovieScene2DTransformSection>(Slide->GetAllSections()[0]); } }
+		return nullptr;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALMapLoadingCurvesTest,"HAL.FutureCreation.GameFlow.MapLoadingText.CurvesAndStyle",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FHALMapLoadingCurvesTest::RunTest(const FString&)
+{
+	TStrongObjectPtr<UMaterial> Material(MapTestMaterial());
+	TStrongObjectPtr<UHALMapLoadingTextWidget> Widget(NewObject<UHALMapLoadingTextWidget>());
+	FHALMapLoadingTextTestAccess::Layout(Widget.Get(),Material.Get());
+	const auto* OriginalText=CastChecked<UTextBlock>(Widget->GetWidgetFromName(TEXT("TXT_LOADING")));
+	const FSlateFontInfo Font=OriginalText->GetFont(); const FWidgetTransform Transform=OriginalText->GetRenderTransform();
+	if (!TestTrue(TEXT("Saved naming and clipping contract can prepare"),FHALMapLoadingTextTestAccess::Prepare(Widget.Get()))) { return false; }
+	TestTrue(TEXT("LOADING keeps its font and size"),OriginalText->GetFont()==Font);
+	auto* Slide=MapSlideSection(Widget.Get());
+	if (!TestNotNull(TEXT("A real UMG horizontal transform section exists"),Slide)) { return false; }
+	TestEqual(TEXT("Only horizontal translation is animated"),Slide->GetMask().GetChannels(),EMovieScene2DTransformChannel::TranslationX);
+	float Start=0,Before=0,Middle=0,End=0;
+	Slide->Translation[0].Evaluate(FFrameTime(0),Start);
+	Slide->Translation[0].Evaluate(FFrameTime(1500),Before);
+	Slide->Translation[0].Evaluate(FFrameTime(1755),Middle);
+	Slide->Translation[0].Evaluate(FFrameTime(1980),End);
+	TestTrue(TEXT("The entire word starts outside the left clipping edge"),Start<=-400.f);
+	TestEqual(TEXT("LOADING waits until MAP is near completion"),Before,Start);
+	TestTrue(TEXT("The cubic entrance decelerates toward its destination"),Middle>FMath::Lerp(Start,0.f,.5f) && Middle<0.f);
+	TestEqual(TEXT("The final X matches the Designer"),End,float(Transform.Translation.X));
+	const UMovieScene* Scene=FHALMapLoadingTextTestAccess::Animation(Widget.Get())->MovieScene;
+	TestTrue(TEXT("MAP and LOADING share one UMG sequence"),Scene->GetBindings().Num()==2);
+	FHALMapLoadingTextTestAccess::Restore(Widget.Get());
+	TestTrue(TEXT("Cleanup restores the Designer transform"),OriginalText->GetRenderTransform()==Transform);
+	TestEqual(TEXT("Cleanup restores the placeholder's opacity"),CastChecked<UImage>(Widget->GetWidgetFromName(TEXT("IMG_MAP")))->GetRenderOpacity(),0.f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALMapLoadingIsolationTest,"HAL.FutureCreation.GameFlow.MapLoadingText.IsolationAndReset",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FHALMapLoadingIsolationTest::RunTest(const FString&)
+{
+	TStrongObjectPtr<UMaterial> Material(MapTestMaterial());
+	TStrongObjectPtr<UHALMapLoadingTextWidget> A(NewObject<UHALMapLoadingTextWidget>()),B(NewObject<UHALMapLoadingTextWidget>());
+	FHALMapLoadingTextTestAccess::Layout(A.Get(),Material.Get()); FHALMapLoadingTextTestAccess::Layout(B.Get(),Material.Get());
+	if (!FHALMapLoadingTextTestAccess::Prepare(A.Get()) || !FHALMapLoadingTextTestAccess::Prepare(B.Get())) { return false; }
+	TestNotEqual(TEXT("Each instance owns its material"),FHALMapLoadingTextTestAccess::Material(A.Get()),FHALMapLoadingTextTestAccess::Material(B.Get()));
+	TestNotEqual(TEXT("Each instance owns its UMG animation"),FHALMapLoadingTextTestAccess::Animation(A.Get()),FHALMapLoadingTextTestAccess::Animation(B.Get()));
+	FHALMapLoadingTextTestAccess::Progress(A.Get(),.5f);
+	TestEqual(TEXT("Another loading instance keeps its own progress"),B->GetRevealProgress(),0.f);
+	float Amount=0;
+	FHALMapLoadingTextTestAccess::Material(A.Get())->GetScalarParameterValue(FMaterialParameterInfo(TEXT("Progress")),Amount);
+	TestEqual(TEXT("The animation setter updates the material"),Amount,.5f);
+	FHALMapLoadingTextTestAccess::Finish(A.Get());
+	TestEqual(TEXT("Natural completion retains the complete MAP"),A->GetRevealProgress(),1.f);
+	A->SetMapLoadingActive(true);
+	TestEqual(TEXT("Repeated active views do not restart a completed entrance"),A->GetRevealProgress(),1.f);
+	A->SetMapLoadingActive(false);
+	TestEqual(TEXT("Leaving loading resets its reveal"),A->GetRevealProgress(),0.f);
+	FHALMapLoadingTextTestAccess::Progress(B.Get(),std::numeric_limits<float>::quiet_NaN());
+	TestEqual(TEXT("Non-finite progress cannot corrupt material parameters"),B->GetRevealProgress(),0.f);
+	FHALMapLoadingTextTestAccess::Restore(A.Get()); FHALMapLoadingTextTestAccess::Restore(B.Get());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALMapLoadingPlaybackTest,"HAL.FutureCreation.GameFlow.MapLoadingText.UMGPlayback",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FHALMapLoadingPlaybackTest::RunTest(const FString&)
+{
+	TStrongObjectPtr<UGameInstance> GI(NewObject<UGameInstance>(GEngine)); GI->InitializeStandalone();
+	auto* World=GI->GetWorld();
+	{
+		TStrongObjectPtr<UMaterial> Material(MapTestMaterial());
+		TStrongObjectPtr<UHALMapLoadingTextWidget> Widget(CreateWidget<UHALMapLoadingTextWidget>(GI.Get(),UHALMapLoadingTextWidget::StaticClass()));
+		FHALMapLoadingTextTestAccess::Layout(Widget.Get(),Material.Get());
+		TSharedPtr<SWidget> Slate=Widget->TakeWidget();
+		auto* Animation=FHALMapLoadingTextTestAccess::Animation(Widget.Get());
+		if (TestNotNull(TEXT("Construct starts a standalone UMG animation"),Animation))
+		{
+			const auto Evaluate=[&](float Seconds)
+			{
+				Widget->PlayAnimation(Animation,Seconds,1,EUMGSequencePlayMode::Forward,1.f,false);
+				Widget->FlushAnimations();
+			};
+			Evaluate(.9f);
+			TestTrue(TEXT("UMG evaluates the root Progress track"),FMath::IsNearlyEqual(Widget->GetRevealProgress(),.5f,.01f));
+			float Amount=0;
+			FHALMapLoadingTextTestAccess::Material(Widget.Get())->GetScalarParameterValue(FMaterialParameterInfo(TEXT("Progress")),Amount);
+			TestTrue(TEXT("The evaluated property invokes the material setter"),FMath::IsNearlyEqual(Amount,.5f,.01f));
+			auto* Text=CastChecked<UTextBlock>(Widget->GetWidgetFromName(TEXT("TXT_LOADING")));
+			TestTrue(TEXT("LOADING is still behind the clipping edge halfway through MAP"),Text->GetRenderTransform().Translation.X<-399.);
+			Evaluate(1.755f);
+			TestTrue(TEXT("UMG evaluates the real horizontal entrance"),Text->GetRenderTransform().Translation.X>-200. && Text->GetRenderTransform().Translation.X<0.);
+			Widget->SetMapLoadingActive(false); Widget->FlushAnimations();
+			Widget->SetMapLoadingActive(true); Widget->FlushAnimations();
+			TestTrue(TEXT("A second entrance starts with an empty MAP"),Widget->GetRevealProgress()<.01f);
+		}
+		Widget->StopAllAnimations(); Widget->FlushAnimations();
+		FHALMapLoadingTextTestAccess::Restore(Widget.Get()); Slate.Reset();
+	}
+	GI->Shutdown(); World->DestroyWorld(false); GEngine->DestroyWorldContext(World);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALMapLoadingSavedWidgetTest,"HAL.FutureCreation.GameFlow.MapLoadingText.SavedWidgetIntegration",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FHALMapLoadingSavedWidgetTest::RunTest(const FString&)
+{
+	if (!FSlateApplication::IsInitialized() || !FApp::CanEverRender() || GUsingNullRHI)
+	{ AddError(TEXT("SavedWidgetIntegration requires an initialized Editor with an RHI.")); return false; }
+	auto* Class=LoadClass<UHALGameFlowScreenWidget>(nullptr,TEXT("/Game/UI/GameFlow/Screens/MatchFlow/WBP_GF_Loading.WBP_GF_Loading_C"));
+	if (!TestNotNull(TEXT("The saved loading screen loads"),Class)) { return false; }
+	FAssetCompilingManager::Get().FinishAllCompilation();
+	TStrongObjectPtr<UGameInstance> GI(NewObject<UGameInstance>(GEngine)); GI->InitializeStandalone();
+	auto* World=GI->GetWorld();
+	{
+		TStrongObjectPtr<UHALGameFlowScreenWidget> Screen(CreateWidget<UHALGameFlowScreenWidget>(GI.Get(),Class));
+		TSharedPtr<SWidget> Slate=Screen->TakeWidget();
+		auto* Child=Cast<UHALMapLoadingTextWidget>(Screen->GetWidgetFromName(TEXT("WBP_MapLoadingText")));
+		auto* Legacy=Screen->GetWidgetFromName(TEXT("MapLoadingText"));
+		if (TestNotNull(TEXT("The saved screen contains the native loading child"),Child)
+			&& TestNotNull(TEXT("The previous static label is present"),Legacy))
+		{
+			TestEqual(TEXT("The previous label is collapsed"),Legacy->GetVisibility(),ESlateVisibility::Collapsed);
+			auto* Text=CastChecked<UTextBlock>(Child->GetWidgetFromName(TEXT("TXT_LOADING")));
+			Child->SetMapLoadingActive(false); Child->FlushAnimations();
+			const auto Font=Text->GetFont(); const auto FinalTransform=FHALMapLoadingTextTestAccess::FinalTransform(Child);
+			FHALRoomView View; Screen->UpdateActive(true); Screen->PresentView(View);
+			auto* Animation=FHALMapLoadingTextTestAccess::Animation(Child);
+			if (TestNotNull(TEXT("The parent starts the embedded UMG animation"),Animation))
+			{
+				// Shader work requested while the WBP initializes must finish before synchronous GPU samples.
+				FAssetCompilingManager::Get().FinishAllCompilation();
+				if (auto* Resource=FHALMapLoadingTextTestAccess::Material(Child)->GetMaterial()->GetMaterialResource(GMaxRHIShaderPlatform))
+				{ Resource->FinishCompilation(); }
+				if (GShaderCompilingManager) { GShaderCompilingManager->FinishAllCompilation(); }
+				const FString Directory=FPaths::ProjectSavedDir()/TEXT("Diagnostics/MapLoadingText_20261210/SavedWidgetPlayback");
+				IFileManager::Get().MakeDirectory(*Directory,true);
+				FWidgetRenderer Renderer(true,false);
+				const auto Render=[&](FIntPoint Size,const FString& Name)
+				{
+					TStrongObjectPtr<UTextureRenderTarget2D> Target(Renderer.DrawWidget(Slate.ToSharedRef(),FVector2D(Size)));
+					FlushRenderingCommands(); TArray<FColor> Pixels;
+					FReadSurfaceDataFlags Flags; Flags.SetLinearToGamma(false);
+					if (!TestTrue(TEXT("The real saved WBP renders a full frame"),Target->GameThread_GetRenderTargetResource()->ReadPixels(Pixels,Flags) && Pixels.Num()==Size.X*Size.Y)) { return 0; }
+					TArray64<uint8> PNG; FImageUtils::PNGCompressImageArray(Size.X,Size.Y,Pixels,PNG);
+					TestTrue(TEXT("The local review frame is saved"),FFileHelper::SaveArrayToFile(PNG,*(Directory/Name)));
+					const auto Geometry=Child->GetWidgetFromName(TEXT("IMG_MAP"))->GetCachedGeometry();
+					const auto Min=Geometry.LocalToAbsolute(FVector2D::ZeroVector),Max=Geometry.LocalToAbsolute(Geometry.GetLocalSize());
+					int32 Ink=0;
+					for (int32 Y=FMath::Max(0,FMath::CeilToInt(Min.Y)); Y<FMath::Min(Size.Y,FMath::FloorToInt(Max.Y)); ++Y)
+					{ for (int32 X=FMath::Max(0,FMath::CeilToInt(Min.X)); X<FMath::Min(Size.X,FMath::FloorToInt(Max.X)); ++X)
+						{ const FColor Pixel=Pixels[Y*Size.X+X]; if (Pixel.R>200 && Pixel.G<50 && Pixel.B>80) { ++Ink; } } }
+					AddInfo(FString::Printf(TEXT("%s: %d visible MAP pixels, geometry %s -> %s"),*Name,Ink,*Min.ToString(),*Max.ToString()));
+					return Ink;
+				};
+				int32 PreviousInk=0;
+				for (const int32 Milliseconds:{0,200,400,600,800,1000,1200,1400,1600,1755,1980})
+				{
+					const float Seconds=Milliseconds/1000.f;
+					Child->PlayAnimation(Animation,Seconds,1,EUMGSequencePlayMode::Forward,1.f,false); Child->FlushAnimations();
+					TestTrue(TEXT("The saved material receives the continuous MAP progress"),FMath::IsNearlyEqual(Child->GetRevealProgress(),FMath::Min(Seconds/1.8f,1.f),.01f));
+					TestTrue(TEXT("The original LOADING font and size remain unchanged"),Text->GetFont()==Font);
+					const auto Transform=Text->GetRenderTransform();
+					auto* Image=CastChecked<UImage>(Child->GetWidgetFromName(TEXT("IMG_MAP")));
+					float MaterialProgress=-1; FLinearColor MaterialColor;
+					auto* MID=FHALMapLoadingTextTestAccess::Material(Child);
+					MID->GetScalarParameterValue(FMaterialParameterInfo(TEXT("Progress")),MaterialProgress);
+					MID->GetVectorParameterValue(FMaterialParameterInfo(TEXT("TextColor")),MaterialColor);
+					AddInfo(FString::Printf(TEXT("Sample %d: progress %.3f/%.3f, image opacity %.2f, visibility %d, brush %s, color %s, LOADING X %.3f -> %.3f"),Milliseconds,Child->GetRevealProgress(),MaterialProgress,Image->GetRenderOpacity(),int32(Image->GetVisibility()),*GetNameSafe(Image->GetBrush().GetResourceObject()),*MaterialColor.ToString(),Transform.Translation.X,FinalTransform.Translation.X));
+					TestTrue(TEXT("Only LOADING's horizontal translation changes"),Transform.Scale==FinalTransform.Scale && Transform.Shear==FinalTransform.Shear && Transform.Angle==FinalTransform.Angle && Transform.Translation.Y==FinalTransform.Translation.Y);
+					if (Milliseconds<1530) { TestTrue(TEXT("LOADING waits outside its saved clipping boundary"),Transform.Translation.X<=-400.f); }
+					if (Milliseconds==1980) { TestTrue(TEXT("LOADING reaches its saved final position"),FMath::IsNearlyEqual(Transform.Translation.X,FinalTransform.Translation.X,.01)); }
+					const int32 Ink=Render({1920,1080},FString::Printf(TEXT("Frame_%04d.png"),Milliseconds));
+					if (Milliseconds==0) { TestEqual(TEXT("The initial MAP frame is empty"),Ink,0); }
+					else { TestTrue(TEXT("Visible MAP coverage grows continuously"),Ink>=PreviousInk && Ink>0); }
+					if (Milliseconds==1980) { TestTrue(TEXT("The completed MAP is visible in the GPU frame"),Ink>3000); }
+					PreviousInk=Ink;
+				}
+				if (PreviousInk==0)
+				{
+					auto* Image=CastChecked<UImage>(Child->GetWidgetFromName(TEXT("IMG_MAP")));
+					AddInfo(FString::Printf(TEXT("Slate image opacity %.2f; desired size %s; image tint %s; brush tint %s; draw type %d"),Image->GetCachedWidget()->GetRenderOpacity(),*Image->GetDesiredSize().ToString(),*Image->GetColorAndOpacity().ToString(),*Image->GetBrush().TintColor.GetSpecifiedColor().ToString(),int32(Image->GetBrush().DrawAs)));
+					const auto Probe=[&](const FSlateBrush& Brush,const TCHAR* Name)
+					{
+						TStrongObjectPtr<UTextureRenderTarget2D> Target(Renderer.DrawWidget(SNew(SImage).Image(&Brush),FVector2D(204,155)));
+						FlushRenderingCommands(); TArray<FColor> Pixels; Target->GameThread_GetRenderTargetResource()->ReadPixels(Pixels);
+						TArray64<uint8> PNG; FImageUtils::PNGCompressImageArray(204,155,Pixels,PNG);
+						FFileHelper::SaveArrayToFile(PNG,*(Directory/Name));
+					};
+					Probe(Image->GetBrush(),TEXT("ProbeMaterial.png"));
+					auto* MID=FHALMapLoadingTextTestAccess::Material(Child);
+					MID->SetScalarParameterValue(TEXT("Progress"),10.f); Probe(Image->GetBrush(),TEXT("ProbeProgress10.png"));
+					MID->SetScalarParameterValue(TEXT("Progress"),1.f);
+					AddInfo(FString::Printf(TEXT("Material complete before recompile: %d"),MID->GetMaterial()->IsComplete()));
+					MID->GetMaterial()->PostEditChange();
+					if (GShaderCompilingManager) { GShaderCompilingManager->FinishAllCompilation(); }
+					Probe(Image->GetBrush(),TEXT("ProbeRecompiled.png"));
+					auto* Shape=LoadObject<UTexture2D>(nullptr,TEXT("/Game/UI/Materials/MapLoadingText/T_UI_MAP_Shape.T_UI_MAP_Shape"));
+					FSlateBrush Brush=Image->GetBrush(); Brush.SetResourceObject(Shape); Probe(Brush,TEXT("ProbeShape.png"));
+					Image->SetBrush(Brush); Render({1920,1080},TEXT("ProbeShapeInLayout.png"));
+				}
+				Render({1280,720},TEXT("Final_1280x720.png")); Render({2560,1080},TEXT("Final_2560x1080.png"));
+				Screen->PresentView(View);
+				TestEqual(TEXT("A repeated parent view keeps the completed word"),Child->GetRevealProgress(),1.f);
+				View.bRoomAvailable=true; Screen->PresentView(View);
+				TestEqual(TEXT("The player loading view resets MAP"),Child->GetRevealProgress(),0.f);
+				TestEqual(TEXT("The map panel is hidden during player loading"),Screen->GetWidgetFromName(TEXT("MapLoadingPanel"))->GetVisibility(),ESlateVisibility::Collapsed);
+				View.bShowResults=true; Screen->PresentView(View);
+				TestEqual(TEXT("The result loading panel still works"),Screen->GetWidgetFromName(TEXT("ResultLoadingPanel"))->GetVisibility(),ESlateVisibility::SelfHitTestInvisible);
+				View=FHALRoomView(); Screen->PresentView(View); Child->FlushAnimations();
+				TestTrue(TEXT("Returning to map loading starts a new entrance"),Child->GetRevealProgress()<.01f);
+				Screen->UpdateActive(false); Child->FlushAnimations();
+				TestEqual(TEXT("Deactivating the parent resets the child"),Child->GetRevealProgress(),0.f);
+				TestEqual(TEXT("Deactivating the parent hides LOADING"),Text->GetRenderOpacity(),0.f);
+			}
+		}
+		Screen->UpdateActive(false); Slate.Reset();
+	}
+	GI->Shutdown(); World->DestroyWorld(false); GEngine->DestroyWorldContext(World);
+	return true;
+}
+#endif

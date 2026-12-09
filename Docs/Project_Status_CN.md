@@ -1,5 +1,11 @@
 # HAL Future Creation：项目状态与接续入口
 
+**2026-12-10　地图加载文字动画已接入，保存 WBP 的播放与切换验证通过。** `HALMapLoadingTextWidget` 用同一段 UMG Animation 驱动 MAP 的九段连续显现及 LOADING 水平缓出，保持原字形、字体、字号与终态布局。沿用 `SB_Root`、`CP_Root` 和固定裁剪容器，不使用 Scale Box；动态材质和动画按实例独立，重复加载 View 不重播，退出复位。用户已完成子 WBP 挂载、父类及材质配置并折叠旧文字。MAP 的逐笔显现、LOADING 入场、原终态位置和地图／人数／结算加载面板切换均通过验证，不改变加载规则。下一步验收实际视口与真实地图迁移中的播放表现。[功能与验证边界](Presentation/Match_Countdown_HUD_CN.md#map-loading-text-20261210)
+
+- UE 5.8.3 Editor 编译通过，17 项文字动画与 UI 回归全部通过，无测试警告；实际 WBP 播放及切换复位通过。
+- 三种尺寸的离屏画面及正常材质预览通过，161 个 UI 资产保持一致；实际视口、真实迁移连续播放及多人画面待验收。
+- 加载界面本地循环预览三轮与停止清理通过，161 个 UI 资产保持一致。
+
 **2026-12-10　技能图标按当前输入设备自动显示 Q／LT。** `WBP_GF_SkillIcon` 的父类由 `UserWidget` 改为 `HALSkillIconWidget`，现有 `TXT_InputKey` 在键鼠操作时显示 `Q`、手柄操作时显示 `LT`，两种手柄驾驶模式共用该技能键。文字由所属本地玩家的设备变化事件更新，创建或重建时立即同步，隐藏期间仍更新，销毁时解绑；无需 Text 绑定、Select 接线、Tick 或定时刷新。两套文字和 Designer 预览设备可配置。`TXT_InputKey` 的字体、字号、尺寸、颜色及父级布局参数保持原值，技能纹理、能量和就绪表现沿用现有逻辑。[技能按键文字](Presentation/Vehicle_Skill_Icons_CN.md#skill-input-key-text-20261210)
 
 - UE 5.8.3 Editor 编译、7 项输入提示和 13 项 UI 回归通过，四个相关 WBP 编译通过。
