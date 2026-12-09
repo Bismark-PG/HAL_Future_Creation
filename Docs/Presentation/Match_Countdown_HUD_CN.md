@@ -540,6 +540,8 @@ Loading 在 Results 过渡时复用原 MapLoadingPanel，隐藏开赛人数部�
 <a id="input-hints-20261127"></a>
 ## 2026-11-27：键鼠／Xbox 操作提示 C++ 支持
 
+**2026-12-09 扩展：** `HALInputHintsWidget` 保留必需的 `KeyboardPanel`、`XboxPanel`，增加可选的 `XboxScreenPanel`。键鼠显示键鼠面板；手柄按所属本地玩家的驾驶模式选择方向盘或画面方向面板。没有第三面板的旧控件继续使用原 Xbox 面板。设备和驾驶模式变化均由现有本地事件直接更新，创建或重新挂载时立即同步，销毁时解除两种订阅，无需 Tick 或 MatchHUD 的 View 刷新。Designer 的 `Preview Input Device` 与 `Preview Screen Driving` 可预览三种布局；运行时始终采用玩家实际状态。图标与文字由各自面板承载，底板和共用内容可保留在面板外。本扩展不修改或迁移保存的 WBP 资产。
+
 ### 本次范围与职责
 
 从本机 `main/a58bb32`、UE 5.8.3 CL58210709 接续。团队已创建未提交的 `Content/UI/GameFlow/Components/WBP_InputHints.uasset` 与键盘占位贴图；本轮只实现并编译 C++，保留这些资产原样。

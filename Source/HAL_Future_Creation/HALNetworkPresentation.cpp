@@ -94,16 +94,26 @@ bool UHALNetworkGameInstance::IsMatchTravel(const FString& SourceMap,const FStri
 }
 void UHALNetworkGameInstance::HideTravelWidgets(const FString& DestinationURL,bool bSeamless)
 {
-	const bool bMatchTravel=IsMatchTravel(GetWorld()?GetWorld()->GetOutermost()->GetName():FString(),DestinationURL,bSeamless);
+	const FString SourceMap=GetWorld()?GetWorld()->GetOutermost()->GetName():FString();
+	const bool bMatchTravel=IsMatchTravel(SourceMap,DestinationURL,bSeamless);
+	const FURL Destination(nullptr,*DestinationURL,TRAVEL_Absolute);
+	const FString Target=UWorld::RemovePIEPrefix(Destination.Map);
+	TSubclassOf<UUserWidget> SelectedClass=EntryToRoomLoadingClass;
+	if (bMatchTravel) { SelectedClass=MatchTravelLoadingClass; }
+	else if (bSeamless && !PracticeMapPath.IsEmpty() && Target==PracticeMapPath) { SelectedClass=RoomToPracticeLoadingClass; }
+	else if (!EntryMapPath.IsEmpty() && Target==EntryMapPath) { SelectedClass=RoomToEntryLoadingClass; }
 	ResetMatchResources();
 	if (bMatchTravel) { BeginMatchResources(DestinationURL); }
-	EndTravelPresentation(); ReplaceVisibleWidget(nullptr); BeginTravelPresentation(bMatchTravel);
+	EndTravelPresentation(); ReplaceVisibleWidget(nullptr); BeginTravelPresentationWithClass(SelectedClass,true);
 }
 void UHALNetworkGameInstance::BeginTravelPresentation(bool bMatchTravel)
 {
+	BeginTravelPresentationWithClass(bMatchTravel?MatchTravelLoadingClass:TSubclassOf<UUserWidget>(),true);
+}
+void UHALNetworkGameInstance::BeginTravelPresentationWithClass(TSubclassOf<UUserWidget> LoadingClass,bool bFallbackToLegacy)
+{
 	if (TravelOverlay || !GetGameViewportClient()) { return; }
-	UClass* LoadingClass=MatchTravelLoadingClass.Get();
-	if (bMatchTravel && LoadingClass && !LoadingClass->HasAnyClassFlags(CLASS_Abstract|CLASS_Deprecated|CLASS_NewerVersionExists))
+	if (LoadingClass && !LoadingClass->HasAnyClassFlags(CLASS_Abstract|CLASS_Deprecated|CLASS_NewerVersionExists))
 	{
 		// A fresh static placeholder belongs to the GameInstance, never to the departing Room/PlayerController.
 		TravelLoadingWidget=CreateWidget<UUserWidget>(this,LoadingClass);
@@ -117,7 +127,8 @@ void UHALNetworkGameInstance::BeginTravelPresentation(bool bMatchTravel)
 			return;
 		}
 	}
-	// Keep the legacy overlay for Create/Join/return and when no match placeholder is configured.
+	if (!bFallbackToLegacy) { return; }
+	// Keep the legacy overlay for Create/Join/return and when no placeholder is configured.
 	TravelOverlay=SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
 		.BorderBackgroundColor(HALArcade::Ink()).HAlign(HAlign_Center).VAlign(VAlign_Center)
 		[SNew(SVerticalBox)

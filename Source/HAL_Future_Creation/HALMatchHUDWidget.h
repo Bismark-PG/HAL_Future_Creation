@@ -31,6 +31,8 @@ private:
 	void RefreshCountdown();
 	FTimerHandle RefreshTimer;
 	TSharedPtr<class STextBlock> CountdownText;
+	TSharedPtr<class SBorder> NativeClockPlate;
+	TSharedPtr<class SHALFeverHUDOverlay> FeverArt;
 	TSharedPtr<SWidget> ClockPanel;
 	TSharedPtr<SWidget> FeverBanner, FeverBadge;
 };

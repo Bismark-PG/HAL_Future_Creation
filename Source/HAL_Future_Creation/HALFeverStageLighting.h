@@ -15,6 +15,14 @@ class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class UStaticMeshComponent;
 
+/** One sample of the venue's musical accent, shared by stage lighting and the match HUD. */
+struct FHALFeverBeat
+{
+	double SecondsFromPeak = 0.;
+	float Weight = 0.f;
+	double NextLightUpdate = 0.;
+};
+
 /** Drives only the assigned arena fixtures, using the round's shared Fever downbeat. */
 UCLASS()
 class HAL_FUTURE_CREATION_API AHALFeverStageLighting : public AActor
@@ -27,6 +35,8 @@ public:
 	    A negative value returns to the server's Fever timeline. */
 	UFUNCTION(BlueprintCallable, Category="Fever|Music")
 	void SynchronizeMusicPlayback(double PositionSeconds);
+	/** A local music seek applies only to the round that initiated it. Also usable on the class defaults in unlit arenas. */
+	FHALFeverBeat SampleBeat(double ServerNow, double RoundFeverStart) const;
 
 #if !UE_BUILD_SHIPPING
 	/** Direct-map lighting preview; formal rounds use the authoritative room state. */

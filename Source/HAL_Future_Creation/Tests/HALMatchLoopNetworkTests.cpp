@@ -6,6 +6,7 @@
 #include "../HALRoomConfig.h"
 #include "../HALMatchGameState.h"
 #include "../HALMatchHUDWidget.h"
+#include "../HALFeverHUDOverlay.h"
 #include "../HALMatchFeverDefinition.h"
 #include "../HALFeverStageLighting.h"
 #include "../HALArenaEffectGenerator.h"
@@ -76,6 +77,10 @@ struct FHALFeverNetworkTestAccess
 		const auto& Widget = bBanner ? HUD->FeverBanner : HUD->FeverBadge;
 		return Widget && Widget->GetVisibility().IsVisible();
 	}
+	static bool ArtVisible(const UHALMatchHUDWidget& HUD)
+	{
+		return HUD.FeverArt && HUD.FeverArt->GetVisibility().IsVisible();
+	}
 	static void ReachDeadline(AHALPracticeRoomGameMode* Mode)
 	{
 		Mode->ActiveMatch.EndServerTime = Mode->GetGameState<AHALMatchGameState>()->GetServerWorldTimeSeconds();
@@ -124,6 +129,7 @@ namespace
 				const bool ShowingBanner = FHALFeverNetworkTestAccess::Visible(HUD, true);
 				if (ShowingBanner && BannerRound==Room.RoundId) { return; }
 				if (!ShowingBanner && !FHALFeverNetworkTestAccess::Visible(HUD, false)) { continue; }
+				Test->TestTrue(TEXT("Local Fever art follows both the entrance and persistent HUD state"), FHALFeverNetworkTestAccess::ArtVisible(*HUD));
 				if (Four && Host && !PC->IsRoundSpectating()) { continue; }
 				if (!ShowingBanner && !FHALFeverNetworkTestAccess::ArenaUsesFever(World,*View.Match.FeverDefinition)) { continue; }
 				if (!ShowingBanner && !PC->IsRoundSpectating())

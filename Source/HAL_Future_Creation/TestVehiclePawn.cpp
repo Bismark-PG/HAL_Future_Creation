@@ -1095,3 +1095,17 @@ bool ATestVehiclePawn::CanEditChange(const FProperty* Property) const
 	return Super::CanEditChange(Property);
 }
 #endif
+
+void ATestVehiclePawn::ApplyVehicleInputCommand(const FVehicleInputCmd& Command)
+{
+	CurrentInputCommand = Command;
+	CurrentInputCommand.Sanitize();
+	if (SideShift)
+	{
+		SideShift->ObserveHandbrake(CurrentInputCommand.bHandbrake);
+	}
+	if (ArcadeMovement)
+	{
+		ArcadeMovement->SetInputCommand(CurrentInputCommand);
+	}
+}

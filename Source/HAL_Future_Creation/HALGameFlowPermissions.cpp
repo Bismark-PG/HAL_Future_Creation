@@ -4,6 +4,7 @@
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "HALSkillTestDummy.h"
+#include "HALTitleDemoVehicle.h"
 
 namespace
 {
@@ -14,6 +15,12 @@ namespace
 			// No room membership or input owner. Keep global interaction/damage phase gates.
 			P.bDrive=P.bWorldInteractions;
 			P.bBallControl=P.bAbilities=P.bRecovery=P.bObserve=false;
+		}
+		else if (Cast<AHALTitleDemoVehicle>(Pawn))
+		{
+			// Title attract-mode cars: formal driving/ball/skills/recovery/world reactions, but never HP loss or player observation.
+			P.bDrive=P.bBallControl=P.bAbilities=P.bRecovery=P.bWorldInteractions=true;
+			P.bDamage=P.bObserve=false;
 		}
 		return P;
 	}

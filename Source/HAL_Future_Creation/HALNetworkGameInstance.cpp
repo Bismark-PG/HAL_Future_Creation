@@ -70,7 +70,7 @@ bool UHALNetworkGameInstance::HostMatch()
 		return false;
 	}
 	SetConnectionMessage(TEXT("Opening Listen Server..."));
-	bConnecting=true; BeginTravelPresentation();
+	bConnecting=true; bHasPassedInitialAttract=true; BeginTravelPresentationWithClass(EntryToRoomLoadingClass,true);
 	// Allow the local feedback to be presented before the blocking map open.
 	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this,[this](float)
 	{ if (bConnecting) { GEngine->CancelPending(GetWorld()); UGameplayStatics::OpenLevel(this,FName(*MatchMapPath),true,TEXT("listen")); } return false; }),.1f);
@@ -95,7 +95,7 @@ bool UHALNetworkGameInstance::JoinMatch(const FString& HostIPv4)
 	}
 
 	SetConnectionMessage(FString::Printf(TEXT("Connecting to %s:%d..."), *Address.ToString(), MatchPort));
-	LastHostAddress=Address.ToString(); bConnecting=true;
+	LastHostAddress=Address.ToString(); bConnecting=true; bHasPassedInitialAttract=true;
 	const float Timeout=GetFrontEndConfig()->ConnectionTimeoutSeconds;
 	const double Deadline=FPlatformTime::Seconds()+(FMath::IsFinite(Timeout)?FMath::Clamp(Timeout,5.f,120.f):30.f);
 	ConnectionTicker=FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this,[this,Deadline](float)
@@ -168,7 +168,7 @@ void UHALNetworkGameInstance::ShowEntryMenu()
 void UHALNetworkGameInstance::ShowPracticeRoom(APlayerController* PC)
 {
 	if (bReturningToEntry || !GetWorld() || GetWorld()->bIsTearingDown || !PC || PC->IsActorBeingDestroyed() || !PC->IsLocalController() || !PC->GetLocalPlayer()) { return; }
-	bPracticeRoomActive = true;
+	bPracticeRoomActive = true; bHasPassedInitialAttract = true;
 	if (const auto* State=PC->GetWorld()->GetGameState<AHALMatchGameState>(); State && State->GetRoom()->GetData().Phase==EHALRoomPhase::Open)
 	{ PracticeMapPath=UWorld::RemovePIEPrefix(PC->GetWorld()->GetOutermost()->GetName()); }
 	FinishConnection();
@@ -192,15 +192,17 @@ bool UHALNetworkGameInstance::RoomOwnsMatchHUD(const APlayerController* PC) cons
 void UHALNetworkGameInstance::ReturnToEntry(const FText& Reason)
 {
 	if (bReturningToEntry || !GetWorld()) { return; }
-	SetConnectionMessage(Reason.ToString()); bReturningToEntry = true;
+	SetConnectionMessage(Reason.ToString()); bReturningToEntry = true; bHasPassedInitialAttract = true;
 	ResetMatchResources();
 	FinishConnection(); EndTravelPresentation(); bPracticeRoomActive=false;
 	PracticeMapPath.Reset();
 	PendingRoundTravel={};
 	ReplaceVisibleWidget(nullptr);
+	const bool bHasReturnLoading = RoomToEntryLoadingClass && !RoomToEntryLoadingClass->HasAnyClassFlags(CLASS_Abstract|CLASS_Deprecated|CLASS_NewerVersionExists);
+	if (bHasReturnLoading) { BeginTravelPresentationWithClass(RoomToEntryLoadingClass,false); }
 	// Defer out of network failure / RPC callbacks; OpenLevel closes the old NetDriver.
 	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this,[this](float)
-	{ OpenEntryAfterDisconnect(); return false; }));
+	{ OpenEntryAfterDisconnect(); return false; }), bHasReturnLoading ? .1f : 0.f);
 }
 bool UHALNetworkGameInstance::TakeRoundTravel(const FString& Map, FHALRoundTravel& Out)
 {

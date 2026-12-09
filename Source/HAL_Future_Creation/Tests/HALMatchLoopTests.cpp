@@ -19,6 +19,15 @@
 #include "../HALGameFlowPermissions.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
+#if WITH_EDITOR
+#include "Components/Border.h"
+#include "Components/Image.h"
+#include "Components/ProgressBar.h"
+#include "Components/TextBlock.h"
+#include "Engine/TextureRenderTarget2D.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Slate/WidgetRenderer.h"
+#endif
 
 struct FHALMatchLoopTestAccess
 {
@@ -368,4 +377,99 @@ bool FHALMatchHUDDeadlineTest::RunTest(const FString&)
 	TestTrue(TEXT("Completed match hides countdown"),HUD->GetCountdownText().IsEmpty());
 	return true;
 }
+
+#if WITH_EDITOR
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALFeverHUDRenderTest,"HAL.RenderSmoke.MatchFever.ClockHealthAndEnergy",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FHALFeverHUDRenderTest::RunTest(const FString&)
+{
+	if (!FApp::CanEverRender()) { AddError(TEXT("The Fever HUD pixel check needs a rendering RHI.")); return false; }
+	FEditorScriptExecutionGuard AllowWidgets;
+	auto* Fever = NewObject<UHALMatchFeverDefinition>();
+	FMatchWorld F(2, 9.f, Fever);
+	auto* Class = LoadClass<UHALMatchHUDWidget>(nullptr, TEXT("/Game/UI/GameFlow/Screens/MatchFlow/WBP_GF_MatchHUD.WBP_GF_MatchHUD_C"));
+	if (!TestNotNull(TEXT("Production match HUD"), Class)) { return false; }
+	auto* HUD = NewObject<UHALMatchHUDWidget>(F.PCs[0], Class);
+	HUD->Initialize();
+	const auto SlateHUD = HUD->TakeWidget();
+	FHALRoomView View;
+	View.bRoomAvailable = true; View.Phase = EHALRoomPhase::Playing; View.LocalNumber = 1;
+	View.Match = F.R->GetData().Match; View.MatchRemaining = 84.f; View.ServerWorldTimeSeconds = 12.5;
+	View.LocalUltimateEnergy = F.Player(0)->GetHALAbilitySystemComponent()->GetUltimateEnergyView();
+	View.bShowUltimateEnergy = true;
+	HUD->UpdateActive(true);
+	HUD->ApplyView_Implementation(View);
+	auto* Plate = Cast<UBorder>(HUD->GetWidgetFromName(TEXT("TimeBorder")));
+	auto* Digits = Plate ? Cast<UTextBlock>(Plate->GetContent()) : nullptr;
+	auto* Row = Cast<UUserWidget>(HUD->GetWidgetFromName(TEXT("PlayerRow01")));
+	auto* Local = Cast<UUserWidget>(HUD->GetWidgetFromName(TEXT("LocalPlayerStatus")));
+	auto* HP = Row ? Cast<UProgressBar>(Row->GetWidgetFromName(TEXT("ProgressBar_Health"))) : nullptr;
+	auto* Energy = Local ? Cast<UImage>(Local->GetWidgetFromName(TEXT("IMG_EnergyFill"))) : nullptr;
+	if (!TestTrue(TEXT("Production clock, health line and energy material exist"), Digits && HP && Energy && Energy->GetDynamicMaterial())) { return false; }
+	const auto UsualPlate = Plate->GetBrushColor();
+	const auto UsualText = Digits->GetColorAndOpacity();
+	View.Match.FeverStartedAt = 10.;
+	HUD->ApplyView_Implementation(View);
+	// Keep data fixed while the real Slate renderer samples several points in one downbeat.
+	Row->SetVisibility(ESlateVisibility::HitTestInvisible);
+	Local->SetVisibility(ESlateVisibility::HitTestInvisible);
+	HP->SetPercent(.61f);
+	Energy->GetDynamicMaterial()->SetScalarParameterValue(TEXT("FillPercent"), .09f);
+	constexpr int32 Width=1920, Height=1080;
+	FWidgetRenderer Renderer(true, false);
+	const auto Render = [&](double Now)
+	{
+		F.W->TimeSeconds = Now;
+		auto* Target = Renderer.DrawWidget(SlateHUD, FVector2D(Width, Height));
+		TArray<FColor> Pixels;
+		FlushRenderingCommands();
+		FReadSurfaceDataFlags Flags; Flags.SetLinearToGamma(false);
+		Target->GameThread_GetRenderTargetResource()->ReadPixels(Pixels, Flags);
+		return Pixels;
+	};
+	const auto Rest = Render(12.50), Early = Render(12.91), Late = Render(13.03), Arrival = Render(13.18);
+	if (!TestTrue(TEXT("Four complete frames rendered"), Rest.Num()==Width*Height && Early.Num()==Rest.Num() && Late.Num()==Rest.Num() && Arrival.Num()==Rest.Num())) { return false; }
+	struct FChange { int32 Count=0; double CenterX=0.; };
+	const auto Changes = [&](UWidget* Anchor, FVector2D MinUV, FVector2D MaxUV, const TArray<FColor>& Frame)
+	{
+		const auto& Geo = Anchor->GetCachedGeometry();
+		const auto Min = Geo.LocalToAbsolute(MinUV*Geo.GetLocalSize()), Max = Geo.LocalToAbsolute(MaxUV*Geo.GetLocalSize());
+		FChange Result;
+		for (int32 Y=FMath::Clamp(FMath::CeilToInt(Min.Y),0,Height); Y<FMath::Min(FMath::FloorToInt(Max.Y),Height); ++Y)
+		{
+			for (int32 X=FMath::Clamp(FMath::CeilToInt(Min.X),0,Width); X<FMath::Min(FMath::FloorToInt(Max.X),Width); ++X)
+			{
+				const int32 I=Y*Width+X;
+				if (FMath::Abs(int32(Rest[I].R)-Frame[I].R)+FMath::Abs(int32(Rest[I].B)-Frame[I].B)>28)
+				{ ++Result.Count; Result.CenterX+=X; }
+			}
+		}
+		if (Result.Count) { Result.CenterX = (Result.CenterX/Result.Count-Min.X)/(Max.X-Min.X); }
+		return Result;
+	};
+	const auto Flame = Changes(Plate,{0,-.52},{1,-.01},Late);
+	const auto Slats = Changes(HP,{.72,-3.5},{1,0},Late);
+	const auto SweepStart = Changes(Energy,{0,1.01},{1,1.55},Early);
+	const auto SweepEnd = Changes(Energy,{0,1.01},{1,1.55},Late);
+	const auto EndSlats = Changes(Energy,{.92,1.01},{1,1.60},Arrival);
+	AddInfo(FString::Printf(TEXT("Fever pixels: flame %d, HP slats %d, rail %d @ %.2f to %d @ %.2f, terminal lights %d"),
+		Flame.Count, Slats.Count, SweepStart.Count, SweepStart.CenterX, SweepEnd.Count, SweepEnd.CenterX, EndSlats.Count));
+	TestTrue(TEXT("Clock flame lifts on the stage beat"), Flame.Count>80);
+	TestTrue(TEXT("Health plate lights its end slats"), Slats.Count>10);
+	TestTrue(TEXT("A distinct highlight travels left to right under a nine-percent energy fill"), SweepStart.Count>12 && SweepEnd.Count>12 && SweepEnd.CenterX-SweepStart.CenterX>.3);
+	TestTrue(TEXT("Energy end slats catch the completed sweep"), EndSlats.Count>5);
+	TestEqual(TEXT("Health pixels stay stable"), Changes(HP,{.02,.2},{.98,.8},Late).Count,0);
+	TestEqual(TEXT("The actual energy track and fill stay stable"), Changes(Energy,{.02,.2},{.98,.8},Late).Count,0);
+	TestEqual(TEXT("Actual resource amount stays at nine percent"), Energy->GetDynamicMaterial()->K2_GetScalarParameterValue(TEXT("FillPercent")),.09f);
+	auto* RightPlayer = HUD->GetWidgetFromName(TEXT("PlayerRow03"));
+	if (!TestNotNull(TEXT("First card to the right of the clock"), RightPlayer)) { return false; }
+	RightPlayer->SetVisibility(ESlateVisibility::HitTestInvisible);
+	const auto Crowded = Render(12.50);
+	TestTrue(TEXT("Small FEVER badge moves below the clock when the right side has a driver"),
+		Crowded.Num()==Rest.Num() && Changes(Plate,{.3,1.09},{.7,1.27},Crowded).Count>100);
+	View.Match.FeverStartedAt = -1.;
+	HUD->ApplyView_Implementation(View);
+	TestTrue(TEXT("Normal clock plate and digits restored on Fever off"), Plate->GetBrushColor().Equals(UsualPlate) && Digits->GetColorAndOpacity()==UsualText);
+	return true;
+}
+#endif
 #endif

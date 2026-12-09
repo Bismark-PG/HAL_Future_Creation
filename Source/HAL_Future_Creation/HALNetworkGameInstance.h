@@ -38,6 +38,8 @@ public:
 	FText GetConnectionMessage() const { return ConnectionMessage; }
 	const UHALFrontEndConfig* GetFrontEndConfig() const;
 	bool IsConnecting() const { return bConnecting; }
+	bool HasPassedInitialAttract() const { return bHasPassedInitialAttract; }
+	void MarkInitialAttractPassed() { bHasPassedInitialAttract = true; }
 	const FString& GetLastHostAddress() const { return LastHostAddress; }
 	void CancelConnection();
 	void BeginTravelPresentation(bool bMatchTravel=false);
@@ -63,6 +65,12 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Front End|Screens") TSubclassOf<UHALPracticeRoomWidget> PauseScreenClass;
 	/** Optional static placeholder for practice-to-match travel only; None keeps the legacy Slate overlay. */
 	UPROPERTY(EditDefaultsOnly, Category="Front End|Screens") TSubclassOf<UUserWidget> MatchTravelLoadingClass;
+	/** Optional loading screen shown when travelling from Title/Entry into a Room (Create/Join). None keeps the legacy Slate overlay. */
+	UPROPERTY(EditDefaultsOnly, Category="Front End|Screens") TSubclassOf<UUserWidget> EntryToRoomLoadingClass;
+	/** Optional loading screen shown when travelling from a Match/Room back to the Practice Room. None keeps the legacy Slate overlay. */
+	UPROPERTY(EditDefaultsOnly, Category="Front End|Screens") TSubclassOf<UUserWidget> RoomToPracticeLoadingClass;
+	/** Optional loading screen shown when returning from a Room/Match back to the Entry/Title map. None keeps no extra overlay before travel. */
+	UPROPERTY(EditDefaultsOnly, Category="Front End|Screens") TSubclassOf<UUserWidget> RoomToEntryLoadingClass;
 	/** Longest wait for preloaded match textures to reach full mip residency once everything else is ready.
 	 *  When reached, Map Loading ends with a warning listing late textures; they keep streaming in. 0 waits indefinitely. */
 	UPROPERTY(EditDefaultsOnly, Category="Front End|Match Preload", meta=(Units="s",ClampMin="0",ClampMax="60"))
@@ -96,6 +104,7 @@ private:
 	void ReplaceVisibleWidget(UUserWidget* NewWidget);
 	void SetConnectionMessage(const FString& Message);
 	void OpenEntryAfterDisconnect();
+	void BeginTravelPresentationWithClass(TSubclassOf<UUserWidget> LoadingClass, bool bFallbackToLegacy);
 	void EndTravelPresentation();
 	void FinishConnection();
 	void BeginMatchResources(const FString& DestinationURL);
@@ -115,7 +124,7 @@ private:
 	TSet<TWeakObjectPtr<UObject>> MatchResourceVisited;
 	UPROPERTY(Transient) TArray<TObjectPtr<UObject>> MatchResourceAssets;
 	UPROPERTY(Transient) TArray<TObjectPtr<class UTexture2D>> MatchResidentTextures;
-	bool bPracticeRoomActive = false, bReturningToEntry = false;
+	bool bPracticeRoomActive = false, bReturningToEntry = false, bHasPassedInitialAttract = false;
 	bool bConnecting=false;
 	FString LastHostAddress=TEXT("127.0.0.1");
 	FString PracticeMapPath;
