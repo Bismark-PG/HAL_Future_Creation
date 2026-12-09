@@ -2,6 +2,7 @@
 #include "Misc/AutomationTest.h"
 #include "../HALAbilitySystemComponent.h"
 #include "../HALDrivingControls.h"
+#include "../HALDrivingModeSelectWidget.h"
 #include "../HALHealthAttributeSet.h"
 #include "../HALMatchGameState.h"
 #include "../HALPlayerController.h"
@@ -11,24 +12,28 @@
 #include "../TestVehiclePawn.h"
 #include "Blueprint/WidgetBlueprintLibrary.h"
 #include "Components/Button.h"
+#include "Components/CanvasPanel.h"
 #include "Components/TextBlock.h"
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Application/SlateUser.h"
+#include "Layout/WidgetPath.h"
+#include "UnrealClient.h"
 
 namespace
 {
 	// Run on both ends of a listen practice room with separate local profiles.
 	class FPracticeModeRound : public IAutomationLatentCommand
 	{
-		enum class EStep { Select, Drive, Held, Switched, Released, Steer, Menu, Start, Match, MatchMenu, Knockout, Results, Return, Restored, Done };
+		enum class EStep { Select, Preview, Animation, Cancel, Reopen, Decide, Drive, Engage, Held, Switched, Released, Steer, Menu, Start, Match, MatchMenu, Knockout, Results, Return, Restored, Done };
 		EStep Step = EStep::Select;
 		FAutomationTestBase& Test;
 		const double Deadline = FPlatformTime::Seconds() + 120.;
 		double Next = 0.;
 		bool Original = false;
+		bool InitialChoice = false;
 		bool SawCountdown = false;
 	public:
 		explicit FPracticeModeRound(FAutomationTestBase& InTest) : Test(InTest) {}
@@ -52,6 +57,24 @@ namespace
 			auto* Controls = UHALDrivingControls::For(PC);
 			auto& Slate = FSlateApplication::Get();
 			const int32 User = PC->GetLocalPlayer()->GetSlateUser()->GetUserIndex();
+			auto Press = [&](FKey Key)
+			{
+				const FKeyEvent Event(Key, FModifierKeysState(), User, false, 0, 0);
+				Slate.ProcessKeyDownEvent(Event);
+				Slate.ProcessKeyUpEvent(Event);
+			};
+			auto Click = [&](UWidget* Button)
+			{
+				const FVector2D Center = Button->GetCachedGeometry().GetAbsolutePositionAtCoordinates(FVector2D(.5, .5));
+				const auto Path = Slate.LocateWindowUnderMouse(Center, { GEngine->GameViewport->GetWindow().ToSharedRef() }, false, User);
+				if (!Test.TestTrue(*FString::Printf(TEXT("Mouse can reach %s"), *Button->GetName()), Path.ContainsWidget(Button->GetCachedWidget().Get()))) { return false; }
+				const TSet<FKey> Empty, DownKeys{EKeys::LeftMouseButton};
+				const uint32 Pointer = FSlateApplication::CursorPointerIndex;
+				Slate.RoutePointerMoveEvent(Path, FPointerEvent(User, Pointer, Center, Center, Empty, EKeys::Invalid, 0.f, FModifierKeysState()), false);
+				Slate.RoutePointerDownEvent(Path, FPointerEvent(User, Pointer, Center, Center, DownKeys, EKeys::LeftMouseButton, 0.f, FModifierKeysState()));
+				Slate.RoutePointerUpEvent(Path, FPointerEvent(User, Pointer, Center, Center, Empty, EKeys::LeftMouseButton, 0.f, FModifierKeysState()));
+				return true;
+			};
 			auto Up = [&]()
 			{
 				const FKeyEvent Key(EKeys::Gamepad_DPad_Up, FModifierKeysState(), User, false, 0, 0);
@@ -65,6 +88,16 @@ namespace
 			};
 			auto* Panel = Cast<UUserWidget>(Room->GetWidgetFromName(TEXT("PracticeMenuWidget")));
 			auto* Option = Panel ? Cast<UButton>(Panel->GetWidgetFromName(TEXT("DrivingModeButton"))) : nullptr;
+			auto* Selection = Cast<UUserWidget>(Room->GetWidgetFromName(TEXT("VehicleSelectionWidget")));
+			auto* Confirm = Selection ? Cast<UButton>(Selection->GetWidgetFromName(TEXT("ConfirmButton"))) : nullptr;
+			UHALDrivingModeSelectWidget* Dialog = nullptr;
+			if (auto* Canvas = Cast<UCanvasPanel>(Room->GetRootWidget()))
+			{
+				for (UWidget* Child : Canvas->GetAllChildren())
+				{
+					if (auto* Cards = Cast<UHALDrivingModeSelectWidget>(Child)) { Dialog = Cards; break; }
+				}
+			}
 			switch (Step)
 			{
 			case EStep::Select:
@@ -72,21 +105,95 @@ namespace
 				if (const FName Id(Host ? TEXT("Car_03") : TEXT("Car_09")); View.SelectedVehicleId != Id)
 				{ Room->SelectVehicleById(Id); return false; }
 				if (!View.bCanConfirm) { return false; }
-				Room->ConfirmSelection();
+				if (!Test.TestNotNull(TEXT("Authored vehicle selection has its confirm button"), Confirm)) { return true; }
+				if (!Confirm->GetIsEnabled()) { return false; }
+				Slate.OnApplicationActivationChanged(true);
+				Selection->SetUserFocus(PC);
+				if (!Selection->HasUserFocus(PC)) { return false; }
+				Original = Controls->UsesScreenDriving();
+				// Exercise a stored screen-relative choice as well as the fresh client profile.
+				if (Host) { Controls->SetScreenDriving(true); }
+				InitialChoice = Controls->UsesScreenDriving();
+				Press(EKeys::Gamepad_FaceButton_Bottom);
+				break;
+			case EStep::Preview:
+			{
+				if (!Test.TestNotNull(TEXT("One selection A opens the local cards"), Dialog)) { return true; }
+				auto* Mark=Dialog->GetWidgetFromName(TEXT("ScreenMark"));
+				Test.TestEqual(TEXT("Initial card follows saved preference"), Mark->IsVisible(), InitialChoice);
+				const FKeyEvent HeldA(EKeys::Gamepad_FaceButton_Bottom,FModifierKeysState(),User,true,0,0);
+				Slate.ProcessKeyDownEvent(HeldA);
+				Slate.ProcessKeyUpEvent(HeldA);
+				if (Host)
+				{
+					Slate.ProcessAnalogInputEvent(FAnalogInputEvent(EKeys::Gamepad_LeftX,FModifierKeysState(),User,false,0,0,-1.f));
+					Slate.ProcessAnalogInputEvent(FAnalogInputEvent(EKeys::Gamepad_LeftX,FModifierKeysState(),User,false,0,0,0.f));
+				}
+				else { Press(InitialChoice ? EKeys::Left : EKeys::Gamepad_DPad_Right); }
+				Test.TestEqual(TEXT("Navigation previews the other card"),Mark->IsVisible(),!InitialChoice);
+				Test.TestEqual(TEXT("Preview does not write the profile"),Controls->UsesScreenDriving(),InitialChoice);
+				Test.TestTrue(TEXT("Opening or holding A did not ready up"),Dialog->GetParent() && View.bCanConfirm && !PC->IsRoomRequestPending());
+				break;
+			}
+			case EStep::Animation:
+			{
+				if (!Test.TestNotNull(TEXT("Cards stay open while both demos play"),Dialog)) { return true; }
+				const auto Left=Dialog->GetWidgetFromName(TEXT("WheelCar"))->GetRenderTransform();
+				const auto Right=Dialog->GetWidgetFromName(TEXT("ScreenCar"))->GetRenderTransform();
+				if (Left.Translation.X > -95.f) { return false; }
+				Test.TestTrue(TEXT("Cars travel opposite ways at the same animation time"),
+					FMath::IsNearlyZero(Left.Translation.X+Right.Translation.X,.1f) && FMath::IsNearlyEqual(Left.Translation.Y,Right.Translation.Y,.1f));
+				FString Screenshot;
+				if (FParse::Value(FCommandLine::Get(),TEXT("DrivingModeCardScreenshot="),Screenshot))
+				{ FScreenshotRequest::RequestScreenshot(Screenshot,true,false); }
+				Step=EStep::Cancel; Next=Now+.35; return false;
+			}
+			case EStep::Cancel:
+				Press(Host ? EKeys::Gamepad_FaceButton_Right : EKeys::Escape);
+				Test.TestTrue(TEXT("Back restores the same vehicle and its selection screen focus"),
+					!Dialog->GetParent() && Room->GetRoomView().SelectedVehicleId==FName(Host?TEXT("Car_03"):TEXT("Car_09"))
+					&& Selection->HasUserFocus(PC) && !PC->IsRoomRequestPending());
+				Test.TestEqual(TEXT("Back discards the preview"),Controls->UsesScreenDriving(),InitialChoice);
+				break;
+			case EStep::Reopen:
+				if (Host) { if (!Click(Confirm)) { return true; } }
+				else { Press(EKeys::Enter); }
+				break;
+			case EStep::Decide:
+				if (!Test.TestNotNull(TEXT("Reopening selection creates fresh cards"),Dialog)) { return true; }
+				if (Host && !HasPeer(TEXT("ModePracticeReady"))) { return false; }
+				Test.TestEqual(TEXT("Previous preview was discarded on reopen"),Dialog->GetWidgetFromName(TEXT("ScreenMark"))->IsVisible(),InitialChoice);
+				if (Host)
+				{
+					Test.TestTrue(TEXT("Client can drive while host is still choosing"),Self->GetRoomData().Phase==EHALRoomPlayerPhase::Selecting);
+					if (!Click(Dialog->GetWidgetFromName(TEXT("WheelCard")))) { return true; }
+					Press(EKeys::Gamepad_FaceButton_Bottom);
+				}
+				else
+				{
+					Press(EKeys::Gamepad_DPad_Right);
+					if (!Click(Dialog->GetWidgetFromName(TEXT("AcceptButton")))) { return true; }
+				}
 				break;
 			case EStep::Drive:
 				if (!Car || !Car->IsLocalInputInitialized() || View.bMenuVisible || PC->bShowMouseCursor) { return false; }
-				Original = Controls->UsesScreenDriving();
-				Controls->SetScreenDriving(!Host);
+				Test.TestEqual(TEXT("Driving starts with confirmed local mode"),Controls->UsesScreenDriving(),!Host);
 				Slate.OnApplicationActivationChanged(true);
 				Slate.SetUserFocusToGameViewport(User);
+				break;
+			case EStep::Engage:
+				if (!Car || (!Host && PC->AcknowledgedPawn != Car) || !Car->IsLocalInputInitialized() || View.bMenuVisible) { return false; }
 				PC->ConsoleCommand(TEXT("Input.+key Gamepad_LeftX 1"));
 				PC->ConsoleCommand(TEXT("Input.+key Gamepad_FaceButton_Right 1"));
 				break;
 			case EStep::Held:
-				if (!Car || (Car->GetCurrentInputCommand().Throttle==0.f && FMath::IsNearlyZero(Car->GetCurrentInputCommand().Steering))) { return false; }
+			{
+				if (!Car) { return false; }
+				const auto Cmd = Car->GetCurrentInputCommand();
+				if (Host ? FMath::IsNearlyZero(Cmd.Steering) : !Cmd.bScreenStick || FMath::Max(Cmd.Throttle, Cmd.Brake) <= 0.f) { return false; }
 				Up();
 				break;
+			}
 			case EStep::Switched:
 			{
 				if (!Car) { return false; }

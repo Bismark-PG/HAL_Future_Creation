@@ -76,7 +76,7 @@ namespace
 			{
 				if (PC->IsRoomRequestPending() || !View.bCanSelect) { return false; }
 				if (View.SelectedVehicleId!=VehicleId) { Screen->SelectVehicleById(VehicleId); return false; }
-				if (View.bCanConfirm) { Screen->ConfirmSelection(); Step=EStep::Ready; }
+				if (View.bCanConfirm) { PC->ConfirmRoomVehicle(); Step=EStep::Ready; }
 				return false;
 			}
 			auto* Practice = Cast<UUserWidget>(Screen->GetWidgetFromName(TEXT("PracticeHUDWidget")));

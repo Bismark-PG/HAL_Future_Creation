@@ -15,9 +15,7 @@ public:
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
 	virtual void BackMenu() override;
-#if WITH_EDITOR || (!UE_BUILD_SHIPPING && !UE_BUILD_TEST)
 	virtual FReply NativeOnPreviewKeyDown(const FGeometry& Geometry, const FKeyEvent& Event) override;
-#endif
 	virtual bool HorizontalMenu(int32 Direction) override;
 	/** GameInstance calls this on replicated room changes; the timer still handles late assets/input binding. */
 	void RefreshFromRoomState();
@@ -56,6 +54,13 @@ private:
 	void AddDrivingOptionToMenu();
 	bool CanChangeDrivingOption() const;
 	void RefreshDrivingOption();
+	/** Optional local modal shown after vehicle selection and before submitting readiness. */
+	UPROPERTY(EditDefaultsOnly, Category="UI|Room") TSubclassOf<class UHALDrivingModeSelectWidget> DrivingModeSelectClass;
+	UPROPERTY(Transient) TObjectPtr<UHALDrivingModeSelectWidget> DrivingModeDialog;
+	uint32 DialogSelectionRevision = 0;
+	bool IsDrivingModeSelectionCurrent() const;
+	void FinishDrivingModeSelection(TOptional<bool> Choice);
+	void DismissDrivingModeDialog();
 	UPROPERTY(Transient) TObjectPtr<class UButton> DrivingMenuResumeButton;
 	UPROPERTY(Transient) TObjectPtr<UUserWidget> DrivingOptionMenu;
 	UPROPERTY(Transient) TObjectPtr<class UButton> DrivingOptionButton;

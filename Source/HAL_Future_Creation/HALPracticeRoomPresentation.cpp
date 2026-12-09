@@ -1,5 +1,6 @@
 #include "HALPracticeRoomWidget.h"
 #include "HALDrivingControls.h"
+#include "HALDrivingModeSelectWidget.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Button.h"
 #include "Components/TextBlock.h"
@@ -173,6 +174,7 @@ void UHALPracticeRoomWidget::AddDrivingOptionToMenu()
 }
 void UHALPracticeRoomWidget::NativeDestruct()
 {
+	DismissDrivingModeDialog();
 	ClearRoomScreens();
 	if (GetWorld()) { GetWorld()->GetTimerManager().ClearTimer(InputRefreshTimer); }
 	if (FSlateApplication::IsInitialized()) { FSlateApplication::Get().OnApplicationActivationStateChanged().RemoveAll(this); }
@@ -195,9 +197,9 @@ bool UHALPracticeRoomWidget::ShouldUseMenuInput()
 	const bool Initialized=Vehicle && Vehicle->IsLocalInputInitialized();
 	return MenuVisible() || !Initialized;
 }
-#if WITH_EDITOR || (!UE_BUILD_SHIPPING && !UE_BUILD_TEST)
 FReply UHALPracticeRoomWidget::NativeOnPreviewKeyDown(const FGeometry& Geometry, const FKeyEvent& Event)
 {
+	if (DrivingModeDialog) { return FReply::Unhandled(); }
 #if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
 	if (Event.GetKey()==EKeys::F6 && !Event.IsRepeat())
 	{
@@ -212,13 +214,25 @@ FReply UHALPracticeRoomWidget::NativeOnPreviewKeyDown(const FGeometry& Geometry,
 #endif
 	return Super::NativeOnPreviewKeyDown(Geometry,Event);
 }
-#endif
 void UHALPracticeRoomWidget::RefreshInput()
 {
 	if (bRefreshingView) { return; }
 	TGuardValue<bool> RefreshGuard(bRefreshingView,true);
 	RefreshPresentation();
 	auto* PC=GetOwningPlayer<AHALPlayerController>(); if (!PC || !PC->GetLocalPlayer()) { return; }
+	if (DrivingModeDialog)
+	{
+		if (IsDrivingModeSelectionCurrent())
+		{
+			PublishRoomView();
+			if (FSlateApplication::Get().IsActive() && !DrivingModeDialog->HasUserFocus(PC))
+			{
+				DrivingModeDialog->SetUserFocus(PC);
+			}
+			return;
+		}
+		DismissDrivingModeDialog();
+	}
 #if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
 	if (PC->IsDriveTunerEditing()) { bInputModeKnown=false; PublishRoomView(); return; }
 #endif

@@ -1,4 +1,6 @@
 #include "HALPracticeRoomWidget.h"
+#include "HALDrivingControls.h"
+#include "HALDrivingModeSelectWidget.h"
 #include "HALGameFlowWidgets.h"
 #include "HALMatchHUDWidget.h"
 #include "Blueprint/WidgetTree.h"
@@ -15,6 +17,8 @@
 #include "Engine/World.h"
 #include "Components/PanelWidget.h"
 #include "Components/Button.h"
+#include "Components/CanvasPanel.h"
+#include "Components/CanvasPanelSlot.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/WidgetSwitcher.h"
 #include "ContentStreaming.h"
@@ -47,7 +51,74 @@ bool UHALPracticeRoomWidget::CanReturnToRoom() const
 void UHALPracticeRoomWidget::SelectVehicleById(FName Id)
 { if (CanSelect()) { GetOwningPlayer<AHALPlayerController>()->SelectRoomVehicle(Id); } }
 void UHALPracticeRoomWidget::ConfirmSelection()
-{ if (CanConfirm()) { GetOwningPlayer<AHALPlayerController>()->ConfirmRoomVehicle(); } }
+{
+	if (DrivingModeDialog || !CanConfirm()) { return; }
+	auto* PC = GetOwningPlayer<AHALPlayerController>();
+	if (!DrivingModeSelectClass)
+	{
+		// Native and older room layouts can use the original single-step confirmation.
+		PC->ConfirmRoomVehicle();
+		return;
+	}
+	auto* Dialog = CreateWidget<UHALDrivingModeSelectWidget>(PC, DrivingModeSelectClass);
+	if (!ensure(Dialog)) { return; }
+	DrivingModeDialog = Dialog;
+	DialogSelectionRevision = GetOwningPlayerState<AHALPlayerState>()->GetRoomData().SelectionRevision;
+	Dialog->OnDecision.BindUObject(this, &ThisClass::FinishDrivingModeSelection);
+	if (auto* Canvas = Cast<UCanvasPanel>(GetRootWidget()))
+	{
+		auto* DialogSlot = Canvas->AddChildToCanvas(Dialog);
+		DialogSlot->SetAnchors(FAnchors(0,0,1,1));
+		DialogSlot->SetOffsets(FMargin(0));
+		DialogSlot->SetZOrder(MAX_int32);
+	}
+	else if (!Dialog->AddToPlayerScreen(100))
+	{
+		DismissDrivingModeDialog();
+		return;
+	}
+	Dialog->SetUserFocus(PC);
+}
+
+bool UHALPracticeRoomWidget::IsDrivingModeSelectionCurrent() const
+{
+	const auto* PS = GetOwningPlayerState<AHALPlayerState>();
+	return PS && CanConfirm() && PS->GetRoomData().SelectionRevision == DialogSelectionRevision;
+}
+
+void UHALPracticeRoomWidget::DismissDrivingModeDialog()
+{
+	if (DrivingModeDialog)
+	{
+		auto* Dialog = DrivingModeDialog.Get();
+		DrivingModeDialog = nullptr;
+		Dialog->RemoveFromParent();
+	}
+}
+
+void UHALPracticeRoomWidget::FinishDrivingModeSelection(TOptional<bool> Choice)
+{
+	if (!DrivingModeDialog) { return; }
+	const bool bCanSubmit = IsDrivingModeSelectionCurrent();
+	DismissDrivingModeDialog();
+	if (!bCanSubmit) { return; }
+	auto* PC = GetOwningPlayer<AHALPlayerController>();
+	if (Choice.IsSet())
+	{
+		auto* DrivingControls = UHALDrivingControls::For(PC);
+		if (DrivingControls && DrivingControls->CanChangeMode())
+		{
+			DrivingControls->SetScreenDriving(Choice.GetValue());
+			PC->ConfirmRoomVehicle();
+			return;
+		}
+	}
+	if (ActiveRoomScreen)
+	{
+		SetMenuFocusTarget(IHALRoomScreenInterface::Execute_GetDefaultFocusTarget(ActiveRoomScreen));
+	}
+	FocusMenu();
+}
 void UHALPracticeRoomWidget::CancelSelection()
 { if (CanCancel()) { GetOwningPlayer<AHALPlayerController>()->CancelRoomConfirmation(); } }
 void UHALPracticeRoomWidget::StartRoomMatch()

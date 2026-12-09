@@ -258,7 +258,7 @@ namespace
 						{ Room->SelectVehicleById(View.Vehicles[0].VehicleId); }
 						return false;
 					}
-					Room->ConfirmSelection();
+					PC->ConfirmRoomVehicle();
 				}
 				break;
 			case 1:
