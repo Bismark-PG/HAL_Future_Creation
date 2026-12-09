@@ -31,6 +31,12 @@ protected:
 	/** Horizontal ease-out duration, in seconds. */
 	UPROPERTY(EditDefaultsOnly, Category="Map Loading", meta=(Units="s", ClampMin="0.1", ClampMax="5"))
 	float LoadingSlideSeconds=.45f;
+	/** Time to hold the complete MAP LOADING before fading, in seconds. */
+	UPROPERTY(EditDefaultsOnly, Category="Map Loading", meta=(Units="s", ClampMin="0", ClampMax="20"))
+	float CompletedHoldSeconds=0.f;
+	/** Duration of the whole text fading to fully transparent, in seconds. */
+	UPROPERTY(EditDefaultsOnly, Category="Map Loading", meta=(Units="s", ClampMin="0.1", ClampMax="5"))
+	float FadeOutSeconds=.5f;
 
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
@@ -54,6 +60,7 @@ private:
 	FWidgetTransform LoadingFinalTransform;
 	FSlateBrush OriginalMapBrush;
 	float OriginalMapOpacity=0.f;
+	float OriginalRenderOpacity=1.f;
 	bool bPrepared=false;
 	bool bRequestedActive=false;
 	bool bResetting=false;

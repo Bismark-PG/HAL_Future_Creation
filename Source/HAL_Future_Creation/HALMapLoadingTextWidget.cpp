@@ -57,6 +57,7 @@ bool UHALMapLoadingTextWidget::PreparePresentation()
 		return false;
 	}
 	OriginalMapBrush=MapImage->GetBrush(); OriginalMapOpacity=MapImage->GetRenderOpacity();
+	OriginalRenderOpacity=GetRenderOpacity();
 	LoadingFinalTransform=LoadingText->GetRenderTransform();
 	RevealInstance=UMaterialInstanceDynamic::Create(RevealMaterial,this);
 	RevealInstance->SetVectorParameterValue(TEXT("TextColor"),MapReference->GetColorAndOpacity().GetSpecifiedColor());
@@ -77,10 +78,14 @@ void UHALMapLoadingTextWidget::BuildPlayback(double SlideDistance)
 	const double Draw=LoadingFinite(MapDrawSeconds,1.8f,.1f,20.f);
 	const double Start=Draw*LoadingFinite(LoadingStartFraction,.85f,0.f,1.f);
 	const double Slide=LoadingFinite(LoadingSlideSeconds,.45f,.1f,5.f);
+	const double Hold=LoadingFinite(CompletedHoldSeconds,0.f,0.f,20.f);
+	const double Fade=LoadingFinite(FadeOutSeconds,.5f,.1f,5.f);
 	const int32 DrawFrame=FMath::RoundToInt(Draw*LoadingFramesPerSecond);
 	const int32 StartFrame=FMath::RoundToInt(Start*LoadingFramesPerSecond);
 	const int32 SlideFrames=FMath::Max(1,FMath::RoundToInt(Slide*LoadingFramesPerSecond));
-	const int32 EndFrame=FMath::Max(DrawFrame,StartFrame+SlideFrames)+1;
+	const int32 FadeStartFrame=FMath::Max(DrawFrame,StartFrame+SlideFrames)+FMath::RoundToInt(Hold*LoadingFramesPerSecond);
+	const int32 FadeEndFrame=FadeStartFrame+FMath::Max(1,FMath::RoundToInt(Fade*LoadingFramesPerSecond));
+	const int32 EndFrame=FadeEndFrame+1;
 	PlaybackAnimation=NewObject<UWidgetAnimation>(this,NAME_None,RF_Transient);
 	auto* Scene=NewObject<UMovieScene>(PlaybackAnimation,NAME_None,RF_Transient);
 	PlaybackAnimation->MovieScene=Scene;
@@ -98,6 +103,17 @@ void UHALMapLoadingTextWidget::BuildPlayback(double SlideDistance)
 	ProgressSection->GetChannel().AddLinearKey(0,0.f);
 	ProgressSection->GetChannel().AddLinearKey(DrawFrame,1.f);
 	ProgressTrack->AddSection(*ProgressSection);
+
+	// Fade the independent text widget so the font material and LOADING share the same alpha.
+	// The loading page's background is outside this widget and keeps its original opacity.
+	auto* OpacityTrack=Scene->AddTrack<UMovieSceneFloatTrack>(OwnerId);
+	OpacityTrack->SetPropertyNameAndPath(TEXT("RenderOpacity"),TEXT("RenderOpacity"));
+	auto* OpacitySection=CastChecked<UMovieSceneFloatSection>(OpacityTrack->CreateNewSection());
+	OpacitySection->SetRange(Range); OpacitySection->SetCompletionMode(EMovieSceneCompletionMode::KeepState);
+	OpacitySection->GetChannel().AddLinearKey(0,OriginalRenderOpacity);
+	OpacitySection->GetChannel().AddLinearKey(FadeStartFrame,OriginalRenderOpacity);
+	OpacitySection->GetChannel().AddLinearKey(FadeEndFrame,0.f);
+	OpacityTrack->AddSection(*OpacitySection);
 
 	const FGuid TextId=Scene->AddPossessable(LoadingText->GetName(),UTextBlock::StaticClass());
 	FWidgetAnimationBinding TextBinding; TextBinding.AnimationGuid=TextId; TextBinding.WidgetName=LoadingText->GetFName();
@@ -132,11 +148,13 @@ void UHALMapLoadingTextWidget::SetMapLoadingActive(bool bActive)
 		if (PlaybackAnimation) { StopAnimation(PlaybackAnimation); }
 		SetRevealProgress(0.f);
 		if (LoadingText) { LoadingText->SetRenderTransform(LoadingFinalTransform); LoadingText->SetRenderOpacity(0.f); }
+		if (bPrepared) { SetRenderOpacity(OriginalRenderOpacity); }
 		bResetting=false;
 		return;
 	}
 	if (!PreparePresentation()) { return; }
 	bRequestedActive=true;
+	SetRenderOpacity(OriginalRenderOpacity);
 	LoadingText->SetRenderOpacity(1.f);
 	SetRevealProgress(0.f);
 	PlayAnimation(PlaybackAnimation,0.f,1,EUMGSequencePlayMode::Forward,1.f,false);
@@ -152,7 +170,7 @@ void UHALMapLoadingTextWidget::OnAnimationFinished_Implementation(const UWidgetA
 {
 	Super::OnAnimationFinished_Implementation(Animation);
 	if (Animation==PlaybackAnimation && bRequestedActive && !bResetting)
-	{ SetRevealProgress(1.f); LoadingText->SetRenderTransform(LoadingFinalTransform); }
+	{ SetRevealProgress(1.f); LoadingText->SetRenderTransform(LoadingFinalTransform); SetRenderOpacity(0.f); }
 }
 
 void UHALMapLoadingTextWidget::RestorePresentation()
@@ -160,6 +178,7 @@ void UHALMapLoadingTextWidget::RestorePresentation()
 	SetMapLoadingActive(false);
 	if (bPrepared && MapImage) { MapImage->SetBrush(OriginalMapBrush); MapImage->SetRenderOpacity(OriginalMapOpacity); }
 	if (bPrepared && LoadingText) { LoadingText->SetRenderTransform(LoadingFinalTransform); LoadingText->SetRenderOpacity(1.f); }
+	if (bPrepared) { SetRenderOpacity(OriginalRenderOpacity); }
 	PlaybackAnimation=nullptr; RevealInstance=nullptr; bPrepared=false;
 }
 

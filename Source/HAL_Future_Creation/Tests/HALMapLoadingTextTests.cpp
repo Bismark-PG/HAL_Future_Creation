@@ -64,6 +64,8 @@ struct FHALMapLoadingTextTestAccess
 	static UWidgetAnimation* Animation(UHALMapLoadingTextWidget* W) { return W->PlaybackAnimation; }
 	static UMaterialInstanceDynamic* Material(UHALMapLoadingTextWidget* W) { return W->RevealInstance; }
 	static FWidgetTransform FinalTransform(UHALMapLoadingTextWidget* W) { return W->LoadingFinalTransform; }
+	static void FadeTiming(UHALMapLoadingTextWidget* W,float Hold,float Fade)
+	{ W->CompletedHoldSeconds=Hold; W->FadeOutSeconds=Fade; }
 	static void Progress(UHALMapLoadingTextWidget* W,float Value) { W->SetRevealProgress(Value); }
 	static void Finish(UHALMapLoadingTextWidget* W)
 	{ W->bRequestedActive=true; W->OnAnimationFinished_Implementation(W->PlaybackAnimation); }
@@ -84,6 +86,14 @@ namespace
 		const UMovieScene* Scene=FHALMapLoadingTextTestAccess::Animation(Widget)->MovieScene;
 		for (const auto& Binding:Scene->GetBindings())
 		{ for (auto* Track:Binding.GetTracks()) if (auto* Slide=Cast<UMovieScene2DTransformTrack>(Track)) { return Cast<UMovieScene2DTransformSection>(Slide->GetAllSections()[0]); } }
+		return nullptr;
+	}
+	UMovieSceneFloatSection* MapOpacitySection(UHALMapLoadingTextWidget* Widget)
+	{
+		const UMovieScene* Scene=FHALMapLoadingTextTestAccess::Animation(Widget)->MovieScene;
+		for (const auto& Binding:Scene->GetBindings())
+		{ for (auto* Track:Binding.GetTracks()) if (auto* Opacity=Cast<UMovieSceneFloatTrack>(Track))
+			{ if (Opacity->GetPropertyName()==TEXT("RenderOpacity")) { return Cast<UMovieSceneFloatSection>(Opacity->GetAllSections()[0]); } } }
 		return nullptr;
 	}
 }
@@ -110,11 +120,34 @@ bool FHALMapLoadingCurvesTest::RunTest(const FString&)
 	TestEqual(TEXT("LOADING waits until MAP is near completion"),Before,Start);
 	TestTrue(TEXT("The cubic entrance decelerates toward its destination"),Middle>FMath::Lerp(Start,0.f,.5f) && Middle<0.f);
 	TestEqual(TEXT("The final X matches the Designer"),End,float(Transform.Translation.X));
+	auto* Opacity=MapOpacitySection(Widget.Get());
+	if (!TestNotNull(TEXT("The whole text widget has one opacity section"),Opacity)) { return false; }
+	float BeforeFade=0,HalfFade=0,Faded=1;
+	Opacity->GetChannel().Evaluate(FFrameTime(1980),BeforeFade);
+	Opacity->GetChannel().Evaluate(FFrameTime(2230),HalfFade);
+	Opacity->GetChannel().Evaluate(FFrameTime(2480),Faded);
+	TestEqual(TEXT("All text remains opaque until the entrance completes"),BeforeFade,1.f);
+	TestTrue(TEXT("The default fade takes half a second"),FMath::IsNearlyEqual(HalfFade,.5f));
+	TestEqual(TEXT("The opacity section ends fully transparent"),Faded,0.f);
 	const UMovieScene* Scene=FHALMapLoadingTextTestAccess::Animation(Widget.Get())->MovieScene;
 	TestTrue(TEXT("MAP and LOADING share one UMG sequence"),Scene->GetBindings().Num()==2);
 	FHALMapLoadingTextTestAccess::Restore(Widget.Get());
 	TestTrue(TEXT("Cleanup restores the Designer transform"),OriginalText->GetRenderTransform()==Transform);
 	TestEqual(TEXT("Cleanup restores the placeholder's opacity"),CastChecked<UImage>(Widget->GetWidgetFromName(TEXT("IMG_MAP")))->GetRenderOpacity(),0.f);
+	TStrongObjectPtr<UHALMapLoadingTextWidget> Held(NewObject<UHALMapLoadingTextWidget>());
+	FHALMapLoadingTextTestAccess::Layout(Held.Get(),Material.Get()); Held->SetRenderOpacity(.8f);
+	FHALMapLoadingTextTestAccess::FadeTiming(Held.Get(),.25f,.75f);
+	if (!TestTrue(TEXT("Custom hold/fade timing can prepare"),FHALMapLoadingTextTestAccess::Prepare(Held.Get()))) { return false; }
+	auto* HeldOpacity=MapOpacitySection(Held.Get());
+	if (!TestNotNull(TEXT("Custom timing keeps the opacity section"),HeldOpacity)) { return false; }
+	HeldOpacity->GetChannel().Evaluate(FFrameTime(2200),BeforeFade);
+	HeldOpacity->GetChannel().Evaluate(FFrameTime(2605),HalfFade);
+	HeldOpacity->GetChannel().Evaluate(FFrameTime(2980),Faded);
+	TestEqual(TEXT("Configured hold preserves the original widget opacity"),BeforeFade,.8f);
+	TestTrue(TEXT("Configured fade duration preserves the original opacity scale"),FMath::IsNearlyEqual(HalfFade,.4f));
+	TestEqual(TEXT("Configured fade still ends fully transparent"),Faded,0.f);
+	FHALMapLoadingTextTestAccess::Restore(Held.Get());
+	TestEqual(TEXT("Cleanup preserves a non-default Designer opacity"),Held->GetRenderOpacity(),.8f);
 	return true;
 }
 
@@ -124,6 +157,7 @@ bool FHALMapLoadingIsolationTest::RunTest(const FString&)
 	TStrongObjectPtr<UMaterial> Material(MapTestMaterial());
 	TStrongObjectPtr<UHALMapLoadingTextWidget> A(NewObject<UHALMapLoadingTextWidget>()),B(NewObject<UHALMapLoadingTextWidget>());
 	FHALMapLoadingTextTestAccess::Layout(A.Get(),Material.Get()); FHALMapLoadingTextTestAccess::Layout(B.Get(),Material.Get());
+	A->SetRenderOpacity(.65f);
 	if (!FHALMapLoadingTextTestAccess::Prepare(A.Get()) || !FHALMapLoadingTextTestAccess::Prepare(B.Get())) { return false; }
 	TestNotEqual(TEXT("Each instance owns its material"),FHALMapLoadingTextTestAccess::Material(A.Get()),FHALMapLoadingTextTestAccess::Material(B.Get()));
 	TestNotEqual(TEXT("Each instance owns its UMG animation"),FHALMapLoadingTextTestAccess::Animation(A.Get()),FHALMapLoadingTextTestAccess::Animation(B.Get()));
@@ -134,10 +168,14 @@ bool FHALMapLoadingIsolationTest::RunTest(const FString&)
 	TestEqual(TEXT("The animation setter updates the material"),Amount,.5f);
 	FHALMapLoadingTextTestAccess::Finish(A.Get());
 	TestEqual(TEXT("Natural completion retains the complete MAP"),A->GetRevealProgress(),1.f);
+	TestEqual(TEXT("Natural completion keeps the entire text transparent"),A->GetRenderOpacity(),0.f);
+	TestEqual(TEXT("Another loading instance keeps its opacity"),B->GetRenderOpacity(),1.f);
 	A->SetMapLoadingActive(true);
 	TestEqual(TEXT("Repeated active views do not restart a completed entrance"),A->GetRevealProgress(),1.f);
+	TestEqual(TEXT("Repeated active views do not reveal faded text again"),A->GetRenderOpacity(),0.f);
 	A->SetMapLoadingActive(false);
 	TestEqual(TEXT("Leaving loading resets its reveal"),A->GetRevealProgress(),0.f);
+	TestEqual(TEXT("Leaving loading restores the original widget opacity"),A->GetRenderOpacity(),.65f);
 	FHALMapLoadingTextTestAccess::Progress(B.Get(),std::numeric_limits<float>::quiet_NaN());
 	TestEqual(TEXT("Non-finite progress cannot corrupt material parameters"),B->GetRevealProgress(),0.f);
 	FHALMapLoadingTextTestAccess::Restore(A.Get()); FHALMapLoadingTextTestAccess::Restore(B.Get());
@@ -171,9 +209,19 @@ bool FHALMapLoadingPlaybackTest::RunTest(const FString&)
 			TestTrue(TEXT("LOADING is still behind the clipping edge halfway through MAP"),Text->GetRenderTransform().Translation.X<-399.);
 			Evaluate(1.755f);
 			TestTrue(TEXT("UMG evaluates the real horizontal entrance"),Text->GetRenderTransform().Translation.X>-200. && Text->GetRenderTransform().Translation.X<0.);
+			TestEqual(TEXT("The entrance keeps the whole text opaque"),Widget->GetRenderOpacity(),1.f);
+			Evaluate(2.23f);
+			TestTrue(TEXT("UMG fades the whole text widget halfway"),FMath::IsNearlyEqual(Widget->GetRenderOpacity(),.5f,.01f));
+			TestEqual(TEXT("The reveal remains complete while fading"),Widget->GetRevealProgress(),1.f);
+			Evaluate(2.48f);
+			TestTrue(TEXT("UMG reaches fully transparent text"),Widget->GetRenderOpacity()<.001f);
+			Widget->SetMapLoadingActive(true);
+			TestTrue(TEXT("A repeated active request preserves the faded result"),Widget->GetRenderOpacity()<.001f);
 			Widget->SetMapLoadingActive(false); Widget->FlushAnimations();
+			TestEqual(TEXT("Stopping the sequence resets widget opacity"),Widget->GetRenderOpacity(),1.f);
 			Widget->SetMapLoadingActive(true); Widget->FlushAnimations();
 			TestTrue(TEXT("A second entrance starts with an empty MAP"),Widget->GetRevealProgress()<.01f);
+			TestEqual(TEXT("A second entrance restores full opacity"),Widget->GetRenderOpacity(),1.f);
 		}
 		Widget->StopAllAnimations(); Widget->FlushAnimations();
 		FHALMapLoadingTextTestAccess::Restore(Widget.Get()); Slate.Reset();
@@ -216,6 +264,7 @@ bool FHALMapLoadingSavedWidgetTest::RunTest(const FString&)
 				const FString Directory=FPaths::ProjectSavedDir()/TEXT("Diagnostics/MapLoadingText_20261210/SavedWidgetPlayback");
 				IFileManager::Get().MakeDirectory(*Directory,true);
 				FWidgetRenderer Renderer(true,false);
+				TArray<FColor> LastPixels,EmptyPixels,FullPixels;
 				const auto Render=[&](FIntPoint Size,const FString& Name)
 				{
 					TStrongObjectPtr<UTextureRenderTarget2D> Target(Renderer.DrawWidget(Slate.ToSharedRef(),FVector2D(Size)));
@@ -224,6 +273,7 @@ bool FHALMapLoadingSavedWidgetTest::RunTest(const FString&)
 					if (!TestTrue(TEXT("The real saved WBP renders a full frame"),Target->GameThread_GetRenderTargetResource()->ReadPixels(Pixels,Flags) && Pixels.Num()==Size.X*Size.Y)) { return 0; }
 					TArray64<uint8> PNG; FImageUtils::PNGCompressImageArray(Size.X,Size.Y,Pixels,PNG);
 					TestTrue(TEXT("The local review frame is saved"),FFileHelper::SaveArrayToFile(PNG,*(Directory/Name)));
+					LastPixels=Pixels;
 					const auto Geometry=Child->GetWidgetFromName(TEXT("IMG_MAP"))->GetCachedGeometry();
 					const auto Min=Geometry.LocalToAbsolute(FVector2D::ZeroVector),Max=Geometry.LocalToAbsolute(Geometry.GetLocalSize());
 					int32 Ink=0;
@@ -251,6 +301,8 @@ bool FHALMapLoadingSavedWidgetTest::RunTest(const FString&)
 					if (Milliseconds<1530) { TestTrue(TEXT("LOADING waits outside its saved clipping boundary"),Transform.Translation.X<=-400.f); }
 					if (Milliseconds==1980) { TestTrue(TEXT("LOADING reaches its saved final position"),FMath::IsNearlyEqual(Transform.Translation.X,FinalTransform.Translation.X,.01)); }
 					const int32 Ink=Render({1920,1080},FString::Printf(TEXT("Frame_%04d.png"),Milliseconds));
+					if (Milliseconds==0) { EmptyPixels=LastPixels; }
+					if (Milliseconds==1980) { FullPixels=LastPixels; }
 					if (Milliseconds==0) { TestEqual(TEXT("The initial MAP frame is empty"),Ink,0); }
 					else { TestTrue(TEXT("Visible MAP coverage grows continuously"),Ink>=PreviousInk && Ink>0); }
 					if (Milliseconds==1980) { TestTrue(TEXT("The completed MAP is visible in the GPU frame"),Ink>3000); }
@@ -280,8 +332,28 @@ bool FHALMapLoadingSavedWidgetTest::RunTest(const FString&)
 					Image->SetBrush(Brush); Render({1920,1080},TEXT("ProbeShapeInLayout.png"));
 				}
 				Render({1280,720},TEXT("Final_1280x720.png")); Render({2560,1080},TEXT("Final_2560x1080.png"));
+				const auto Contrast=[&](const TArray<FColor>& Frame)
+				{
+					if (Frame.Num()!=EmptyPixels.Num()) { return MAX_uint64; }
+					uint64 Total=0;
+					for (int32 I=0;I<Frame.Num();++I)
+					{ Total+=FMath::Abs(int32(Frame[I].R)-EmptyPixels[I].R)+FMath::Abs(int32(Frame[I].G)-EmptyPixels[I].G)+FMath::Abs(int32(Frame[I].B)-EmptyPixels[I].B); }
+					return Total;
+				};
+				const uint64 FullContrast=Contrast(FullPixels);
+				Child->PlayAnimation(Animation,2.23f,1,EUMGSequencePlayMode::Forward,1.f,false); Child->FlushAnimations();
+				Render({1920,1080},TEXT("Fade_Half.png"));
+				const uint64 HalfContrast=Contrast(LastPixels);
+				TestTrue(TEXT("MAP material and LOADING text both fade in the GPU frame"),HalfContrast>FullContrast/4 && HalfContrast<FullContrast*3/4);
+				TestTrue(TEXT("The saved child reaches half opacity"),FMath::IsNearlyEqual(Child->GetRenderOpacity(),.5f,.01f));
+				Child->PlayAnimation(Animation,2.48f,1,EUMGSequencePlayMode::Forward,1.f,false); Child->FlushAnimations();
+				Render({1920,1080},TEXT("Fade_End.png"));
+				TestEqual(TEXT("Fading removes all text while preserving the original background"),Contrast(LastPixels),uint64(0));
+				TestTrue(TEXT("The saved child ends fully transparent"),Child->GetRenderOpacity()<.001f);
+				TestEqual(TEXT("The loading page keeps its original opacity"),Screen->GetRenderOpacity(),1.f);
 				Screen->PresentView(View);
 				TestEqual(TEXT("A repeated parent view keeps the completed word"),Child->GetRevealProgress(),1.f);
+				TestTrue(TEXT("A repeated parent view keeps the text faded"),Child->GetRenderOpacity()<.001f);
 				View.bRoomAvailable=true; Screen->PresentView(View);
 				TestEqual(TEXT("The player loading view resets MAP"),Child->GetRevealProgress(),0.f);
 				TestEqual(TEXT("The map panel is hidden during player loading"),Screen->GetWidgetFromName(TEXT("MapLoadingPanel"))->GetVisibility(),ESlateVisibility::Collapsed);
@@ -289,6 +361,7 @@ bool FHALMapLoadingSavedWidgetTest::RunTest(const FString&)
 				TestEqual(TEXT("The result loading panel still works"),Screen->GetWidgetFromName(TEXT("ResultLoadingPanel"))->GetVisibility(),ESlateVisibility::SelfHitTestInvisible);
 				View=FHALRoomView(); Screen->PresentView(View); Child->FlushAnimations();
 				TestTrue(TEXT("Returning to map loading starts a new entrance"),Child->GetRevealProgress()<.01f);
+				TestEqual(TEXT("Returning to map loading restores text opacity"),Child->GetRenderOpacity(),1.f);
 				Screen->UpdateActive(false); Child->FlushAnimations();
 				TestEqual(TEXT("Deactivating the parent resets the child"),Child->GetRevealProgress(),0.f);
 				TestEqual(TEXT("Deactivating the parent hides LOADING"),Text->GetRenderOpacity(),0.f);
