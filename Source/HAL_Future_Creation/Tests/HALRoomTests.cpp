@@ -1,6 +1,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
 #include "HALRoomTestSupport.h"
+#include "../HALVehiclePerformanceLibrary.h"
 #include "../HALGameFlowPermissions.h"
 #include "../HALMatchGameState.h"
 #include "../HALPlayerController.h"
@@ -65,6 +66,29 @@ bool FHALRoomCatalogTest::RunTest(const FString&)
 	TestNull(TEXT("Client asset path is not an allowed ID"),C->Catalog->Resolve(TEXT("/Game/Blueprints/Vehicles/BP_RoundedVehiclePawn"),Error));
 	C->Catalog->Vehicles[0].VehicleClass = ATestVehiclePawn::StaticClass();
 	TestFalse(TEXT("Unconfigured native class rejected"),C->Validate(Error));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALCatalogMaximumsFailureTest,"HAL.FutureCreation.GameFlow.CatalogMaximumsFailure",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FHALCatalogMaximumsFailureTest::RunTest(const FString&)
+{
+	FHALRoomView View;
+	float Speed = -1.f, Acceleration = -1.f, Braking = -1.f, Steering = -1.f;
+	auto Read = [&]()
+	{
+		return UHALVehiclePerformanceLibrary::GetVehiclePerformanceMaximums(View, Speed, Acceleration, Braking, Steering);
+	};
+	View.LoadedCatalog = FHALRoomTestAccess::Config(GetTransientPackage(), EHALRoomProfile::Development)->Catalog;
+	TestTrue(TEXT("Valid catalog supplies maximums"), Read());
+	FHALVehicleCatalogEntry InvalidEntry;
+	InvalidEntry.VehicleId = TEXT("MissingClass");
+	View.LoadedCatalog->Vehicles.Add(InvalidEntry);
+	TestFalse(TEXT("Invalid trailing entry rejects entire catalog"), Read());
+	TestEqual(TEXT("Speed cleared"), Speed, 0.f);
+	TestEqual(TEXT("Acceleration cleared"), Acceleration, 0.f);
+	TestEqual(TEXT("Braking cleared"), Braking, 0.f);
+	TestEqual(TEXT("Steering cleared"), Steering, 0.f);
 	return true;
 }
 

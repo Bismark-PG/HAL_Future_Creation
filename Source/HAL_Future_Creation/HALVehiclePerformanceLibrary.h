@@ -36,4 +36,9 @@ public:
 	 * Returns false and clears Performance when the selection cannot be resolved. */
 	UFUNCTION(BlueprintCallable, Category="UI|Vehicle Selection")
 	static bool GetSelectedVehiclePerformance(const FHALRoomView& View, FHALVehiclePerformance& Performance);
+
+	/** Compute each driving maximum over the complete catalog. An empty or invalid catalog yields zeroes. */
+	UFUNCTION(BlueprintCallable, Category="UI|Vehicle Selection")
+	static bool GetVehiclePerformanceMaximums(const FHALRoomView& View, float& MaxForwardSpeedKmh,
+		float& ForwardAccelerationMps2, float& BrakeDecelerationMps2, float& SteeringAngularAccelerationRadPerSec2);
 };
