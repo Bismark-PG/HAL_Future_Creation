@@ -36,13 +36,7 @@ double AHALMatchGameState::StartVehicleRecall(ATestVehiclePawn& Vehicle, const F
 	if (!AHALVehicleRecall::Capture(Vehicle, *LoadedRecallStyle, Cue)) { return -1.; }
 	if (FinalContact)
 	{
-		Cue.StartTime = FinalContact->Time;
-		Cue.Body = FinalContact->Body;
-		Cue.SlowSeconds = FMath::Clamp(LoadedRecallStyle->FinalHitSeconds, 0.f, .6f);
-		Cue.PlaybackRate = FMath::Clamp(LoadedRecallStyle->FinalHitPlaybackRate, .1f, 1.f);
-		Cue.Lead = FMath::Max(Cue.Lead, Cue.SlowSeconds * Cue.PlaybackRate);
-		Cue.ContactPoint = FinalContact->Point;
-		Cue.ContactNormal = FinalContact->Normal;
+		Cue.SetFinalContact(*FinalContact, *LoadedRecallStyle);
 	}
 	MulticastVehicleRecall(Cue);
 	return Cue.EndTime();

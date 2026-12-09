@@ -202,7 +202,7 @@ int32 UHALMatchFinishWidget::NativePaint(const FPaintArgs& Args,const FGeometry&
 		const bool Hot=ReturnControl && (ReturnControl->IsHovered() || ReturnControl->HasAnyUserFocus());
 		Art.Band(1150,777,358,72,22,Hot?Cream:Violet,Violet);
 		Art.Band(1154,780,350,66,21,Hot?FColor(88,56,122):FColor(51,35,79),FColor(36,27,60));
-		Art.Text(TEXT("車両選択へ"),JapaneseFont,27,1170,788,321,Cream,true);
+		Art.Text(OnExitPreview.IsBound()?TEXT("テストに戻る"):TEXT("車両選択へ"),JapaneseFont,27,1170,788,321,Cream,true);
 	}
 	else if (!View.bHost) { Art.Text(TEXT("ホストの操作を待っています"),JapaneseFont,19,1052,803,464,Muted,true); }
 	return Art.Layer;

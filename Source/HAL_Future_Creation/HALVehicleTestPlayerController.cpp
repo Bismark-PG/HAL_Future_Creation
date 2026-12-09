@@ -310,6 +310,11 @@ void AHALVehicleTestPlayerController::OnPossess(APawn* NewPawn)
 	RefreshTestView();
 }
 
+void AHALVehicleTestPlayerController::SetTestPanelVisible(bool bVisible)
+{
+	if (TestPanel) { TestPanel->SetVisibility(bVisible ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed); }
+}
+
 void AHALVehicleTestPlayerController::RefreshTestView()
 {
 	if (APawn* ControlledVehicle=GetPawn())

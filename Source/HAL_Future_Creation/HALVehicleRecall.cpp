@@ -174,7 +174,18 @@ AHALVehicleRecall::AHALVehicleRecall()
 	SetActorEnableCollision(false);
 }
 
-AHALVehicleRecall* AHALVehicleRecall::Play(UWorld& World, const FHALVehicleRecallCue& Cue, const UHALVehicleRecallStyle& Style)
+void FHALVehicleRecallCue::SetFinalContact(const FHALFinalContact& Contact, const UHALVehicleRecallStyle& Style)
+{
+	StartTime = Contact.Time;
+	Body = Contact.Body;
+	SlowSeconds = FMath::Clamp(Style.FinalHitSeconds, 0.f, .6f);
+	PlaybackRate = FMath::Clamp(Style.FinalHitPlaybackRate, .1f, 1.f);
+	Lead = FMath::Max(Lead, SlowSeconds * PlaybackRate);
+	ContactPoint = Contact.Point;
+	ContactNormal = Contact.Normal;
+}
+
+AHALVehicleRecall* AHALVehicleRecall::SpawnVisual(UWorld& World, const FHALVehicleRecallCue& Cue, const UHALVehicleRecallStyle& Style)
 {
 	const auto* State = World.GetGameState<AHALMatchGameState>();
 	if (!State || !Style.FallbackSurface || Cue.Parts.IsEmpty()) { return nullptr; }
@@ -189,6 +200,14 @@ AHALVehicleRecall* AHALVehicleRecall::Play(UWorld& World, const FHALVehicleRecal
 	Recall->BuildParts(Style);
 	Recall->PrepareFragments(Style);
 	Recall->DrawAt(Age);
+	return Recall;
+}
+
+AHALVehicleRecall* AHALVehicleRecall::Play(UWorld& World, const FHALVehicleRecallCue& Cue, const UHALVehicleRecallStyle& Style)
+{
+	auto* Recall = SpawnVisual(World, Cue, Style);
+	if (!Recall) { return nullptr; }
+	const auto* State = World.GetGameState<AHALMatchGameState>();
 	if (Cue.SlowSeconds>0.f)
 	{
 		for (auto It=World.GetPlayerControllerIterator(); It; ++It)
@@ -204,7 +223,7 @@ AHALVehicleRecall* AHALVehicleRecall::Play(UWorld& World, const FHALVehicleRecal
 		break;
 	}
 	UE_LOG(LogHALVehicleRecall, Verbose, TEXT("Scan round=%lld driver=%s age=%.3f lead=%.3f pose=%s v=%s parts=%d"),
-		Cue.Round, *Cue.Driver.ToString(), Age, Cue.Lead, *Cue.Body.Rotator().ToCompactString(), *Cue.Velocity.ToCompactString(), Recall->Meshes.Num());
+		Cue.Round, *Cue.Driver.ToString(), Cue.VisualAge(State->GetServerWorldTimeSeconds() - Cue.StartTime), Cue.Lead, *Cue.Body.Rotator().ToCompactString(), *Cue.Velocity.ToCompactString(), Recall->Meshes.Num());
 	return Recall;
 }
 

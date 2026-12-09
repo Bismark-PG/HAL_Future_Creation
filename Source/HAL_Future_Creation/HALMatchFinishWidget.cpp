@@ -46,7 +46,7 @@ TSharedRef<SWidget> UHALMatchFinishWidget::RebuildWidget()
 		Size->AddChild(Canvas);
 		ReturnControl=WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(),TEXT("ReturnToSelection"));
 		ReturnControl->SetBackgroundColor(FLinearColor::Transparent);
-		ReturnControl->SetToolTipText(NSLOCTEXT("HALResults","Return","車両選択へ"));
+		ReturnControl->SetToolTipText(OnExitPreview.IsBound() ? NSLOCTEXT("HALResults","ExitPreview","テストに戻る") : NSLOCTEXT("HALResults","Return","車両選択へ"));
 		ReturnControl->SetVisibility(ESlateVisibility::Collapsed);
 		ReturnControl->OnClicked.AddUniqueDynamic(this,&ThisClass::ReturnPressed);
 		auto* ButtonSlot=Canvas->AddChildToCanvas(ReturnControl);
@@ -170,5 +170,6 @@ UWidget* UHALMatchFinishWidget::GetDefaultFocusTarget_Implementation() const
 
 void UHALMatchFinishWidget::ReturnPressed()
 {
+	if (OnExitPreview.IsBound()) { OnExitPreview.Execute(); return; }
 	if (GetRoomRoot() && GetCachedRoomView().bCanReturnToRoom && Elapsed()>=ControlsAt) { GetRoomRoot()->ReturnToRoom(); }
 }

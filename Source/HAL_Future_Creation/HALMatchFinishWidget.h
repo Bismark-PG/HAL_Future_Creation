@@ -30,6 +30,8 @@ public:
 	static FString DriverLabel(const FHALRoundParticipant& Driver);
 	float Elapsed() const;
 	bool IsChampionModelVisible() const { return bPortraitReady; }
+	/** Bound only by the standalone rehearsal. An ordinary match uses the room's return action. */
+	FSimpleDelegate OnExitPreview;
 	virtual UWidget* GetDefaultFocusTarget_Implementation() const override;
 protected:
 	virtual bool UsesPanelPresentation() const override { return false; }

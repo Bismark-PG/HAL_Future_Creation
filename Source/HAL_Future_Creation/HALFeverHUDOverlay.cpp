@@ -18,7 +18,6 @@
 namespace
 {
 	// Colours in the same sRGB space as the HUD artwork.
-	const FColor Plate(43, 34, 65), Cream(255, 246, 226);
 	const FColor Ember(225, 67, 57), Orange(252, 122, 49), Apricot(255, 179, 86);
 	const FColor Rail(79, 58, 117), Lilac(225, 210, 255);
 
@@ -202,14 +201,16 @@ void SHALFeverHUDOverlay::SetFever(double RoundStart, bool bDriving)
 	}
 	if (Active != WasActive)
 	{
+		const FLinearColor FeverPlateTint(FColor(43, 34, 65));
+		const FLinearColor FeverDigitTint(FColor(255, 246, 226));
 		if (ClockPlate.IsValid() && ClockDigits.IsValid())
 		{
 			if (Active) { NormalPlateTint = ClockPlate->GetBrushColor(); NormalDigitTint = ClockDigits->GetColorAndOpacity(); }
-			ClockPlate->SetBrushColor(Active ? FLinearColor(Plate) : NormalPlateTint);
-			ClockDigits->SetColorAndOpacity(Active ? FSlateColor(FLinearColor(Cream)) : NormalDigitTint);
+			ClockPlate->SetBrushColor(Active ? FeverPlateTint : NormalPlateTint);
+			ClockDigits->SetColorAndOpacity(Active ? FSlateColor(FeverDigitTint) : NormalDigitTint);
 		}
-		if (auto Border = FallbackPlate.Pin()) { Border->SetBorderBackgroundColor(Active ? FLinearColor(Plate) : FLinearColor(1,1,1,.5f)); }
-		if (auto Text = FallbackDigits.Pin()) { Text->SetColorAndOpacity(Active ? FLinearColor(Cream) : FLinearColor::Black); }
+		if (auto Border = FallbackPlate.Pin()) { Border->SetBorderBackgroundColor(Active ? FeverPlateTint : FLinearColor(1,1,1,.5f)); }
+		if (auto Text = FallbackDigits.Pin()) { Text->SetColorAndOpacity(Active ? FeverDigitTint : FLinearColor::Black); }
 		SetVisibility(Active ? EVisibility::HitTestInvisible : EVisibility::Collapsed);
 	}
 }

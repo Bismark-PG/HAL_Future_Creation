@@ -35,6 +35,7 @@ public:
 	void RemoveOpponentVehicle();
 	void FinishCameraNavigation();
 	void RefreshTestView();
+	void SetTestPanelVisible(bool bVisible);
 	bool IsObservationCameraActive() const { return bObservationView; }
 	ACameraActor* GetObservationCamera() const { return ObservationCamera; }
 

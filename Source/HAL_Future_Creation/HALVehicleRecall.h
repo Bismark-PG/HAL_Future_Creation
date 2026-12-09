@@ -78,6 +78,7 @@ struct FHALVehicleRecallCue
 	UPROPERTY() FVector_NetQuantize10 ContactPoint;
 	UPROPERTY() FVector_NetQuantizeNormal ContactNormal;
 
+	void SetFinalContact(const FHALFinalContact& Contact, const UHALVehicleRecallStyle& Style);
 	float VisualAge(float RealAge) const { return RealAge - FMath::Clamp(RealAge, 0.f, SlowSeconds) * (1.f - PlaybackRate); }
 	double EndTime() const { return StartTime + Lead + Duration + FragmentSeconds + SlowSeconds * (1.f - PlaybackRate); }
 	FTransform PoseAt(float Age) const;
@@ -91,6 +92,8 @@ class HAL_FUTURE_CREATION_API AHALVehicleRecall : public AActor
 public:
 	AHALVehicleRecall();
 	static bool Capture(ATestVehiclePawn& Pawn, const UHALVehicleRecallStyle& Style, FHALVehicleRecallCue& Out);
+	/** Only render the captured pose. The caller owns the original pawn and camera. */
+	static AHALVehicleRecall* SpawnVisual(UWorld& World, const FHALVehicleRecallCue& Cue, const UHALVehicleRecallStyle& Style);
 	static AHALVehicleRecall* Play(UWorld& World, const FHALVehicleRecallCue& Cue, const UHALVehicleRecallStyle& Style);
 	virtual void Tick(float DeltaSeconds) override;
 	bool IsFinalImpact() const { return Data.SlowSeconds>0.f; }
