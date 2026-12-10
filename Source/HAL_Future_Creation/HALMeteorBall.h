@@ -25,6 +25,10 @@ public:
 	UPROPERTY(EditAnywhere, Category="Meteor", meta=(ClampMin="100", ClampMax="10000", Units="cm")) float UntargetedDistance = 1200.f;
 	/** Vertical travel shown on takeoff and descent, measured above the local surface. */
 	UPROPERTY(EditAnywhere, Category="Meteor|Flight FX", meta=(ClampMin="500", ClampMax="20000", Units="cm")) float SkyHeight = 6000.f;
+	/** Height scale of the near-ground descent. Lower this to bring the rock below the driving camera earlier. */
+	UPROPERTY(EditAnywhere, Category="Meteor|Flight FX", meta=(ClampMin="100", ClampMax="20000", Units="cm")) float DescentEntryHeight = 1300.f;
+	/** Fraction of Fall Seconds spent clearing the high-altitude part of the descent. */
+	UPROPERTY(EditAnywhere, Category="Meteor|Flight FX", meta=(ClampMin=".05", ClampMax="1")) float DescentApproachFraction = .40f;
 	UPROPERTY(EditAnywhere, Category="Meteor|Flight FX", meta=(ClampMin=".08", ClampMax="2", Units="s")) float RiseSeconds = .38f;
 	UPROPERTY(EditAnywhere, Category="Meteor|Flight FX", meta=(ClampMin="15", ClampMax="600", Units="cm")) float FallingRockRadius = 110.f;
 	UPROPERTY(EditAnywhere, Category="Meteor|Flight FX", meta=(ClampMin="0", ClampMax="8")) float TrailLength = 3.2f;

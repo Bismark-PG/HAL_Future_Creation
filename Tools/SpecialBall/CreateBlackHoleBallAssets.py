@@ -110,7 +110,7 @@ def create_ball():
     visual.set_editor_property('materials', [surface])
     ball.set_editor_property('visual', visual)
     ball.set_editor_property('field_class', field)
-    ball.set_editor_property('radius_scale', .75)
+    ball.set_editor_property('radius_scale', .90)
     ball.set_editor_property('strength_scale', .62)
     ball.set_editor_property('expansion_time_scale', .30)
     ball.set_editor_property('expiration_vortex', collapse)

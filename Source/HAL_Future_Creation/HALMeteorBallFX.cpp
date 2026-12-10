@@ -34,8 +34,8 @@ float FallingCenterHeight(const UHALMeteorBallDefinition& Type, double SecondsSi
 {
 	// The rock and each detached puff sample the same flight path at different times.
 	const float Progress = FMath::Clamp(SecondsSinceLock / Type.FallSeconds, 0., 1.);
-	const float NearHeight = FMath::Min(1300.f, Type.SkyHeight * .72f);
-	const float Far = FMath::Max(0.f, 1.f - Progress / .40f);
+	const float NearHeight = FMath::Min(Type.DescentEntryHeight, Type.SkyHeight * .72f);
+	const float Far = FMath::Max(0.f, 1.f - Progress / Type.DescentApproachFraction);
 	return .5f * Type.FallingRockRadius + (Type.SkyHeight - NearHeight) * Far * Far + NearHeight * (1.f - Progress * Progress);
 }
 }

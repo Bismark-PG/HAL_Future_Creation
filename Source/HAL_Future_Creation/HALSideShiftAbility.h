@@ -45,7 +45,8 @@ class HAL_FUTURE_CREATION_API UHALSideShiftConfig : public UHALSoundProfile
 {
 	GENERATED_BODY()
 public:
-	UPROPERTY() int32 MaximumCharges = 4;
+	// Legacy serialized fields. Live charges use the vehicle's ultimate energy pool.
+	UPROPERTY() int32 MaximumCharges = HALUltimate::SideShiftCells;
 	UPROPERTY() float RechargeSeconds = 5;
 	UPROPERTY(EditAnywhere, Category="Input", meta=(ClampMin="0.05", ClampMax="1")) float DirectionDeadZone = .2f;
 	UPROPERTY(EditAnywhere, Category="Motion") FHALSideShiftMotion Motion;

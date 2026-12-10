@@ -10,6 +10,7 @@
 #include "../HALPlayerController.h"
 #include "../HALPlayerState.h"
 #include "../HALAbilitySystemComponent.h"
+#include "../VehicleHealthComponent.h"
 #include "Engine/World.h"
 #include "Engine/Engine.h"
 #include "EngineUtils.h"
@@ -83,7 +84,7 @@ namespace
 		double MovingEntrySpeed=0;
 		FGuid FirstActivation;
 		double FirstServerStart = -1;
-		bool SawTwoCharges = false;
+		FGuid ActivationBeforeEmptyRequest;
 	public:
 		explicit FSideShiftLive(FAutomationTestBase* T):Test(T){}
 		bool Update() override
@@ -144,7 +145,10 @@ namespace
 			{ Armed=true; PC->SetName(Host?TEXT("HAL_Shift_ArmedH"):TEXT("HAL_Shift_ArmedC")); }
 			if(!First&&Armed&&((Host&&Name==TEXT("HAL_Shift_ArmedC"))||(!Host&&Name==TEXT("HAL_Shift_FirstH"))))
 			{
-				Test->TestEqual(TEXT("Each owner starts with four independent charges"),C->GetChargeView().Charges,4);
+				const auto* Health = P->FindComponentByClass<UVehicleHealthComponent>();
+				Test->TestEqual(TEXT("Owner receives Car07's 80 HP ceiling"),Health->GetMaxHP(),80.f);
+				Test->TestEqual(TEXT("Owner sees a two-charge cap"),C->GetChargeView().MaximumCharges,2);
+				Test->TestEqual(TEXT("Each owner starts with two independent charges"),C->GetChargeView().Charges,2);
 				Test->TestTrue(TEXT("Production vehicle retains its CCD requirement"),CastChecked<UPrimitiveComponent>(P->GetRootComponent())->GetBodyInstance()->bUseCCD);
 				Base=P->GetActorLocation(); const float Side=Host?-1.f:1.f; Direction=P->GetActorRightVector().GetSafeNormal2D()*Side;
 				FHALSideShiftTestAccess::SetInput(*P,Side,false);
@@ -172,7 +176,7 @@ namespace
 			}
 			if(First&&!Second&&Now-FirstAt>1.4&&SawOwn&&Peak>120)
 			{
-				Test->TestEqual(TEXT("Duplicate Primary request only spent once"),C->GetChargeView().Charges,3);
+				Test->TestEqual(TEXT("Duplicate Primary request only spent once"),C->GetChargeView().Charges,1);
 				SecondYaw=P->GetActorRotation().Yaw;
 				const auto* Body=CastChecked<UPrimitiveComponent>(P->GetRootComponent());
 				Test->AddInfo(FString::Printf(TEXT("DriftArc actual localCOM=%s"),*Body->GetComponentTransform().InverseTransformPosition(Body->GetCenterOfMass()).ToString()));
@@ -186,12 +190,20 @@ namespace
 			}
 			if(Second&&!CoreChecked&&Now-SecondAt>.85) { FHALSideShiftTestAccess::SetInput(*P,0,true); }
 			const auto Charges = C->GetChargeView();
-			if (Second && Charges.Charges == 2) { SawTwoCharges = true; }
-			// Measure against the authority's cast and recharge samples. Input and replication travel independently.
-			if(Second&&!CoreChecked&&RechargeAt>=0&&Now>=RechargeAt&&(Charges.Charges==3||Now>RechargeAt+1.5))
+			if (Second && !ActivationBeforeEmptyRequest.IsValid() && Charges.Charges == 0 && Now-SecondAt > 1.
+				&& V.Activation.IsValid() && V.Activation != FirstActivation)
 			{
-				Test->TestTrue(TEXT("Owner observed both payments before the first cell refilled"), SawTwoCharges);
-				Test->TestEqual(TEXT("One new cell is replicated after its deadline"),Charges.Charges,3);
+				ActivationBeforeEmptyRequest = V.Activation;
+				FHALSideShiftTestAccess::SetInput(*P,Host?1.f:-1.f,true);
+				Test->TestTrue(TEXT("Owner submits a third directional request while empty"),P->RequestPrimarySkill());
+				FHALSideShiftTestAccess::SetInput(*P,0,true);
+			}
+			// Measure against the authority's cast and recharge samples. Input and replication travel independently.
+			if(Second&&!CoreChecked&&RechargeAt>=0&&Now>=RechargeAt&&(Charges.Charges==1||Now>RechargeAt+1.5))
+			{
+				Test->TestTrue(TEXT("Owner observed both payments and attempted another shift"),ActivationBeforeEmptyRequest.IsValid());
+				Test->TestEqual(TEXT("The request at zero charges did not start another shift"),V.Activation,ActivationBeforeEmptyRequest);
+				Test->TestEqual(TEXT("One new cell is replicated after its deadline"),Charges.Charges,1);
 				Test->TestTrue(TEXT("First cell deadline starts at the accepted cast"), FMath::IsNearlyEqual(RechargeAt, FirstServerStart+Charges.RechargeSeconds, .12));
 				Test->TestTrue(TEXT("Further spending retained original recharge cadence"), FMath::IsNearlyEqual(Charges.NextRechargeServerTime, RechargeAt+Charges.RechargeSeconds, .12));
 				Test->TestTrue(TEXT("Other endpoint sees accepted effect phase"),SawOther);

@@ -43,7 +43,7 @@ bool FHALSideShiftProfileTest::RunTest(const FString&)
 	FHALMovementSnapshot Past,Ended; TestTrue(TEXT("Past movement is queryable"),Read.Query(115,Past)&&Past.SideShift.IsSliding(115));
 	TestTrue(TEXT("Stopped movement retained in history"),Read.Query(140,Ended)&&!Ended.SideShift.IsDrifting(140));
 	auto* C=NewObject<UHALSideShiftConfig>(); FString Error; TestTrue(TEXT("Default skill configuration valid"),C->Validate(Error));
-	TestEqual(TEXT("Four equal energy payments fill the pool"), GetDefault<UHALSideShiftAbility>()->GetUltimateCost()*4, HALUltimate::Capacity);
+	TestEqual(TEXT("Two side shifts spend a full energy pool"), GetDefault<UHALSideShiftAbility>()->GetUltimateCost()*2, HALUltimate::Capacity);
 	FHALVehicleAbilityConfig Vehicle; Vehicle.FullRechargeSeconds=0; TestFalse(TEXT("Zero recharge rejected on vehicle"),Vehicle.Validate(Error)); return true;
 }
 
@@ -168,19 +168,27 @@ bool FHALSideShiftGASTest::RunTest(const FString&)
 	FActorSpawnParameters Params; Params.SpawnCollisionHandlingOverride=ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	auto* P=W->SpawnActor<ATestVehiclePawn>(Class,FVector(0,0,2000),FRotator::ZeroRotator,Params);
 	if(!TestNotNull(TEXT("Actual Car07 BP spawns without editing it"),P)) { return false; }
-	auto* Definition=FHALVehicleAbilityTestAccess::Configure(P,UHALSideShiftAbility::StaticClass()); FHALVehicleAbilityTestAccess::RuntimeConfig(P,Definition->Abilities);
+	const float SavedRecharge = P->GetVehicleDefinition()->Abilities.FullRechargeSeconds;
+	auto* Definition=FHALVehicleAbilityTestAccess::Configure(P,UHALSideShiftAbility::StaticClass());
+	Definition->Abilities.FullRechargeSeconds = SavedRecharge;
+	FHALVehicleAbilityTestAccess::RuntimeConfig(P,Definition->Abilities);
 	P->PreInitializeComponents(); P->InitializeComponents(); P->PostInitializeComponents();
 	auto* PC=W->SpawnActor<AHALPlayerController>(); PC->SetAsLocalPlayerController(); auto* PS=W->SpawnActor<AHALPlayerState>();
 	PS->SetOwner(PC); PC->SetPlayerState(PS); PS->SetPlayerId(7); PS->PreInitializeComponents(); PS->InitializeComponents(); PS->PostInitializeComponents(); PS->DispatchBeginPlay();
 	PS->ChangeVehicleAvatar(P,1); P->DispatchBeginPlay(); FHALSideShiftTestAccess::Pose(P);
 	auto* ASC=CastChecked<UHALAbilitySystemComponent>(P->GetAbilitySystemComponent()); auto* C=P->FindComponentByClass<UHALSideShiftComponent>();
-	TestEqual(TEXT("GAS grants exactly four initial charges"),C->GetChargeView().Charges,4);
-	TestFalse(TEXT("No direction is rejected before cost"),C->Request(0)); TestEqual(TEXT("No-direction cost stays zero"),C->GetChargeView().Charges,4);
-	FHALSideShiftTestAccess::Pose(P,false); C->Request(-1); TestEqual(TEXT("Airborne request does not consume"),C->GetChargeView().Charges,4); FHALSideShiftTestAccess::Pose(P);
+	const auto* Health = P->FindComponentByClass<UVehicleHealthComponent>();
+	TestEqual(TEXT("Car07 spawns at 80 HP"), Health->GetCurrentHP(), 80.f);
+	TestEqual(TEXT("Car07 has an 80 HP ceiling"), Health->GetMaxHP(), 80.f);
+	TestEqual(TEXT("Car07 can store two charges"),C->GetChargeView().MaximumCharges,2);
+	TestEqual(TEXT("Full energy grants two charges"),C->GetChargeView().Charges,2);
+	TestTrue(TEXT("Normal recharge restores one charge in 3.57 seconds"), FMath::IsNearlyEqual(C->GetChargeView().RechargeSeconds, 3.57f, .01f));
+	TestFalse(TEXT("No direction is rejected before cost"),C->Request(0)); TestEqual(TEXT("No-direction cost stays zero"),C->GetChargeView().Charges,2);
+	FHALSideShiftTestAccess::Pose(P,false); C->Request(-1); TestEqual(TEXT("Airborne request does not consume"),C->GetChargeView().Charges,2); FHALSideShiftTestAccess::Pose(P);
 	auto* BallClass=LoadClass<ABasicBallActor>(nullptr,TEXT("/Game/Blueprints/Balls/BP_BasicBall.BP_BasicBall_C"));
 	auto* Ball=W->SpawnActor<ABasicBallActor>(BallClass,P->GetActorLocation()+FVector(200,0,0),FRotator::ZeroRotator,Params); Ball->PreInitializeComponents(); Ball->DispatchBeginPlay();
 	TestTrue(TEXT("Normal controlled ball acquired"),FHALSideShiftTestAccess::Acquire(P,Ball));
-	TestTrue(TEXT("Stationary left request dispatched"),C->Request(-1,true)); TestEqual(TEXT("One activation costs one charge"),C->GetChargeView().Charges,3);
+	TestTrue(TEXT("Stationary left request dispatched"),C->Request(-1,true)); TestEqual(TEXT("One activation costs one charge"),C->GetChargeView().Charges,1);
 	ASC->ProcessEvent(ASC->FindFunctionChecked(TEXT("RefreshUltimateEnergy")),nullptr);
 	TestTrue(TEXT("Component-created side shift effect drives the primary activity view"),ASC->GetUltimateEnergyView().bSkillActive);
 	auto* Bridge=P->FindComponentByClass<UHALMovementEffectBridge>();
@@ -192,61 +200,64 @@ bool FHALSideShiftGASTest::RunTest(const FString&)
 	TestTrue(TEXT("Ball remains controlled without skill launch/drop"),Ball->GetBallState()==EBasicBallState::Controlled);
 	TestFalse(TEXT("Side shift grants no impact immunity"),ASC->HasMatchingGameplayTag(HALGameplayTags::State_Combat_ImpactImmune));
 	const double Due=C->GetChargeView().NextRechargeServerTime;
-	C->Request(1); TestEqual(TEXT("Reentry during translation cannot stack"),C->GetChargeView().Charges,3);
-	FHALSideShiftTestAccess::ReplayRequest(*C,-1,3); TestEqual(TEXT("Duplicate request cannot consume again"),C->GetChargeView().Charges,3);
+	C->Request(1); TestEqual(TEXT("Reentry during translation cannot stack"),C->GetChargeView().Charges,1);
+	FHALSideShiftTestAccess::ReplayRequest(*C,-1,3); TestEqual(TEXT("Duplicate request cannot consume again"),C->GetChargeView().Charges,1);
 	const auto Motion=FHALRoomTestAccess::Flush(P->FindComponentByClass<UHALMovementEffectBridge>());
 	TestTrue(TEXT("Direction is locked to initial vehicle-left"),Motion.SideShift.Direction.Equals(FVector(0,-1,0)));
 	FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<FAdvanceSideShift>(Life,1.1f,[this,Life,P,C,ASC,Config,Due,Ball]()
 	{
 		TestFalse(TEXT("Completed side shift no longer appears active"),ASC->GetUltimateEnergyView().bSkillActive);
-		FHALSideShiftTestAccess::Pose(P); C->Request(1,true); TestEqual(TEXT("Second activation costs one"),C->GetChargeView().Charges,2);
+		FHALSideShiftTestAccess::Pose(P); C->Request(1,true); TestEqual(TEXT("Second activation consumes the final charge"),C->GetChargeView().Charges,0);
 		TestTrue(TEXT("Further spending preserves time to the next cell"), FMath::IsNearlyEqual(C->GetChargeView().NextRechargeServerTime,Due,.002));
-		C->Initialize(*ASC,*Config); TestEqual(TEXT("Idempotent binding does not refill"),C->GetChargeView().Charges,2);
+		C->Initialize(*ASC,*Config); TestEqual(TEXT("Idempotent binding does not refill"),C->GetChargeView().Charges,0);
 		P->SetActorRotation(FRotator(0,90,0)); FVector Recoil;
 		TestTrue(TEXT("Normal launch works during side shift"),P->FindComponentByClass<UBallControlComponent>()->LaunchHeldBall(Recoil));
 		// This GAS fixture does not advance Chaos. Use the actual launch transaction's
 		// recoil vector here; integrated ball velocity belongs to the solver/network tests.
 		TestTrue(TEXT("Normal launch uses actual current forward and retains recoil"),FVector::DotProduct(Recoil.GetSafeNormal(),-P->GetActorForwardVector())>.99
 			&&Ball->GetBallState()==EBasicBallState::Launched&&Ball->GetLaunchedBy()==P);
-		FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<FAdvanceSideShift>(Life,4.05f,[this,Life,P,C,ASC,Config]()
+		FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<FAdvanceSideShift>(Life,1.1f,[this,Life,P,C,ASC,Due]()
 		{
-			TestEqual(TEXT("Five seconds restores only one charge"),C->GetChargeView().Charges,3);
 			C->ObserveHandbrake(false);
 			TestTrue(TEXT("Release remains queued even after the visual skill window expired"),FHALRoomTestAccess::HasPendingPublication(P->FindComponentByClass<UHALMovementEffectBridge>()));
-			FHALSideShiftTestAccess::Pose(P); C->Request(-1); TestEqual(TEXT("Third activation consumes exactly one"),C->GetChargeView().Charges,2);
-			TestTrue(TEXT("Shared stun interrupts immediately"),ASC->ApplyStun(6,P));
-			ASC->ProcessEvent(ASC->FindFunctionChecked(TEXT("RefreshUltimateEnergy")),nullptr);
-			TestFalse(TEXT("Interrupted side shift clears its active view"),ASC->GetUltimateEnergyView().bSkillActive);
-			TestFalse(TEXT("Interrupted side shift presentation cannot resume"),FHALSideShiftTestAccess::Visual(*C).bDriving);
-			TestEqual(TEXT("Interrupted activation is not refunded"),C->GetChargeView().Charges,2);
-			FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<FAdvanceSideShift>(Life,5.05f,[this,Life,P,C,ASC]()
+			FHALSideShiftTestAccess::Pose(P);
+			const FGuid SecondActivation = FHALSideShiftTestAccess::Visual(*C).Activation;
+			C->Request(-1);
+			TestEqual(TEXT("Third request before refill cannot start another shift"),FHALSideShiftTestAccess::Visual(*C).Activation,SecondActivation);
+			TestEqual(TEXT("Exhausted charges stay at zero"),C->GetChargeView().Charges,0);
+			const float UntilRefill = FMath::Max(0., Due - Life->W->GetTimeSeconds()) + .2f;
+			FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<FAdvanceSideShift>(Life,UntilRefill,[this,Life,P,C,ASC]()
 			{
-				TestEqual(TEXT("Charge recovery continues through stun"),C->GetChargeView().Charges,3);
-				FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<FAdvanceSideShift>(Life,1.1f,[this,Life,P,C,ASC]()
+				TestEqual(TEXT("First recharge restores exactly one charge"),C->GetChargeView().Charges,1);
+				FHALSideShiftTestAccess::Pose(P); C->Request(-1); TestEqual(TEXT("A restored charge can be spent"),C->GetChargeView().Charges,0);
+				const float CellSeconds = C->GetChargeView().RechargeSeconds;
+				TestTrue(TEXT("Shared stun interrupts immediately"),ASC->ApplyStun(CellSeconds + .6f,P));
+				ASC->ProcessEvent(ASC->FindFunctionChecked(TEXT("RefreshUltimateEnergy")),nullptr);
+				TestFalse(TEXT("Interrupted side shift clears its active view"),ASC->GetUltimateEnergyView().bSkillActive);
+				TestFalse(TEXT("Interrupted side shift presentation cannot resume"),FHALSideShiftTestAccess::Visual(*C).bDriving);
+				TestEqual(TEXT("Interrupted activation is not refunded"),C->GetChargeView().Charges,0);
+				FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<FAdvanceSideShift>(Life,CellSeconds + .1f,[this,Life,P,C,ASC]()
 				{
-					FHALSideShiftTestAccess::Pose(P); C->Request(-1); TestEqual(TEXT("After stun expires the third charge is usable"),C->GetChargeView().Charges,2);
+					TestTrue(TEXT("The vehicle is still stunned when one charge returns"),ASC->IsStunned());
+					TestEqual(TEXT("Charge recovery continues through stun"),C->GetChargeView().Charges,1);
 					FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<FAdvanceSideShift>(Life,1.1f,[this,Life,P,C,ASC]()
 					{
-						FHALSideShiftTestAccess::Pose(P); C->Request(1); TestEqual(TEXT("Next charge is independent"),C->GetChargeView().Charges,1);
-						FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<FAdvanceSideShift>(Life,1.1f,[this,Life,P,C,ASC]()
+						FHALSideShiftTestAccess::Pose(P); C->Request(1); TestEqual(TEXT("A charge is usable after stun expires"),C->GetChargeView().Charges,0);
+						FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<FAdvanceSideShift>(Life,1.1f,[this,P,C,ASC]()
 						{
-							FHALSideShiftTestAccess::Pose(P); C->Request(-1); TestEqual(TEXT("Final stack can be consumed"),C->GetChargeView().Charges,0);
-							FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<FAdvanceSideShift>(Life,1.1f,[this,Life,P,C,ASC]()
-							{
-								FHALSideShiftTestAccess::Pose(P); const auto Previous=FHALSideShiftTestAccess::Visual(*C).Activation;
-								C->Request(1); TestEqual(TEXT("Exhausted charges cannot activate or become negative"),C->GetChargeView().Charges,0);
-								TestEqual(TEXT("Exhausted request cannot create another activation"),FHALSideShiftTestAccess::Visual(*C).Activation,Previous);
-								const float Partial = ASC->GetUltimateEnergyView().Energy;
-								TestTrue(TEXT("A partially charged cell retains its points"), Partial > 0 && Partial < HALUltimate::SideShiftCost);
-								const float Missing = HALUltimate::SideShiftCost - Partial;
-								TestTrue(TEXT("A pickup completes exactly the partial cell"), ASC->GrantUltimateEnergy(Missing) > 0);
-								TestEqual(TEXT("Cell display reflects the same GAS pool"), C->GetChargeView().Charges, 1);
-								C->Request(1);
-								TestEqual(TEXT("Completed cell is immediately spendable"), C->GetChargeView().Charges, 0);
-								ASC->SetNumericAttributeBase(UHALHealthAttributeSet::GetCurrentHPAttribute(),0);
-								TestFalse(TEXT("Defeat clears resource and configuration"),C->GetChargeView().bConfigured);
-								TestEqual(TEXT("Defeat retires recharge timer"),C->GetChargeView().NextRechargeServerTime,-1.);
-							}));
+							FHALSideShiftTestAccess::Pose(P);
+							const float Partial = ASC->GetUltimateEnergyView().Energy;
+							TestTrue(TEXT("A partially charged cell retains its points"), Partial > 0 && Partial < HALUltimate::SideShiftCost);
+							const float Missing = HALUltimate::SideShiftCost - Partial;
+							TestTrue(TEXT("A pickup completes exactly the partial cell"), ASC->GrantUltimateEnergy(Missing) > 0);
+							TestEqual(TEXT("Cell display reflects the same GAS pool"), C->GetChargeView().Charges, 1);
+							C->Request(1);
+							TestEqual(TEXT("Completed cell is immediately spendable"), C->GetChargeView().Charges, 0);
+							ASC->GrantUltimateEnergy(2.f * HALUltimate::Capacity);
+							TestEqual(TEXT("Oversized energy pickup caps at two charges"), C->GetChargeView().Charges, 2);
+							ASC->SetNumericAttributeBase(UHALHealthAttributeSet::GetCurrentHPAttribute(),0);
+							TestFalse(TEXT("Defeat clears resource and configuration"),C->GetChargeView().bConfigured);
+							TestEqual(TEXT("Defeat retires recharge timer"),C->GetChargeView().NextRechargeServerTime,-1.);
 						}));
 					}));
 				}));

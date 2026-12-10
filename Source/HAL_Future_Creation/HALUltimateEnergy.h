@@ -7,7 +7,7 @@
 namespace HALUltimate
 {
 	inline constexpr float Capacity = 100.f;
-	inline constexpr int32 SideShiftCells = 4;
+	inline constexpr int32 SideShiftCells = 2;
 	inline constexpr float SideShiftCost = Capacity / SideShiftCells;
 }
 

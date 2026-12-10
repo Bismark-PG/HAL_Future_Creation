@@ -24,7 +24,7 @@ UHALSideShiftChargeEffect::UHALSideShiftChargeEffect()
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	StackingType=EGameplayEffectStackingType::AggregateByTarget;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	StackLimitCount=8; StackDurationRefreshPolicy=EGameplayEffectStackingDurationPolicy::NeverRefresh;
+	StackLimitCount=HALUltimate::SideShiftCells; StackDurationRefreshPolicy=EGameplayEffectStackingDurationPolicy::NeverRefresh;
 	FInheritedTagContainer Tags; Tags.AddTag(HALGameplayTags::Effect_Scope_Avatar);
 	auto* Scope=CreateDefaultSubobject<UAssetTagsGameplayEffectComponent>(TEXT("SideShiftChargeScope")); GEComponents.Add(Scope); Scope->SetAndApplyAssetTagChanges(Tags);
 }

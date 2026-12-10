@@ -6,6 +6,7 @@
 #include "../TestVehiclePawn.h"
 #include "../BasicBallActor.h"
 #include "../HALVehiclePresentationComponent.h"
+#include "InputActionValue.h"
 
 struct FHALSideShiftTestAccess
 {
@@ -31,8 +32,15 @@ struct FHALSideShiftTestAccess
 	static void ReplayRequest(UHALSideShiftComponent& C,int8 Side,uint32 Sequence) { C.ProcessRequest(Side,Sequence); }
 	static void SetupMovement(UArcadeVehicleMovementComponent& M) { M.SetAsyncPhysicsTickEnabled(false); M.bShouldRunPhysics.Store(true); M.RecoveryRules.bEnabled=false; }
 	static void SetInput(ATestVehiclePawn& P,float Steering,bool Drift)
-	{ P.CurrentInputCommand.Steering=Steering; P.CurrentInputCommand.bHandbrake=Drift; P.PushInputCommand(); }
-	static void DriveInput(ATestVehiclePawn& P,float Steering,bool Drift,float Throttle)
-	{ P.CurrentInputCommand.Throttle=Throttle; SetInput(P,Steering,Drift); }
+	{
+		P.CurrentInputCommand.bHandbrake = Drift;
+		P.OnSteeringInput(FInputActionValue(Steering));
+	}
+	static void DriveInput(ATestVehiclePawn& P,float Steering,bool Drift,bool Throttle)
+	{
+		if (Throttle) { P.OnThrottleStarted(FInputActionValue(true)); }
+		else { P.OnThrottleCompleted(FInputActionValue(false)); }
+		SetInput(P,Steering,Drift);
+	}
 };
 #endif

@@ -237,12 +237,13 @@ UE 5.8.3 CL58210709 的 Win64 Development Editor 与 Game 已编译。球和冲�
 | --- | --- | --- |
 | `Meteor → Tracking Seconds` | 1.6 s | 三瓣环从张开到收拢的时间，也是落点还能跟车移动的时间。 |
 | `Meteor → Fall Seconds` | 0.75 s | 落点固定后至命中的躲避窗口，阴影、烟焰与陨石共同使用。 |
-| `Meteor → Damage Radius` | 650 cm 半径 | 地面外圈和实际伤害取同一个半径。车身碰撞体触及范围即可受击。 |
+| `Meteor → Damage Radius` | 780 cm 半径 | 地面外圈和实际伤害取同一个半径。车身碰撞体触及范围即可受击。 |
 | `Meteor → Untargeted Distance` | 1200 cm | 无合格对手时，从发射车辆中心沿车头水平朝向量出的首选距离，可填 100–10000 cm。有效距离还会为爆炸半径和车身留出空间。发射后自行驶入预警圈仍会受击。 |
 | `Gameplay → Damage → Vehicle Hit Damage` | 25 HP | 正式资产使用固定伤害。 |
 | `Gameplay → Impact → Tier / Push Preset` | Heavy / Standard | 分别控制冲击档位和横向推开距离。 |
 | `Meteor → Tracking Marker → Marker Size / Marker Closed Scale / Marker Lift` | 96 / 0.78 / 38 | 图标展开时为 96 × 96 个屏幕逻辑单位。追踪结束时外环收至约 75，中心陨石大小固定。第三项控制车顶标识上方的间距。 |
 | `Meteor → Flight FX → Sky Height / Falling Rock Radius / Trail Length` | 6000 cm / 110 cm / 3.2 | 调上下飞行的高度、下落岩体的尺寸和烟焰尾长。另有 `Rise Seconds` 和 `Smoke Color`。 |
+| `Meteor → Flight FX → Descent Entry Height / Descent Approach Fraction` | 800 cm / 0.15 | 落点锁定后，陨石用下落时间的前 15%（约 0.11 秒）掠过高空，再沿低空弧线落地。减小前者可压低弧线，减小后者可让岩体更早入镜。 |
 | `Meteor → Flight FX → Smoke Lifetime / Smoke Spread` | 0.46 s / 1.15 | 前者控制一团烟从排出到散尽的时间，后者控制向两侧翻卷、散开的幅度，以岩体半径为单位。`Trail Length` 限制可见烟尾长度。 |
 | `Meteor → Flight FX → Rock Spin Rate` | 320°/s | 调整下坠岩体绕斜轴翻转的速度。设为 0 可以单独观察烟和气流。 |
 | `Meteor → Flight FX → Airflow Strength / Airflow Speed` | 0.72 / 2.4 周期每秒 | 前者调迎风面两侧风痕的可见度，后者调亮纹和扰动向尾部推进的速度。 |
@@ -301,7 +302,7 @@ UE 5.8.3 CL58210709 的 Win64 Development Editor 与 Game 已编译。球和冲�
 
 | 在球型 DA 中调整 | 正式配置 | 在当前场地黑洞上的实际效果 |
 | --- | --- | --- |
-| **Black Hole → Radius Scale** | 0.75 | 水平半径 525 cm，软化中心按比例缩小。 |
+| **Black Hole → Radius Scale** | 0.90 | 球生成的黑洞水平牵引半径为 630 cm，软化中心按同一倍率折算。 |
 | **Black Hole → Strength Scale** | 0.62 | 向心加速度 1860 cm/s²、切向加速度 372 cm/s²、强拉 434 cm/s。进场减速、抓地损失与油门偏向也使用此倍率。 |
 | **Black Hole → Duration Scale** | 0.40 | 力场维持 4 秒。首轮强拉在扩张结束后 2 秒触发。 |
 | **Black Hole → Expansion Time Scale** | 0.30 | 单独调整球命中后的展开速度。正式配置下 0.24 秒扩到全径，约在命中后 2.24 秒首次强拉。 |

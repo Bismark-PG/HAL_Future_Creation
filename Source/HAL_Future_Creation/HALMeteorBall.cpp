@@ -91,6 +91,7 @@ bool UHALMeteorBallDefinition::Validate(FString& Error) const
 	if (!Super::Validate(Error)) { return false; }
 	if (!FMath::IsWithinInclusive(TrackingSeconds,.15f,15.f) || !FMath::IsWithinInclusive(FallSeconds,.2f,8.f)
 		|| !FMath::IsWithinInclusive(DamageRadius,50.f,5000.f) || !FMath::IsWithinInclusive(SkyHeight,500.f,20000.f)
+		|| !FMath::IsWithinInclusive(DescentEntryHeight,100.f,20000.f) || !FMath::IsWithinInclusive(DescentApproachFraction,.05f,1.f)
 		|| !FMath::IsWithinInclusive(UntargetedDistance,100.f,10000.f)
 		|| !FMath::IsWithinInclusive(RiseSeconds,.08f,2.f) || !FMath::IsWithinInclusive(FallingRockRadius,15.f,600.f)
 		|| !FMath::IsWithinInclusive(TrailLength,0.f,8.f) || !FMath::IsWithinInclusive(MarkerSize,16.f,160.f)
