@@ -4,6 +4,7 @@
 #include "../HALArcadeEntryWidget.h"
 #include "../HALGameFlowPermissions.h"
 #include "../HALMatchGameState.h"
+#include "../HALMatchHUDWidget.h"
 #include "../HALPlayerController.h"
 #include "../HALPlayerState.h"
 #include "../HALPracticeControlsWidget.h"
@@ -14,7 +15,9 @@
 #include "Components/TextBlock.h"
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
+#include "Engine/LocalPlayer.h"
 #include "EngineUtils.h"
+#include "EnhancedInputSubsystems.h"
 #include "UObject/UnrealType.h"
 #include "UnrealClient.h"
 
@@ -29,7 +32,7 @@ namespace
 
 	class FPracticeDrivingProbe : public IAutomationLatentCommand
 	{
-		enum class EStep { Entry, Select, Ready, Press, KeyUp, Spent, Recharged, OpenMenu, Menu, Resume, BallReturn, Start, Match };
+		enum class EStep { Entry, Select, Ready, ReleaseOldKey, Press, KeyUp, Spent, Recharged, OpenMenu, Menu, Resume, BallReturn, Start, Match };
 		FAutomationTestBase& Test;
 		const bool bClient = FParse::Param(FCommandLine::Get(), TEXT("HALPracticeClient"));
 		const bool bSolo = FParse::Param(FCommandLine::Get(), TEXT("HALPracticeSolo"));
@@ -96,15 +99,28 @@ namespace
 			if (Step==EStep::Match)
 			{
 				if (View.Phase!=EHALRoomPhase::Playing || !View.bShowUltimateEnergy) { return false; }
-				Test.TestTrue(TEXT("Practice guide closed in the real match"),!Practice || !Practice->IsVisible());
-				Test.TestTrue(TEXT("Formal round reset practice energy and skill"),View.LocalUltimateEnergy.Energy<35.f && !View.LocalUltimateEnergy.bSkillActive);
-				return true;
+				TArray<UUserWidget*> MatchHUDs;
+				UWidgetBlueprintLibrary::GetAllWidgetsOfClass(World, MatchHUDs, UHALMatchHUDWidget::StaticClass(), false);
+				for (const auto* HUD : MatchHUDs)
+				{
+					if (HUD->GetOwningPlayer()!=PC || !HUD->IsVisible()) { continue; }
+					const auto* LocalStatus = Cast<UUserWidget>(HUD->GetWidgetFromName(TEXT("LocalPlayerStatus")));
+					const auto* Icon = LocalStatus ? Cast<UUserWidget>(LocalStatus->GetWidgetFromName(TEXT("SkillIconWidget"))) : nullptr;
+					const auto* KeyText = Icon ? Cast<UTextBlock>(Icon->GetWidgetFromName(TEXT("TXT_InputKey"))) : nullptr;
+					if (!Test.TestNotNull(TEXT("Match HUD has the local driver's skill prompt"),KeyText)) { return true; }
+					Test.TestTrue(TEXT("Practice guide closed in the real match"),!Practice || !Practice->IsVisible());
+					Test.TestTrue(TEXT("Formal round reset practice energy and skill"),View.LocalUltimateEnergy.Energy<35.f && !View.LocalUltimateEnergy.bSkillActive);
+					Test.TestEqual(TEXT("Match HUD shows the right mouse button"),KeyText->GetText().ToString(),FString(TEXT("RMB")));
+					Capture(TEXT("Match"));
+					return true;
+				}
+				return false;
 			}
 			if (!Car || View.LocalPhase!=EHALRoomPlayerPhase::Ready) { return false; }
 			auto* Viewport = World->GetGameViewport();
-			auto SkillKey = [&](EInputEvent Event)
+			auto SendKey = [&](FKey Key, EInputEvent Event)
 			{
-				Viewport->InputKey(FInputKeyEventArgs(Viewport->Viewport,FInputDeviceId::CreateFromInternalId(0),EKeys::Q,Event,Event==IE_Pressed?1.f:0.f,false,FPlatformTime::Cycles64()));
+				Viewport->InputKey(FInputKeyEventArgs(Viewport->Viewport,FInputDeviceId::CreateFromInternalId(0),Key,Event,Event==IE_Pressed?1.f:0.f,false,FPlatformTime::Cycles64()));
 			};
 			if (Step==EStep::Ready)
 			{
@@ -112,18 +128,31 @@ namespace
 					|| !Shown || !Shown->bCanActivate || !Percent || !Percent->GetText().ToString().Contains(TEXT("100"))) { return false; }
 				const auto* Skill = Cast<UTextBlock>(Guide->GetWidgetFromName(TEXT("SkillKeys")));
 				const auto* Name = Cast<UTextBlock>(Guide->GetWidgetFromName(TEXT("SkillLabel")));
-				if (!Skill || !Skill->GetText().ToString().Contains(TEXT("Q")) || !Name || Name->GetText().IsEmpty() || !Guide->IsVisible()) { return false; }
+				if (!Skill || !Skill->GetText().ToString().Contains(TEXT("右クリック")) || !Name || Name->GetText().IsEmpty() || !Guide->IsVisible()) { return false; }
+				const auto* Inputs = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(PC->GetLocalPlayer());
+				if (!Test.TestNotNull(TEXT("Driver has an active Enhanced Input subsystem"),Inputs)) { return true; }
+				const auto SkillBindings = Inputs->QueryKeysMappedToAction(Car->GetPrimarySkillAction());
+				const auto LaunchBindings = Inputs->QueryKeysMappedToAction(Car->GetLaunchAction());
+				Test.TestTrue(TEXT("Primary skill moved from Q to RMB and retains LT"),!SkillBindings.Contains(EKeys::Q)
+					&& SkillBindings.Contains(EKeys::RightMouseButton) && SkillBindings.Contains(EKeys::Gamepad_LeftTrigger));
+				Test.TestTrue(TEXT("Ball launch stays on LMB and RT"),LaunchBindings.Contains(EKeys::LeftMouseButton) && LaunchBindings.Contains(EKeys::Gamepad_RightTrigger));
 				Test.TestEqual(TEXT("Driver starts full"),View.LocalUltimateEnergy.Energy,100.f);
 				Test.TestTrue(TEXT("Live HP, own vehicle and practice damage policy"),View.PracticeDriver.MaxHP>0.f && View.PracticeDriver.HP==View.PracticeDriver.MaxHP
 					&& View.PracticeDriver.VehicleId==VehicleId && !HALGameFlow::Permissions(World,Car).bDamage);
-				UE_LOG(LogTemp,Display,TEXT("Practice driver %s: %s HP=%.0f Energy=%.0f Key=Q"),*VehicleId.ToString(),*Name->GetText().ToString(),View.PracticeDriver.HP,View.LocalUltimateEnergy.Energy);
-				Capture(TEXT("Driving")); Earliest=Now+.4; Step=EStep::Press; return false;
+				UE_LOG(LogTemp,Display,TEXT("Practice driver %s: %s HP=%.0f Energy=%.0f SkillKey=%s"),*VehicleId.ToString(),*Name->GetText().ToString(),View.PracticeDriver.HP,View.LocalUltimateEnergy.Energy,*Skill->GetText().ToString());
+				Capture(TEXT("Driving"));
+				SendKey(EKeys::Q, IE_Pressed); Earliest=Now+.12; Step=EStep::ReleaseOldKey; return false;
+			}
+			if (Step==EStep::ReleaseOldKey)
+			{
+				SendKey(EKeys::Q, IE_Released); Earliest=Now+.4; Step=EStep::Press; return false;
 			}
 			if (Step==EStep::Press)
 			{
-				SkillKey(IE_Pressed); Earliest=Now+.12; Step=EStep::KeyUp; return false;
+				Test.TestTrue(TEXT("Pressing Q leaves a ready skill and its full energy available"),View.LocalUltimateEnergy.bCanActivate && !View.LocalUltimateEnergy.bSkillActive && View.LocalUltimateEnergy.Energy==100.f);
+				SendKey(EKeys::RightMouseButton, IE_Pressed); Earliest=Now+.12; Step=EStep::KeyUp; return false;
 			}
-			if (Step==EStep::KeyUp) { SkillKey(IE_Released); Step=EStep::Spent; return false; }
+			if (Step==EStep::KeyUp) { SendKey(EKeys::RightMouseButton, IE_Released); Step=EStep::Spent; return false; }
 			if (Step==EStep::Spent)
 			{
 				if (View.LocalUltimateEnergy.Energy>=30.f || !View.LocalUltimateEnergy.bSkillActive || !Shown || !Shown->bSkillActive || Shown->Energy>=30.f) { return false; }

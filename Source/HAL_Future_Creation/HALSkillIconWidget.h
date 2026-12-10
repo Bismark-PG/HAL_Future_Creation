@@ -14,7 +14,7 @@ class HAL_FUTURE_CREATION_API UHALSkillIconWidget : public UUserWidget
 protected:
 	UPROPERTY(BlueprintReadOnly, Category="Skill|Input Hints", meta=(BindWidget)) TObjectPtr<UTextBlock> TXT_InputKey;
 	UPROPERTY(EditAnywhere, Category="Skill|Input Hints")
-	FText KeyboardInputText=FText::AsCultureInvariant(TEXT("Q"));
+	FText KeyboardInputText=FText::AsCultureInvariant(TEXT("RMB"));
 	UPROPERTY(EditAnywhere, Category="Skill|Input Hints")
 	FText GamepadInputText=FText::AsCultureInvariant(TEXT("LT"));
 	/** Designer only; runtime immediately uses the owning local player's latest device. */

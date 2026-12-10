@@ -1,5 +1,11 @@
 # HAL Future Creation：项目状态与接续入口
 
+**2026-12-10　键鼠主技能改为鼠标右键。** 车辆通过 `IMC_Vehicle → IA_PrimarySkill` 施放技能。比赛和练习状态栏显示 `RMB`，练习房操作指南显示「右クリック」。左键发射球，手柄两种驾驶方式均用 LT 施放技能。单车测试地图的车辆视角改为按住中键观察。[技能提示配置](Presentation/Vehicle_Skill_Icons_CN.md#skill-input-key-text-20261210)
+
+- UE 5.8.2 Editor 编译、两处提示蓝图编译及 8 项输入提示和测试相机回归通过。
+- 本机主机 Car03 与客户端 Car09 均可右键施放并恢复能量，旧 Q 键未触发。两端进入比赛后均显示 RMB。
+- 1280×720 下练习指南和技能图标文字完整可读。两种手柄驾驶模式的双端切换回归通过。
+
 **2026-12-10　局域网选房与失败重试。** 正式标题页 `WBP_GF_Entry` 的「ルームを検索」和「IPv4 で直接参加」分别打开列表和地址输入。所有房间都需玩家确认。加入失败后回到选房页，显示目标与原因，保留原房间列表、地址和实际游戏端口。Host 按游戏监听地址发布房间，仅回环监听时可在本机直连。[标题页与局域网接线](Networking/GameFlow_UI_Customization_Handoff_CN_v1.0.md#42-两段最小连接示例)
 
 - 本机 UE 5.8.2 Editor 编译、正式入口蓝图编译及 8 项房间和菜单回归通过。
@@ -37,7 +43,7 @@
 - 三种尺寸的离屏画面及正常材质预览通过，161 个 UI 资产保持一致；实际视口、真实迁移连续播放及多人画面待验收。
 - 加载界面本地循环预览三轮与停止清理通过，161 个 UI 资产保持一致。
 
-**2026-12-10　技能图标按当前输入设备自动显示 Q／LT。** `WBP_GF_SkillIcon` 的父类由 `UserWidget` 改为 `HALSkillIconWidget`，现有 `TXT_InputKey` 在键鼠操作时显示 `Q`、手柄操作时显示 `LT`，两种手柄驾驶模式共用该技能键。文字由所属本地玩家的设备变化事件更新，创建或重建时立即同步，隐藏期间仍更新，销毁时解绑；无需 Text 绑定、Select 接线、Tick 或定时刷新。两套文字和 Designer 预览设备可配置。`TXT_InputKey` 的字体、字号、尺寸、颜色及父级布局参数保持原值，技能纹理、能量和就绪表现沿用现有逻辑。[技能按键文字](Presentation/Vehicle_Skill_Icons_CN.md#skill-input-key-text-20261210)
+**2026-12-10　技能图标首次接入设备切换。** `WBP_GF_SkillIcon` 的父类由 `UserWidget` 改为 `HALSkillIconWidget`，初版 `TXT_InputKey` 的键鼠／手柄文字为 `Q`／`LT`，两种手柄驾驶模式共用该技能键。文字由所属本地玩家的设备变化事件更新，创建或重建时立即同步，隐藏期间仍更新，销毁时解绑；无需 Text 绑定、Select 接线、Tick 或定时刷新。两套文字和 Designer 预览设备可配置。`TXT_InputKey` 的字体、字号、尺寸、颜色及父级布局参数保持原值，技能纹理、能量和就绪表现沿用现有逻辑。[技能按键文字](Presentation/Vehicle_Skill_Icons_CN.md#skill-input-key-text-20261210)
 
 - UE 5.8.3 Editor 编译、7 项输入提示和 13 项 UI 回归通过，四个相关 WBP 编译通过。
 - 实际技能控件的 Q／LT 切换、重建解绑及玩家隔离通过；字体、颜色和布局属性保持一致，实体手柄画面待验。
