@@ -252,7 +252,8 @@ void UHALImpactReceiverComponent::Resolve(const FHALCombatHitRequest& Request, F
 	Result.ImpactOutcome = EHALImpactOutcome::InvalidMeasurement;
 	if ((Request.Impact.Mode != EHALImpactMode::ExplicitTier && Request.Impact.Mode != EHALImpactMode::PhysicalContact)
 		|| !HALImpact::IsValidTier(Request.Impact.Tier) || !HALImpact::IsValidPushPreset(Request.Impact.PushPreset)
-		|| (Request.Impact.Mode == EHALImpactMode::PhysicalContact && Request.Impact.PushPreset != EHALImpactPushPreset::Standard)) { return; }
+		|| !FMath::IsFinite(Request.Impact.OutwardSpeedScale) || !FMath::IsWithinInclusive(Request.Impact.OutwardSpeedScale,0.f,4.f)
+		|| (Request.Impact.Mode == EHALImpactMode::PhysicalContact && (Request.Impact.PushPreset != EHALImpactPushPreset::Standard || Request.Impact.OutwardSpeedScale != 0.f))) { return; }
 	const auto& Hit = Request.Hit;
 	if (Hit.ImpactNormal.ContainsNaN() || Hit.NormalImpulse.ContainsNaN()) { return; }
 	SuppressContact(Hit.SourcePhysicsBody);
@@ -299,7 +300,8 @@ void UHALImpactReceiverComponent::Resolve(const FHALCombatHitRequest& Request, F
 		Result.ImpactOutcome = EHALImpactOutcome::RulesUnavailable;
 		if (!GetDefault<UVehicleKnockbackSettings>()->GetImpactPushRules(PushRules)) { return; }
 		const float Multiplier = bPhysical ? 1.f : PushRules.GetMultiplier(Summary.PushPreset);
-		const float Desired = Tier.HorizontalDeltaSpeed * Multiplier;
+		const bool bOutwardSpeedTarget = Request.Impact.OutwardSpeedScale > 0.f;
+		const float Desired = Tier.HorizontalDeltaSpeed * Multiplier * (bOutwardSpeedTarget ? Request.Impact.OutwardSpeedScale : 1.f);
 		if (!FMath::IsFinite(Desired) || Desired < 0) { return; }
 		Summary.DesiredHorizontalDeltaSpeed = Desired;
 		const float Natural = FMath::Max(0.0, FVector::DotProduct(Hit.NormalImpulse, Direction)) / Mass;
@@ -327,6 +329,7 @@ void UHALImpactReceiverComponent::Resolve(const FHALCombatHitRequest& Request, F
 		PhysicsAction.EventSequence = ++NextEvent;
 		if (NextEvent == 0) { PhysicsAction.EventSequence = ++NextEvent; }
 		PhysicsAction.DeltaVelocity = Direction * Supplement;
+		PhysicsAction.bLimitOutwardSpeed = bOutwardSpeedTarget;
 		// Natural contacts never reuse a projectile's launch/flip profile.
 		if (!bPhysical && Tier.TargetVerticalSpeed > KINDA_SMALL_NUMBER
 			&& !UHALBattleTopComponent::IsActiveOn(GetOwner()))
@@ -341,6 +344,7 @@ void UHALImpactReceiverComponent::Resolve(const FHALCombatHitRequest& Request, F
 						HALVehicleStability::GetVehicleGravityZ(Body),Table.MaxAirborneAngularSpeed);
 			}
 		}
+		const FVector RequestedPush = bOutwardSpeedTarget ? PhysicsAction.ResolvePlanarPush(Body->GetPhysicsLinearVelocity()) : PhysicsAction.DeltaVelocity;
 		bool bQueued = false;
 		if (Movement) { bQueued = Movement->QueueImpact(PhysicsAction, Request.AttackId, Request.PulseSequence); }
 		else
@@ -350,7 +354,7 @@ void UHALImpactReceiverComponent::Resolve(const FHALCombatHitRequest& Request, F
 			bQueued = true;
 		}
 		if (!bQueued) { return; }
-		Result.RuleDeltaVelocity = PhysicsAction.DeltaVelocity;
+		Result.RuleDeltaVelocity = RequestedPush;
 		Result.RuleMinimumUpwardSpeed = PhysicsAction.bMinimumUpwardSpeed ? PhysicsAction.MinimumUpwardSpeed : 0;
 		Result.bImpactApplied = true;
 		if(PhysicsAction.bMinimumUpwardSpeed && PhysicsAction.MinimumUpwardSpeed>KINDA_SMALL_NUMBER)

@@ -97,6 +97,8 @@ struct FHALImpactProposal
 	EHALImpactMode Mode = EHALImpactMode::LegacyMeasurement;
 	EHALImpactTier Tier = EHALImpactTier::None;
 	EHALImpactPushPreset PushPreset = EHALImpactPushPreset::Standard;
+	/** Positive for a pressure pulse which tops up motion along its axis. Zero uses the ordinary additive impact. */
+	float OutwardSpeedScale = 0.f;
 };
 
 USTRUCT(BlueprintType)

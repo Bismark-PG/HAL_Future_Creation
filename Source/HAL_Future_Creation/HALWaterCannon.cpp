@@ -308,6 +308,7 @@ void AHALWaterCannon::HitVehicle(ATestVehiclePawn& Target, const FVector& Point,
 	Request.Impact.Mode = EHALImpactMode::ExplicitTier;
 	Request.Impact.Tier = Config->ImpactTier;
 	Request.Impact.PushPreset = Config->PushDistance;
+	Request.Impact.OutwardSpeedScale = Config->PulsePushScale;
 	Request.Hit.TargetActor = &Target;
 	Request.Hit.TargetPhysicsBody = Cast<UPrimitiveComponent>(Target.GetRootComponent());
 	Request.Hit.ImpactPoint = Point;

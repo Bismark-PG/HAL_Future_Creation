@@ -180,7 +180,7 @@ namespace
 		double Deadline=FPlatformTime::Seconds()+65, ReadySince=-1, SawHitAt=-1, FinishedAt=-1;
 		bool bFloor=false, bPlaced=false, bFired=false;
 		float InitialHP=0;
-		double PeakSpeed=0, MaxTravel=0;
+		double PeakSpeed=0, MaxTravel=0, FirstPulseTravel=0;
 		static constexpr double TargetX=20700;
 	public:
 		explicit FWaterVictimPush(FAutomationTestBase& InTest) : Test(InTest) {}
@@ -240,11 +240,15 @@ namespace
 			PeakSpeed=FMath::Max(PeakSpeed,Body->GetPhysicsLinearVelocity().X);
 			MaxTravel=FMath::Max(MaxTravel,Victim->GetActorLocation().X-TargetX);
 			if(HP->GetCurrentHP()<InitialHP && SawHitAt<0) { SawHitAt=W->GetTimeSeconds(); }
+			if (SawHitAt>=0 && W->GetTimeSeconds()-SawHitAt<.4)
+			{ FirstPulseTravel=FMath::Max(FirstPulseTravel,Victim->GetActorLocation().X-TargetX); }
 			if(SawHitAt>=0 && W->GetTimeSeconds()-SawHitAt>1.5)
 			{
 				Test.AddInfo(FString::Printf(TEXT("Grounded victim role=%s HP %.1f -> %.1f, forward travel %.1f cm, peak %.1f cm/s"),
 					Host?TEXT("Authority"):TEXT("Owning client"),InitialHP,HP->GetCurrentHP(),MaxTravel,PeakSpeed));
-				Test.TestTrue(TEXT("A confirmed water hit visibly displaces the grounded victim along the jet"),MaxTravel>50 && PeakSpeed>200);
+				Test.AddInfo(FString::Printf(TEXT("First light water pulse travel within 0.4 s: %.1f cm"),FirstPulseTravel));
+				Test.TestTrue(TEXT("The first pulse opens visible space before a second damage hit"),FirstPulseTravel>100 && PeakSpeed>450);
+				Test.TestTrue(TEXT("Sustained spray opens at least two metres on clear ground"),MaxTravel>200);
 				FinishedAt=Clock;
 			}
 			return false;

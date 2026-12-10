@@ -1,5 +1,11 @@
 # HAL Future Creation：项目状态与接续入口
 
+**2026-12-10　四车技能平衡。** Car07 横移与漂移换线期间携球随车。Car05 聚风跟随车头，正式龙卷风半径和高度各增 40%，移速提高到 11.2 m/s。Car06 追捕半径 16 m，通缉值每秒增加 45，圈内对手加速与限速降低 15%。Car09 水炮每次命中给一次地面轻冲击，只补足沿水流方向的推速。[Car07 换线](Combat/Car07_Extreme_LaneChange_CN_v0.1.md) · [Car05 龙卷风](Combat/Car05_Tornado_CN_v0.1.md) · [Car06 追捕](Combat/Car06_Police_Pursuit_CN_v0.1.md) · [Car09 水炮](Combat/Car09_Water_Cannon_CN.md)
+
+- UE 5.8.3 Editor 编译及 24 项回归通过。警笛重叠、离圈和结束时的减速清理通过。
+- 主客端通过 Car07 携球换线、龙卷风停墙与击飞、警笛减速与逮捕、水炮推车与击球验证。
+- 正式比赛地图一主三客通过龙卷风提速回归。施放者与旁观者均平顺前进并停在同一处。四车实战平衡待试玩。
+
 **2026-12-10　頂部血量條淘汰提示（代碼完成、編譯通過，實機待驗）。** 玩家被淘汰時，所有人畫面上方該玩家的血量條由桃紅色塊從左下往右上掃過覆蓋，接著彈出 `ELIMINATED`，保留到該局結束。配色與字型沿用開場倒數。`WBP_GF_PlayerStatusRow` 的父類別改為 `HALPlayerStatusRowWidget`，`SetPlayerData` 結尾新增 `SetStatusPlayer(InNumber)` 呼叫，並設定 `BannerFont`。[行為與參數](Presentation/Match_Countdown_HUD_CN.md#player-status-eliminated-20261210)
 
 - UE 5.8 Editor 編譯、血量條藍圖編譯，以及淘汰覆蓋的 2 項新測試均通過。

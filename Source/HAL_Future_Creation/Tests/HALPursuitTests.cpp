@@ -4,6 +4,7 @@
 #include "../HALPolicePursuit.h"
 #include "../HALPolicePursuitAbility.h"
 #include "../HALPursuitTargetComponent.h"
+#include "../HALMovementAreaReceiver.h"
 #include "../HALPursuitHUDWidget.h"
 #include "../HALAbilitySystemComponent.h"
 #include "../HALMatchGameState.h"
@@ -61,12 +62,21 @@ bool FHALPursuitAuthorityTest::RunTest(const FString&)
 	auto* ASC=CastChecked<UHALAbilitySystemComponent>(A->GetAbilitySystemComponent()); auto* BSC=CastChecked<UHALAbilitySystemComponent>(B->GetAbilitySystemComponent());
 	A->SetActorRotation(FRotator(180,0,0));
 	TestTrue(TEXT("Normal primary input permits inverted airborne siren"),ASC->TryActivateAbilityInput(HALGameplayTags::Input_Ability_Primary));
-	AHALPolicePursuit* P=nullptr; for(TActorIterator<AHALPolicePursuit> It(W);It;++It) { P=*It; } if(!TestNotNull(TEXT("Server pursuit actor"),P)) { return false; } P->DispatchBeginPlay();
+	AHALPolicePursuit* P=nullptr; for(TActorIterator<AHALPolicePursuit> It(W);It;++It) { P=*It; } if(!TestNotNull(TEXT("Server pursuit actor"),P)) { return false; }
+	// This unit world never initializes its actors for play. Complete their standard lifecycle so Destroy routes EndPlay.
+	const auto BeginPursuit = [](AHALPolicePursuit* Source)
+	{
+		Source->PreInitializeComponents(); Source->InitializeComponents(); Source->PostInitializeComponents(); Source->DispatchBeginPlay();
+	};
+	BeginPursuit(P);
 	TestFalse(TEXT("No duplicate skill while active"),ASC->TryActivateAbilityInput(HALGameplayTags::Input_Ability_Primary));
 	FHALPursuitTestAccess::Step(*P,2); TestEqual(TEXT("Independent target wanted"),FHALPursuitTestAccess::Value(*P,B),50.f);
+	const auto* Areas = B->FindComponentByClass<UHALMovementAreaReceiver>();
+	TestTrue(TEXT("Entering pursuit slows acceleration and speed by 15 percent"), Areas->GetSelection().Scales.Equals(FVector(.85,.85,1),.001));
 	ASC->ApplyStun(.5f,C); FHALPursuitTestAccess::Recovery(*A,true); FHALPursuitTestAccess::Step(*P,1);
 	TestEqual(TEXT("Caster stun AND self-right do not pause active pursuit"),FHALPursuitTestAccess::Value(*P,B),75.f); FHALPursuitTestAccess::Recovery(*A,false);
 	B->SetActorLocation(FVector(1200,0,100)); FHALPursuitTestAccess::Step(*P,.5f); TestEqual(TEXT("World exit decays"),FHALPursuitTestAccess::Value(*P,B),65.f);
+	TestTrue(TEXT("Exiting immediately releases this slow"), Areas->GetSelection().Scales.Equals(FVector::OneVector));
 	B->SetActorLocation(FVector(910,0,100)); TestTrue(TEXT("Exit hysteresis"),FHALPursuitTestAccess::Inside(*P,*B,true)); TestFalse(TEXT("Fresh entry respects base radius"),FHALPursuitTestAccess::Inside(*P,*B,false));
 	B->SetActorLocation(FVector(600,0,500)); TestFalse(TEXT("Vertical separation excluded"),FHALPursuitTestAccess::Inside(*P,*B,false)); B->SetActorLocation(FVector(600,0,100));
 	auto* Wall=W->SpawnActor<AActor>(); auto* Box=NewObject<UBoxComponent>(Wall); Wall->SetRootComponent(Box); Box->SetBoxExtent(FVector(10,300,300)); Box->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics); Box->SetCollisionObjectType(ECC_WorldStatic); Box->SetCollisionResponseToAllChannels(ECR_Block); Box->SetWorldLocation(FVector(300,0,150)); Box->RegisterComponent();
@@ -77,9 +87,11 @@ bool FHALPursuitAuthorityTest::RunTest(const FString&)
 	auto* Receiver=B->FindComponentByClass<UHALPursuitTargetComponent>(); TestTrue(TEXT("Arrest enters shared Stun despite impact immunity"),BSC->IsStunned()&&Receiver->GetState().bArrested);
 	TestEqual(TEXT("No direct damage"),Health->GetCurrentHP(),HP); TestEqual(TEXT("Arrest consumes wanted"),FHALPursuitTestAccess::Value(*P,B),0.f);
 	FHALPursuitTestAccess::Step(*P,4); TestEqual(TEXT("One arrest per target per siren"),FHALPursuitTestAccess::Value(*P,B),0.f);
-	C->SetActorLocation(FVector(0,600,100)); auto* Other=W->SpawnActor<AHALPolicePursuit>(); Other->SetOwner(C); TestTrue(TEXT("Second police starts"),Other->Start(*Config)); Other->DispatchBeginPlay();
+	C->SetActorLocation(FVector(0,600,100)); auto* Other=W->SpawnActor<AHALPolicePursuit>(); Other->SetOwner(C); TestTrue(TEXT("Second police starts"),Other->Start(*Config)); BeginPursuit(Other);
 	FHALPursuitTestAccess::Step(*Other,1); TestEqual(TEXT("Shared protection stops other police buildup"),FHALPursuitTestAccess::Value(*Other,B),0.f);
+	TestTrue(TEXT("Overlapping police use one 15 percent slow"), Areas->GetSelection().Scales.Equals(FVector(.85,.85,1),.001) && Areas->GetAreaCount()==2);
 	P->Destroy(); TestTrue(TEXT("Caster cleanup does not remove accepted arrest"),BSC->IsStunned()&&Receiver->GetState().bArrested);
+	TestTrue(TEXT("The second officer keeps slowing the target"), Areas->GetSelection().Scales.Equals(FVector(.85,.85,1),.001) && Areas->GetAreaCount()==1);
 	BSC->RemoveActiveEffects(FGameplayEffectQuery::MakeQuery_MatchAnyEffectTags(FGameplayTagContainer(HALGameplayTags::Effect_Stun)));
 	TestTrue(TEXT("Protection starts its tail on actual Stun removal"),!Receiver->GetState().bArrested&&Receiver->GetState().bProtected);
 	TestTrue(TEXT("Car06 protection never blocks electric/ordinary Stun"),BSC->ApplyStun(.2f,C));
@@ -90,6 +102,7 @@ bool FHALPursuitAuthorityTest::RunTest(const FString&)
 	FHALPursuitTestAccess::RefreshProtection(*Receiver);
 	TestFalse(TEXT("Protection eventually expires"),Receiver->GetState().bProtected);
 	C->GetController()->UnPossess(); FHALPursuitTestAccess::Step(*Other,.1f); TestTrue(TEXT("Avatar exit removes source"),Other->IsActorBeingDestroyed());
+	TestTrue(TEXT("Removing the last officer restores the target"), Areas->GetSelection().Scales.Equals(FVector::OneVector));
 	TestFalse(TEXT("No arrest tag leaked after expiry"),BSC->HasMatchingGameplayTag(HALGameplayTags::State_Arrested));
 	return true;
 }

@@ -12,6 +12,8 @@ struct HAL_FUTURE_CREATION_API FHALPursuitRules
 	UPROPERTY(EditAnywhere,Category="Timing",meta=(ClampMin="1",ClampMax="30",Units="s")) float Duration=8;
 	UPROPERTY(EditAnywhere,Category="Range",meta=(ClampMin="100",ClampMax="3000",Units="cm")) float Radius=900;
 	UPROPERTY(EditAnywhere,Category="Range",meta=(ClampMin="0",ClampMax="100",Units="cm")) float ExitBuffer=25;
+	/** Multiplies acceleration and the driving speed limit inside the visible pursuit radius. */
+	UPROPERTY(EditAnywhere,Category="Range",meta=(ClampMin="0.1",ClampMax="1.0")) float DriveMultiplier=.85f;
 	UPROPERTY(EditAnywhere,Category="Range",meta=(ClampMin="50",ClampMax="1000",Units="cm")) float MaximumHeightDifference=300;
 	UPROPERTY(EditAnywhere,Category="Wanted",meta=(ClampMin="1",ClampMax="1000")) float Threshold=100;
 	UPROPERTY(EditAnywhere,Category="Wanted",meta=(ClampMin="1",ClampMax="1000")) float GainPerSecond=25;

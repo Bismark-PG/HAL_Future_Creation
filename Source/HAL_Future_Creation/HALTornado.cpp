@@ -115,8 +115,9 @@ bool AHALTornado::FindStart(const ATestVehiclePawn& V, const FHALTornadoRules& R
 	if (!R.IsValid() || !AHALSlipperyTrail::CanLay(V)) { return false; }
 	const auto* Body = Cast<UPrimitiveComponent>(V.GetRootComponent()); if (!Body) { return false; }
 	const auto Forward = Body->GetForwardVector().GetSafeNormal2D(); if (Forward.IsNearlyZero()) { return false; }
-	const float Extent = FVector::DotProduct(Forward.GetAbs(), Body->Bounds.BoxExtent);
-	const FVector Probe = Body->Bounds.Origin + Forward * (Extent + R.Radius + R.FrontOffset);
+	const auto LocalBounds = Body->CalcBounds(FTransform::Identity);
+	const FVector Nose = Body->GetComponentTransform().TransformPosition(LocalBounds.Origin + FVector(LocalBounds.BoxExtent.X, 0, 0));
+	const FVector Probe = Nose + Forward * (R.Radius + R.FrontOffset);
 	if (!GroundAt(*V.GetWorld(), &V, R, Probe, Ground)) { return false; }
 	TArray<FHitResult> Hits;
 	V.GetWorld()->SweepMultiByObjectType(Hits, Ground + FVector(0,0,R.Radius+2), Ground + FVector(0,0,R.Radius+2),
@@ -256,7 +257,21 @@ void AHALTornado::Simulate(float DeltaSeconds)
 		}
 		FinishGameplay(); LastAge = Age; return;
 	}
-	if (R.Phase(Age) != EHALTornadoPhase::Active) { LastAge = Age; return; }
+	if (LastAge < R.GatherSeconds)
+	{
+		// Keep the visible wind-up in front of a moving car. A wall or a missing floor
+		// leaves it at the last clear muzzle position. Only the released wind deals hits.
+		const auto* Caster = CastChecked<ATestVehiclePawn>(GetOwner());
+		FVector Muzzle;
+		if (FindStart(*Caster, R, Muzzle))
+		{
+			State.Ground = Muzzle;
+			State.Direction = Caster->GetActorForwardVector().GetSafeNormal2D();
+			State.SampleServerTime = State.StartServerTime + FMath::Min(Age, double(R.GatherSeconds));
+			SetActorLocation(Muzzle);
+		}
+	}
+	if (Age < R.GatherSeconds) { LastAge = Age; return; }
 	FVector From = State.Ground;
 	auto* Portals = GetWorld()->GetSubsystem<UHALPortalWorld>();
 	const bool bWasStopped = State.bStopped;

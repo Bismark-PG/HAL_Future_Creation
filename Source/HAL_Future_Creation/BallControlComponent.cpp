@@ -452,6 +452,18 @@ bool UBallControlComponent::MountContactBomb(AHALTimedBombBall& Bomb, UBallContr
 	return true;
 }
 
+void UBallControlComponent::SetSideShiftCarry(bool bEnabled)
+{
+	if (!GetOwner()->HasAuthority() || bSideShiftCarry == bEnabled) { return; }
+	bSideShiftCarry = bEnabled;
+	if (bConstraintActive && BallConstraint)
+	{
+		const auto Motion = bEnabled ? ELinearConstraintMotion::LCM_Locked : ELinearConstraintMotion::LCM_Free;
+		BallConstraint->SetLinearXLimit(Motion, 0.f);
+		BallConstraint->SetLinearYLimit(Motion, 0.f);
+	}
+}
+
 void UBallControlComponent::ConfigureConstraint(ABasicBallActor* Ball)
 {
 	if (!BallConstraint || !VehicleBody || !ControlPoint || !Ball || !Ball->GetPhysicsRoot())
@@ -463,8 +475,9 @@ void UBallControlComponent::ConfigureConstraint(ABasicBallActor* Ball)
 	const FVector HoldLocation = GetControlTargetLocation(Ball);
 	BallConstraint->SetWorldLocation(HoldLocation);
 	BallConstraint->SetWorldRotation(VehicleBody->GetComponentRotation());
-	BallConstraint->SetLinearXLimit(ELinearConstraintMotion::LCM_Free, 0.0f);
-	BallConstraint->SetLinearYLimit(ELinearConstraintMotion::LCM_Free, 0.0f);
+	const auto PlanarMotion = bSideShiftCarry ? ELinearConstraintMotion::LCM_Locked : ELinearConstraintMotion::LCM_Free;
+	BallConstraint->SetLinearXLimit(PlanarMotion, 0.0f);
+	BallConstraint->SetLinearYLimit(PlanarMotion, 0.0f);
 	BallConstraint->SetLinearZLimit(ELinearConstraintMotion::LCM_Free, 0.0f);
 	BallConstraint->SetAngularSwing1Limit(EAngularConstraintMotion::ACM_Free, 0.0f);
 	BallConstraint->SetAngularSwing2Limit(EAngularConstraintMotion::ACM_Free, 0.0f);

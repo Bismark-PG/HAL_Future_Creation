@@ -5,6 +5,7 @@
 #include "../HALPolicePursuitAbility.h"
 #include "../HALPursuitTargetComponent.h"
 #include "../HALPursuitHUDWidget.h"
+#include "../ArcadeVehicleMovementComponent.h"
 #include "../HALMatchGameMode.h"
 #include "../HALMatchGameState.h"
 #include "../HALPlayerController.h"
@@ -49,6 +50,7 @@ namespace
 		FAutomationTestBase* Test; double Deadline=FPlatformTime::Seconds()+85,LastAttempt=-1,Done=-1,OwnStunObserved=-1;
 		bool Placed=false,Own=false,OtherSource=false,Wanted=false,Arrested=false,ProtectedTail=false,Continued=false,FX=false;
 		float InitialHP=-1;
+		bool SawDriveSlow=false;
 	public:
 		explicit FPursuitLive(FAutomationTestBase* T):Test(T){}
 		bool Update() override
@@ -71,6 +73,8 @@ namespace
 			}
 			if(InitialHP<0) { InitialHP=V->FindComponentByClass<UVehicleHealthComponent>()->GetCurrentHP(); }
 			const double Now=Match->GetServerWorldTimeSeconds(); int32 Count=0;
+			const auto Drive = V->FindComponentByClass<UArcadeVehicleMovementComponent>()->GetMovementEffectStatus().Value;
+			SawDriveSlow |= FMath::IsNearlyEqual(Drive.SpeedScale,.85f,.005f) && FMath::IsNearlyEqual(Drive.AccelerationScale,.85f,.005f);
 			for(TActorIterator<AHALPolicePursuit> It(W);It;++It)
 			{
 				++Count; if(It->GetOwner()==V) { Own=true; } else { OtherSource=true; }
@@ -83,13 +87,15 @@ namespace
 					Continued|=Now-OwnStunObserved>.35;
 				}
 			}
-			if(!Own&&(LastAttempt<0||Now-LastAttempt>1)) { PC->HALUseSkill(); LastAttempt=Now; }
+			// The client starts the pair so both observers are present for the entire arrest cycle.
+			if(!Own&&(!Host||OtherSource)&&(LastAttempt<0||Now-LastAttempt>1)) { PC->HALUseSkill(); LastAttempt=Now; }
 			for(const auto& View:UHALPursuitHUDWidget::GatherViews(W)) { Wanted|=View.Fraction>0&&View.StarFill(0)>=View.StarFill(1); }
 			const auto* Receiver=V->FindComponentByClass<UHALPursuitTargetComponent>();
 			Arrested|=Receiver->GetState().bArrested&&ASC->IsStunned(); ProtectedTail|=!Receiver->GetState().bArrested&&Receiver->GetState().bProtected;
 			if(Own&&OtherSource&&Count==0&&ASC->GetUltimateEnergyView().bHasEnergy)
 			{
 				Test->TestTrue(TEXT("Replicated independent wanted and left-to-right progress"),Wanted);
+				Test->TestTrue(TEXT("Locally driven physics received pursuit's 15 percent speed/acceleration reduction"),SawDriveSlow);
 				Test->TestTrue(TEXT("Both ends see arrest, shared Stun and post-Stun protection"),Arrested&&ProtectedTail);
 				Test->TestTrue(TEXT("Already active siren continues while caster is stunned"),Continued);
 				Test->TestTrue(TEXT("Roof lights and scanning range actually mount"),FX);

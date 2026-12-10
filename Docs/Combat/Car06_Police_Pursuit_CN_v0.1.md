@@ -1,5 +1,7 @@
 # Car06 警车主技能：追捕（v0.1）
 
+**2026-12-10 正式比赛参数。** `DA_Ability_Car06_PolicePursuit` 的 Radius 为 1600 cm，Gain Per Second 为 45。通缉阈值为 100 时，持续照到同一目标约 2.22 秒即可逮捕。范围内对手的加速与驾驶限速乘以 Drive Multiplier，当前为 0.85。离开范围、被墙隔断或警笛结束时解除该警车施加的减速。多个警笛覆盖同一辆车只取最强减速，每辆警车独立累计通缉值。下方首测表与早期测试记录保留当时的数值。
+
 2026-11-15，接续 `main/f169aa9`，UE5.8.3-58210709。用户已接受下列玩法、首测值及全部边界，并授权技能与对应表现开发。当前代码、原生资源和工程专项已完成，**团队 GA／Definition 接线及真人验收待执行**；具体证据与限制见末节。未直接修改 Blueprint，保留开工已有 GameMode BP。
 
 **当前表现更新（2026-11-15）**：粉色悬浮手铐已替换为两道金属链圈绕车身、车顶X交叉；配置在同一技能DA的 **Presentation → FX → Arrest → Chains**。旧Arrest Mesh／Size／Height／Pulse仅保留兼容，不再参与显示。新资源、贴合参数、车型覆盖及本轮验证见[立体束缚铁链](../Presentation/Car06_Arrest_Chains_CN_v0.1.md)。以下首版手铐测试为历史证据，不作为当前造型验收。
@@ -140,7 +142,7 @@ UE5.8.3 Python Commandlet 只读加载保存的 BP／DA／地图，无 PIE、保
 | Star Color | 灰色 | 已填充部分颜色 |
 | Star Outline | 深灰 | 星形轮廓颜色；当前描边线宽固定为1.6，没有DA线宽参数 |
 
-规则进度由 Rules.Threshold／GainPerSecond／DecayPerSecond 决定。当前阈值100、增长25/s时约每0.667秒填满一颗，4秒填满六颗并逮捕；当前衰减40/s，满进度量级约2.5秒衰减完（实际逮捕前进度低于100）。有通缉值才显示，从左向右连续填充；离开时反向退回。每个警车独立累计，UI取最高归一化值。逮捕后本来源进度归零，显示铁链／ARRESTED；其他来源若仍有残余值，星级可与逮捕标识短暂并存。保护期间仍按规则衰减。
+规则进度由 Rules.Threshold／GainPerSecond／DecayPerSecond 决定。按正式参数，阈值 100、每秒增长 45 时，每颗星约需 0.37 秒，持续照到约 2.22 秒填满六颗并逮捕。有通缉值才显示，星星从左向右连续填充，离开后反向退回。每辆警车独立累计，UI 取最高归一化值。逮捕后本来源进度归零，显示铁链／ARRESTED。其他来源若还有进度，星级可与逮捕标识短暂并存。保护期间仍按规则衰减。
 
 要自制WBP：新建父类 **HALPursuitHUDWidget** 的 Widget Blueprint，在Designer放置实际Root／布局，填写技能 DA 的 Widget Class。通过 **Receive Pursuit Views** 每0.1秒更新，或 **Get Pursuit Views** 读取；以Target维护每个目标的UI，Fraction是0～1。第i颗星（从0开始）填充为 `Clamp(Fraction * 6 - i, 0, 1)`。Designer存在布局后原生绘制退出，需要WBP自行实现目标投影／六星／逮捕提示；空数组清除旧提示。该替换接口只管追捕UI，不会同时替换现有血条UI。
 

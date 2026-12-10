@@ -119,6 +119,9 @@ struct HAL_FUTURE_CREATION_API FVehicleImpactAction : public FNetworkPhysicsActi
 	uint32 EventSequence = 0;
 	UPROPERTY()
 	FVector DeltaVelocity = FVector::ZeroVector;
+	/** Evaluate directional pressure against velocity on the scheduled physics frame, including during resimulation. */
+	UPROPERTY()
+	bool bLimitOutwardSpeed = false;
 	UPROPERTY()
 	float MinimumUpwardSpeed = 0.0f;
 	UPROPERTY()
@@ -137,14 +140,22 @@ struct HAL_FUTURE_CREATION_API FVehicleImpactAction : public FNetworkPhysicsActi
 	{
 		const auto& Impact = static_cast<const FVehicleImpactAction&>(Other);
 		return EventSequence == Impact.EventSequence && DeltaVelocity.Equals(Impact.DeltaVelocity, 0.1f)
+			&& bLimitOutwardSpeed == Impact.bLimitOutwardSpeed
 			&& FMath::IsNearlyEqual(MinimumUpwardSpeed, Impact.MinimumUpwardSpeed, 0.1f)
 			&& bMinimumUpwardSpeed == Impact.bMinimumUpwardSpeed
 			&& PlanarAngularVelocity.Equals(Impact.PlanarAngularVelocity, 0.01f)
 			&& bSetPlanarAngularVelocity == Impact.bSetPlanarAngularVelocity;
 	}
+	FVector ResolvePlanarPush(const FVector& CurrentVelocity) const
+	{
+		if (!bLimitOutwardSpeed) { return DeltaVelocity; }
+		const double Speed = DeltaVelocity.Size2D();
+		const FVector Direction = DeltaVelocity.GetSafeNormal2D();
+		return Direction * (Speed - FMath::Clamp(FVector::DotProduct(CurrentVelocity, Direction), 0., Speed));
+	}
 	FVector ResolveLinearDelta(const FVector& CurrentVelocity) const
 	{
-		return DeltaVelocity + FVector::UpVector * (bMinimumUpwardSpeed
+		return ResolvePlanarPush(CurrentVelocity) + FVector::UpVector * (bMinimumUpwardSpeed
 			? FMath::Max(0.0, double(MinimumUpwardSpeed) - CurrentVelocity.Z) : 0.0);
 	}
 	FVector ResolveAngularVelocity(const FVector& CurrentAngular) const

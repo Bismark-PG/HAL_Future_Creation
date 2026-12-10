@@ -4,6 +4,7 @@
 #include "HALVehiclePresentationTestSupport.h"
 #include "../TestVehiclePawn.h"
 #include "../HALSideShiftAbility.h"
+#include "../HALSpecialBall.h"
 #include "../HALGameplayTags.h"
 #include "../HALMatchGameMode.h"
 #include "../HALMatchGameState.h"
@@ -75,6 +76,9 @@ namespace
 		double SettledAt=-1;
 		bool ReleaseChecked=false;
 		bool CoreChecked=false,MovingCast=false;
+		bool bSpawnedCarryBalls=false, bLostCarry=false;
+		TWeakObjectPtr<ABasicBallActor> CarryBall;
+		double MaximumCarryError=0;
 		double DriveAt=-1,DriftAt=-1,MovingAt=-1;
 		float MovingYaw=0;
 		FVector MovingForward=FVector::ZeroVector,MovingSide=FVector::ZeroVector;
@@ -140,6 +144,41 @@ namespace
 			if(!First&&(FMath::Abs(P->GetActorLocation().X-20000)>500||FMath::Abs(Other->GetActorLocation().X-20000)>500)) { return false; }
 			if(SettledAt<0) { SettledAt=Now; }
 			if(Now-SettledAt<1.5) { return false; }
+			if (Host && !bSpawnedCarryBalls)
+			{
+				bSpawnedCarryBalls = true;
+				for (auto* Holder : {P, Other})
+				{
+					UClass* Class = Holder==P ? LoadClass<ABasicBallActor>(nullptr,TEXT("/Game/Blueprints/Balls/BP_BasicBall.BP_BasicBall_C")) : AHALExplosiveBall::StaticClass();
+					if (!Test->TestNotNull(TEXT("Saved carry probe class loads"),Class)) { return true; }
+					auto* Control = Holder->FindComponentByClass<UBallControlComponent>();
+					FTransform Mount;
+					Control->GetControlTargetWorldTransform(Mount, Class->GetDefaultObject<ABasicBallActor>());
+					FActorSpawnParameters Params;
+					Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+					auto* Ball = W->SpawnActor<ABasicBallActor>(Class, Mount.GetLocation(), FRotator::ZeroRotator, Params);
+					if (!Test->TestTrue(TEXT("Authority equips the clean-course carry probe"), Ball && FHALSideShiftTestAccess::Acquire(Holder, Ball))) { return true; }
+				}
+			}
+			if (!Armed && !CarryBall.IsValid())
+			{
+				for (TActorIterator<ABasicBallActor> It(W); It; ++It)
+				{
+					if (It->GetControlledBy()==P && It->IsA<AHALSpecialBall>()==!Host) { CarryBall=*It; break; }
+				}
+				if (!CarryBall.IsValid()) { return false; }
+			}
+			if (!Finished && Armed)
+			{
+				const auto* Ball = CarryBall.Get();
+				bLostCarry |= !Ball || Ball->GetControlledBy()!=P || Ball->GetBallState()!=EBasicBallState::Controlled;
+				if (Host && Ball)
+				{
+					FTransform Mount;
+					P->FindComponentByClass<UBallControlComponent>()->GetControlTargetWorldTransform(Mount,Ball);
+					MaximumCarryError = FMath::Max(MaximumCarryError, FVector::Dist2D(Mount.GetLocation(),Ball->GetActorLocation()));
+				}
+			}
 			const auto Pose=P->FindComponentByClass<UArcadeVehicleMovementComponent>()->GetStabilityObservation();
 			if(!Armed&&Pose.bValid&&Pose.bGrounded&&Pose.bDrivingAllowed&&Name.StartsWith(TEXT("HAL_Shift_")))
 			{ Armed=true; PC->SetName(Host?TEXT("HAL_Shift_ArmedH"):TEXT("HAL_Shift_ArmedC")); }
@@ -260,6 +299,8 @@ namespace
 				Test->TestTrue(TEXT("Exit velocity is not restored to the old forward direction"),FVector::DotProduct(Velocity,MovingSide)>.5*Velocity.Size2D());
 				Test->AddInfo(FString::Printf(TEXT("MovingArc exit role=%s turn=%.3f speed=%.3f headingDot=%.5f initialForwardSpeed=%.3f sideSpeed=%.3f"),Host?TEXT("Host"):TEXT("Client"),Turn,Velocity.Size2D(),Alignment,FVector::DotProduct(Velocity,MovingForward),FVector::DotProduct(Velocity,MovingSide)));
 				FHALSideShiftTestAccess::DriveInput(*P,0,false,0);
+				Test->TestFalse(TEXT("Ordinary/large special ball stays controlled through straight, drifting and moving shifts"),bLostCarry);
+				if (Host) { Test->AddInfo(FString::Printf(TEXT("Maximum host carry error %.1f cm"), MaximumCarryError)); }
 				Finished=true; PC->SetName(Host?TEXT("HAL_Shift_DoneH"):TEXT("HAL_Shift_DoneC"));
 			}
 			if(Finished&&Name.StartsWith(TEXT("HAL_Shift_Done"))) { Done=FPlatformTime::Seconds(); }

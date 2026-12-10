@@ -173,7 +173,13 @@ bool FHALWaterGameplayTest::RunTest(const FString&)
 		&& B->FindComponentByClass<UHALImpactReceiverComponent>()->GetLastImpact().EffectiveTier == Config->ImpactTier);
 	const auto& PulseImpact=B->FindComponentByClass<UHALImpactReceiverComponent>()->GetLastImpact();
 	TestTrue(TEXT("Production water jet delivers a distinct horizontal push on an unprotected vehicle"),
-		PulseImpact.DesiredHorizontalDeltaSpeed >= 450.f && PulseImpact.EffectiveTier == EHALImpactTier::Light);
+		PulseImpact.DesiredHorizontalDeltaSpeed >= 900.f && PulseImpact.EffectiveTier == EHALImpactTier::Light);
+	FVehicleImpactAction Pulse;
+	Pulse.bLimitOutwardSpeed = true;
+	Pulse.DeltaVelocity = FVector(1000,0,0);
+	TestTrue(TEXT("Pressure tops up only the missing outward speed"), Pulse.ResolveLinearDelta(FVector(400,-300,120)).Equals(FVector(600,0,0)));
+	TestTrue(TEXT("A second pulse adds nothing to a car already moving out at full speed"), Pulse.ResolveLinearDelta(FVector(1200,50,-10)).IsNearlyZero());
+	TestTrue(TEXT("A single light pulse applies at most its budget against oncoming traffic"), Pulse.ResolveLinearDelta(FVector(-2000,0,0)).Equals(Pulse.DeltaVelocity));
 	TestEqual(TEXT("Front car occludes the aligned rear car"),RearHP->GetCurrentHP(),RearBefore);
 	TestEqual(TEXT("Configured impact/drop threshold governs held ball"),Held->GetBallState(),
 		Config->ImpactTier >= D->Impact.MinimumDropTier && D->Impact.bDropOnImpact ? EBasicBallState::Free : EBasicBallState::Controlled);

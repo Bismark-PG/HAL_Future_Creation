@@ -121,6 +121,17 @@ bool FHALTornadoAuthorityTest::RunTest(const FString&)
 	if (!TestTrue(TEXT("Normal GAS input creates a tornado"),ASC->TryActivateAbilityInput(HALGameplayTags::Input_Ability_Primary))) { return false; }
 	AHALTornado* Wind = nullptr; for (TActorIterator<AHALTornado> It(W); It; ++It) { Wind = *It; }
 	if (!TestNotNull(TEXT("Authority skill actor"),Wind)) { return false; }
+	const FTransform InitialPose = A->GetActorTransform();
+	const FVector InitialEye = Wind->GetState().Ground;
+	A->SetActorLocationAndRotation(InitialPose.GetLocation()+FVector(150,50,0),FRotator(0,90,0),false,nullptr,ETeleportType::TeleportPhysics);
+	FHALTornadoTestAccess::Age(*Wind,.3);
+	FHALTornadoTestAccess::Step(*Wind,.01f);
+	const FVector FromCar = Wind->GetState().Ground-A->GetActorLocation();
+	TestTrue(TEXT("Gather follows the rotated bumper with the full wind radius clear of the car"),
+		FromCar.Y>Config->Rules.Radius && FMath::Abs(FromCar.X)<25 && Wind->GetActorLocation().Equals(Wind->GetState().Ground));
+	A->SetActorTransform(InitialPose,false,nullptr,ETeleportType::TeleportPhysics);
+	FHALTornadoTestAccess::Step(*Wind,.01f);
+	TestTrue(TEXT("Gather returns with the caster and does not sweep damage along its path"), Wind->GetState().Ground.Equals(InitialEye,1.) && !Wind->GetVehicleHitCount());
 	TestFalse(TEXT("Duplicate activation cannot add another tornado"),ASC->TryActivateAbilityInput(HALGameplayTags::Input_Ability_Primary));
 	const FVector Ground = Wind->GetState().Ground; B->SetActorLocation(Ground+FVector(70,0,60));
 	const auto* Health = B->FindComponentByClass<UVehicleHealthComponent>(); const float HP = Health->GetCurrentHP();

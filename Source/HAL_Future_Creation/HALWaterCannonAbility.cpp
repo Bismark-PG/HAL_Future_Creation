@@ -22,6 +22,7 @@ bool UHALWaterCannonConfig::HasValidRules() const
 		&& !NozzleOffset.ContainsNaN() && NozzleOffset.GetAbsMax() <= 2000
 		&& FMath::IsWithinInclusive(HitInterval,.05f,10.f) && FMath::IsWithinInclusive(DamageMultiplier,.01f,10.f)
 		&& ImpactTier >= EHALImpactTier::Light && ImpactTier <= EHALImpactTier::Heavy && PushDistance <= EHALImpactPushPreset::ExtraLong
+		&& FMath::IsWithinInclusive(PulsePushScale,.1f,4.f)
 		&& FMath::IsWithinInclusive(BallLaunchSpeed,100.f,10000.f) && FMath::IsWithinInclusive(RecoilAcceleration,0.f,6000.f)
 		&& FMath::IsWithinInclusive(ForwardLimitScale,.05f,1.f) && FMath::IsWithinInclusive(ReverseLimit,1.f,10000.f);
 }

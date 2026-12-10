@@ -2,6 +2,7 @@
 #include "HALMatchAudio.h"
 #include "HALPolicePursuitAbility.h"
 #include "HALPursuitTargetComponent.h"
+#include "HALMovementAreaReceiver.h"
 #include "HALAbilitySystemComponent.h"
 #include "HALGameplayTags.h"
 #include "HALGameFlowPermissions.h"
@@ -21,7 +22,8 @@ bool FHALPursuitRules::IsValid() const
 {
 	return IsPursuitValueInRange(Duration,1,30)&&IsPursuitValueInRange(Radius,100,3000)&&IsPursuitValueInRange(ExitBuffer,0,100)&&IsPursuitValueInRange(MaximumHeightDifference,50,1000)
 		&&IsPursuitValueInRange(Threshold,1,1000)&&IsPursuitValueInRange(GainPerSecond,1,1000)&&IsPursuitValueInRange(DecayPerSecond,1,1000)&&IsPursuitValueInRange(StunSeconds,.1f,10)
-		&&IsPursuitValueInRange(ProtectionSeconds,.1f,10)&&IsPursuitValueInRange(ScanInterval,.02f,.2f);
+		&&IsPursuitValueInRange(ProtectionSeconds,.1f,10)&&IsPursuitValueInRange(ScanInterval,.02f,.2f)
+		&&IsPursuitValueInRange(DriveMultiplier,.1f,1.f);
 }
 float FHALPursuitRules::Integrate(float V,float Dt,bool Inside,bool Stunned,bool Protected) const
 { return FMath::Clamp(V+FMath::Max(0.f,Dt)*(Protected||!Inside?-DecayPerSecond:Stunned?0:GainPerSecond),0.f,Threshold); }
@@ -74,12 +76,31 @@ bool AHALPolicePursuit::InRange(ATestVehiclePawn& Target,bool WasInside) const
 	}
 	return true;
 }
+void AHALPolicePursuit::SetTargetSlow(ATestVehiclePawn* Target, bool bInside)
+{
+	auto* Areas = IsValid(Target) ? Target->FindComponentByClass<UHALMovementAreaReceiver>() : nullptr;
+	if (!Areas) { return; }
+	if (!bInside) { Areas->UnregisterArea(this); return; }
+	FHALMovementAreaConfig Slow;
+	Slow.AccelerationMultiplier = Slow.SpeedLimitMultiplier = State.Rules.DriveMultiplier;
+	Slow.RecoverySeconds = 0.f;
+	Areas->RegisterArea(this, Slow);
+}
 void AHALPolicePursuit::Scan()
 {
 	if(!HasAuthority()) { return; } if(!OwnerReady()) { Destroy(); return; }
 	const double Now=ServerTime(),End=State.Start+State.Rules.Duration;
 	const float Dt=float(FMath::Max(0.,FMath::Min(Now,End)-LastScan)); LastScan=FMath::Min(Now,End);
-	State.Records.RemoveAll([](const FHALPursuitRecord& R){return !IsValid(R.Target)||!R.Target->CanReceiveSkillEffects();});
+	State.Records.RemoveAll([this](const FHALPursuitRecord& R)
+	{
+		if (IsValid(R.Target) && R.Target->CanReceiveSkillEffects())
+		{
+			const auto* ASC = R.Target->GetAbilitySystemComponent();
+			if (ASC && ASC->GetAvatarActor() == R.Target) { return false; }
+		}
+		SetTargetSlow(R.Target, false);
+		return true;
+	});
 	for(TActorIterator<ATestVehiclePawn> It(GetWorld());It;++It)
 	{
 		auto* V=*It; if(V==GetOwner()||!V->CanReceiveSkillEffects()) { continue; }
@@ -88,6 +109,7 @@ void AHALPolicePursuit::Scan()
 		auto* Record=State.Records.FindByPredicate([&](const auto& R){return R.Target==V;});
 		const bool Inside=InRange(*V,Record&&Record->bInside);
 		if(!Record) { if(!Inside) { continue; } Record=&State.Records.AddDefaulted_GetRef(); Record->Target=V; }
+		if (Inside != Record->bInside) { SetTargetSlow(V, Inside); }
 		Record->bInside=Inside; if(Record->bArrested) { continue; }
 		const float Previous=Record->Value;
 		Record->Value=State.Rules.Integrate(Record->Value,Dt,Inside,ASC->IsStunned(),ASC->HasMatchingGameplayTag(HALGameplayTags::State_PursuitProtected));
@@ -114,6 +136,13 @@ void AHALPolicePursuit::Tick(float Dt)
 }
 void AHALPolicePursuit::OnRep_State() { SetActorTickEnabled(State.Activation.IsValid()); }
 void AHALPolicePursuit::EndPlay(EEndPlayReason::Type Reason)
-{ GetWorldTimerManager().ClearTimer(ScanTimer); PendingTarget.Reset(); State.Records.Reset(); StopPresentation(); Super::EndPlay(Reason); }
+{
+	GetWorldTimerManager().ClearTimer(ScanTimer);
+	if (HasAuthority())
+	{
+		for (const auto& Record : State.Records) { if (Record.bInside) { SetTargetSlow(Record.Target, false); } }
+	}
+	PendingTarget.Reset(); State.Records.Reset(); StopPresentation(); Super::EndPlay(Reason);
+}
 void AHALPolicePursuit::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 { Super::GetLifetimeReplicatedProps(OutLifetimeProps); DOREPLIFETIME(AHALPolicePursuit,State); }

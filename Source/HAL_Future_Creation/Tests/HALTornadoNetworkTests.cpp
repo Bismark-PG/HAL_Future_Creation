@@ -152,7 +152,8 @@ namespace
 					Box->SetWorldLocationAndRotation(S.Ground+S.Direction*(S.Rules.Radius+100)+FVector(0,0,300),S.Direction.Rotation()); Box->RegisterComponent(); Walled.Add(T);
 				}
 			}
-			if(!Own && !SawOwn && (LastAttempt<0 || Now-LastAttempt>1))
+			// Wait for the client cast before starting the host cast so both lifetimes overlap.
+			if(!Own && !SawOwn && (!Host || SawOther) && (LastAttempt<0 || Now-LastAttempt>1))
 			{ PC->HALUseSkill(); LastAttempt=Now; if(Requested<0) { Requested=Now; } }
 			if(Host && Own && Remote && Own->GetState().bStopped && Remote->GetState().bStopped && !HitPlaced)
 			{

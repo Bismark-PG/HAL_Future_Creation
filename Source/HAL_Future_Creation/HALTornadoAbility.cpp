@@ -64,7 +64,7 @@ EHALUltimateStart UHALTornadoAbility::StartUltimate(FGameplayAbilitySpecHandle H
 	if (ActiveTornado.IsValid() || !Config || !ResolveStart(Info, Ground)) { return EHALUltimateStart::Failed; }
 	FActorSpawnParameters Params;
 	Params.Owner = Info->AvatarActor.Get();
-	auto* Actor = Params.Owner->GetWorld()->SpawnActor<AHALTornado>(Params);
+	auto* Actor = Params.Owner->GetWorld()->SpawnActor<AHALTornado>(Ground, FRotator::ZeroRotator, Params);
 	if (!Actor || !Actor->Start(*Config, Ground))
 	{
 		if (Actor) { Actor->Destroy(); }

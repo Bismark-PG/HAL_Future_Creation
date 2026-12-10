@@ -43,6 +43,8 @@ public:
 	bool LaunchBattleTopHeldBall(float LaunchSpeed);
 	bool LaunchSkillHeldBall(float LaunchSpeed);
 	bool LaunchWaterJetHeldBall(class AHALWaterCannon& Source, ABasicBallActor& Contact, const FVector& Velocity);
+	/** The fast lateral maneuver carries the existing joint with the car; shots and combat still release it normally. */
+	void SetSideShiftCarry(bool bEnabled);
 	/** The same tuned recoil calculation is used by the server and owning client's prediction. */
 	FVector CalculateRecoilDeltaVelocity() const;
 	/** Explicit server cleanup before the owning Pawn is unpossessed/destroyed. */
@@ -166,5 +168,6 @@ private:
 	TObjectPtr<ABasicBallActor> HeldBall;
 
 	bool bConstraintActive = false;
+	bool bSideShiftCarry = false;
 	FTimerHandle AcquisitionTimerHandle;
 };

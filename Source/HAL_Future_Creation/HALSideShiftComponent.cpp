@@ -1,4 +1,5 @@
 #include "HALSideShiftComponent.h"
+#include "BallControlComponent.h"
 #include "HALMatchAudio.h"
 #include "HALAbilitySystemComponent.h"
 #include "HALAbilityTypes.h"
@@ -208,6 +209,7 @@ bool UHALSideShiftComponent::Start()
 	Visual.Activation=Motion.Activation; Visual.FX=Config->FX; Visual.StartServerTime=ServerTime()+LeadSeconds;
 	Visual.ShiftSeconds=Motion.DurationSeconds; Visual.DriftSeconds=Motion.DriftSeconds;
 	Visual.Direction=Motion.Direction; Visual.Side=PendingSide; Visual.bDriving=true;
+	if (auto* Control = GetOwner()->FindComponentByClass<UBallControlComponent>()) { Control->SetSideShiftCarry(true); }
 	HALSound::Broadcast(GetOwner(),EHALMatchSound::ShiftJet,GetOwner()->GetActorLocation());
 	ReadyAt=Visual.StartServerTime+Motion.DurationSeconds;
 	Bridge->SetSideShiftMotion(Motion);
@@ -243,6 +245,7 @@ void UHALSideShiftComponent::Stop()
 		UE_CLOG(HALAbilities::ShouldLog(),LogHALAbility,Log,TEXT("SideShift stopped Pawn=%s Age=%.3f Position=%s"),
 			*GetNameSafe(GetOwner()),ServerTime()-Visual.StartServerTime,*(M?M->GetContactObservation().Position:GetOwner()->GetActorLocation()).ToString());
 		Visual.bDriving=false;
+		if (auto* Control = GetOwner()->FindComponentByClass<UBallControlComponent>()) { Control->SetSideShiftCarry(false); }
 		if(auto* Bridge=GetOwner()->FindComponentByClass<UHALMovementEffectBridge>()) { Bridge->EndSideShiftMotion(); }
 		OnRep_Visual(); GetOwner()->ForceNetUpdate();
 	}
