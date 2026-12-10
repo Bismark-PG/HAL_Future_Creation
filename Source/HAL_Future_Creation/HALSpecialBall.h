@@ -145,6 +145,7 @@ class HAL_FUTURE_CREATION_API AHALContactSpecialBall : public AHALSpecialBall
 {
 	GENERATED_BODY()
 public:
+	static constexpr float FlightStepSeconds = .025f;
 	virtual bool PreparePortalCrossing(const FVector& Entry) override;
 	virtual void OnPortalCrossed(const FTransform& Map, const FVector& Exit) override;
 protected:

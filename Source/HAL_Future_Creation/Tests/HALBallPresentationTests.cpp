@@ -2,6 +2,7 @@
 #include "Misc/AutomationTest.h"
 #include "HALLegacyCombatTestRules.h"
 #include "../HALBallPresentationComponent.h"
+#include "../HALHomingBall.h"
 #include "../BasicBallActor.h"
 #include "Components/BoxComponent.h"
 #include "Components/SphereComponent.h"
@@ -9,6 +10,8 @@
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "GameFramework/GameStateBase.h"
+#include "Serialization/BitReader.h"
+#include "Serialization/BitWriter.h"
 #include "TimerManager.h"
 #include <limits>
 
@@ -25,6 +28,7 @@ struct FHALBallPresentationTestAccess
 	static FVector Project(UHALBallPresentationComponent* C,const FHALBallFlightSample& Sample,bool& bClipped)
 	{ FVector Velocity; return C->ProjectFlight(Sample,.15f,nullptr,Velocity,bClipped); }
 	static void SetRequest(UHALBallPresentationComponent* C,uint32 Request) { C->PendingShot=Request; }
+	static void AgeFlightReceipt(UHALBallPresentationComponent& C, double Seconds) { C.FlightReceiveTime -= Seconds; }
 	static uint32 Request(UHALBallPresentationComponent* C) { return C->PendingShot; }
 };
 
@@ -122,6 +126,65 @@ bool FHALBallRelativeMathTest::RunTest(const FString&)
 	TestTrue(TEXT("New periodic point in the same flight accepted"),Advance.IsNewerThan(Bounce));
 	Advance.ServerSeconds=std::numeric_limits<double>::quiet_NaN();
 	TestFalse(TEXT("Nonfinite flight clock rejected"),Advance.IsNewerThan(Bounce));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALGuidedFlightPresentationTest,"HAL.FutureCreation.SpecialBall.Homing.NetworkPresentation",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FHALGuidedFlightPresentationTest::RunTest(const FString&)
+{
+	const auto Options = UWorld::InitializationValues().CreatePhysicsScene(true).CreateNavigation(false)
+		.CreateAISystem(false).CreateFXSystem(false).ShouldSimulatePhysics(false);
+	auto* World = UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Options);
+	GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
+	World->SetGameState(World->SpawnActor<AGameStateBase>());
+	auto* Missile = World->SpawnActor<AHALHomingBall>();
+	Missile->PreInitializeComponents();
+	Missile->DispatchBeginPlay();
+	Missile->SetRole(ROLE_SimulatedProxy);
+	FHALBallPresentationTestAccess::State(Missile, EBasicBallState::Launched, 2, nullptr);
+	auto* Display = Missile->GetBallPresentation();
+	World->TimeSeconds = 4.;
+	FHALBallFlightSample Sample;
+	Sample.StateSequence = 2; Sample.Segment = 1; Sample.ServerSeconds = 3.9;
+	Sample.Position = FVector(2400., 200., 50.);
+	Sample.Velocity = FVector(Missile->GetHomingType()->InitialSpeed, 0., 0.);
+	Sample.GuidanceAge = 0.f; Sample.RemainingTurnDegrees = -7.f;
+	FBitWriter Bits(512, true); bool bWrote = false, bRead = false;
+	Sample.NetSerialize(Bits, nullptr, bWrote);
+	FBitReader Reader(Bits.GetData(), Bits.GetNumBits());
+	FHALBallFlightSample Received;
+	Received.NetSerialize(Reader, nullptr, bRead);
+	TestTrue(TEXT("Turn, speed, position and flight age arrive together"), bWrote && bRead && Received.IsGuided()
+		&& Received.RemainingTurnDegrees == -7.f && Received.GuidanceAge == 0.f
+		&& Received.Position.Equals(Sample.Position, .1) && Received.Velocity.Equals(Sample.Velocity, .1));
+	const FVector BodyPosition = Missile->GetActorLocation();
+	const FVector BodyVelocity = Missile->GetPhysicsRoot()->GetPhysicsLinearVelocity();
+	auto Show = [&](const FHALBallFlightSample& S)
+	{
+		Display->ReceiveFlight(S);
+		FHALBallPresentationTestAccess::Tick(Display, 1.f / 60);
+		return Display->GetDisplayedRootPose().GetLocation();
+	};
+	const FVector Turn = Show(Received);
+	TestTrue(TEXT("Exhaust starts from the first displayed flight even before the lock reference arrives"), Missile->IsActorTickEnabled());
+	TestTrue(TEXT("The curved mesh advances and stops turning at the confirmed bearing"), Turn.X > Sample.Position.X && Turn.Y < Sample.Position.Y
+		&& FMath::IsNearlyEqual(Missile->GetVisualFacingDirection().Rotation().Yaw, -7., .1));
+	TestTrue(TEXT("A guidance sample cannot move the simulated body"), Missile->GetActorLocation().Equals(BodyPosition)
+		&& Missile->GetPhysicsRoot()->GetPhysicsLinearVelocity().Equals(BodyVelocity));
+	FHALBallFlightSample Exit = Sample;
+	Exit.Segment = 2; Exit.Position.Y += 10000.; Exit.RemainingTurnDegrees = 0.f;
+	Show(Exit); Display->ResetPortalDisplay(1);
+	const FVector AfterLateEntry = Show(Sample);
+	TestTrue(TEXT("A late entrance sample cannot pull the mesh back through a portal"), AfterLateEntry.Y >= Exit.Position.Y - .1);
+	FHALBallFlightSample Stop = Exit;
+	Stop.Segment = 3; Stop.Position.X += 60.; Stop.Velocity = FVector::ZeroVector;
+	Show(Stop);
+	TestTrue(TEXT("The terminal sample supersedes in-flight updates"), Show(Exit).Equals(Stop.Position, .1));
+	FHALBallPresentationTestAccess::AgeFlightReceipt(*Display, 1.);
+	TestTrue(TEXT("A delayed destruction holds the impact point with the exhaust off"),
+		Show(Exit).Equals(Stop.Position, .1) && Display->GetVisualMode() == EHALBallVisualMode::Flight && !Missile->IsActorTickEnabled());
+	World->DestroyWorld(false); GEngine->DestroyWorldContext(World);
 	return true;
 }
 

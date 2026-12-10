@@ -31,6 +31,7 @@ public:
 	bool PredictLocalShot(const APawn& Holder, uint32 Request, const FVector& Velocity);
 	void ResolveLocalShot(uint32 Request, bool bAccepted, const FHALBallFlightSample& Sample);
 	void PublishLaunch(const FVector& Velocity);
+	void PublishGuidance(const FHALBallFlightSample& Sample, bool bNewSegment);
 	void ReceiveFlight(const FHALBallFlightSample& Sample);
 	void ReceiveRelativePose(const FHALBallRelativePose& Sample);
 	bool IsPublishingFastFlight() const { return bObserveFastFlight; }
@@ -58,7 +59,7 @@ private:
 	void RestoreVisual();
 	void ApplyDisplayPose();
 	void SampleAuthorityFlight();
-	void PublishFlight(const FVector& Velocity, bool bNewSegment);
+	void PublishFlight(FHALBallFlightSample Sample, bool bNewSegment);
 	bool UpdateFlight(float DeltaTime, const FTransform& PhysicsPose);
 	FVector ProjectFlight(const FHALBallFlightSample& Sample, float Age, const AActor* Ignore, FVector& OutVelocity, bool& bClipped) const;
 	UFUNCTION() void OnRep_Flight();

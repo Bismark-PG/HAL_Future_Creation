@@ -1,6 +1,7 @@
 #include "HALIncomingBallWidget.h"
 #include "HALMatchAudio.h"
 #include "BasicBallActor.h"
+#include "HALBallPresentationComponent.h"
 #include "HALGameFlowPermissions.h"
 #include "HALHomingBall.h"
 #include "HALMatchBallLifecycle.h"
@@ -173,12 +174,13 @@ void UHALIncomingBallWidget::NativeTick(const FGeometry& MyGeometry, float InDel
 		const bool bOwnShot = State.LastLauncherPawn.Get() == Pawn || (OwnPlayerId != INDEX_NONE && State.LastLauncherPlayerId == OwnPlayerId);
 		if (State.State != EBasicBallState::Launched || !Root || (bOwnShot && !bDebug)) { continue; }
 		const auto* Missile = Cast<AHALHomingBall>(Ball);
+		const FVector Center = Missile ? Missile->GetVisualMesh()->GetComponentLocation() : Ball->GetActorLocation();
 		float Seconds = 0;
 		if (Missile)
 		{
 			if (Missile->GetLockedVehicle() != Pawn || !Missile->GetHomingType()) { continue; }
-			Seconds = FVector::Dist2D(Ball->GetActorLocation(), Pawn->GetActorLocation()) /
-				FMath::Max(double(Missile->GetHomingType()->InitialSpeed), Root->GetComponentVelocity().Size2D());
+			Seconds = FVector::Dist2D(Center, Pawn->GetActorLocation()) /
+				FMath::Max(double(Missile->GetHomingType()->InitialSpeed), Missile->GetBallPresentation()->GetDisplayedVelocity().Size2D());
 		}
 		else if (!HALIncomingBall::IsIncoming(Settings, Ball->GetActorLocation(), Root->GetComponentVelocity(), Pawn->GetActorLocation(), Seconds))
 		{
@@ -186,7 +188,7 @@ void UHALIncomingBallWidget::NativeTick(const FGeometry& MyGeometry, float InDel
 			Seconds = 0;
 		}
 		FVector2D Screen = FVector2D::ZeroVector;
-		const bool bProjected = FSceneView::ProjectWorldToScreen(Ball->GetActorLocation(), LocalRect, ViewProjection, Screen);
+		const bool bProjected = FSceneView::ProjectWorldToScreen(Center, LocalRect, ViewProjection, Screen);
 		const FVector2D Fraction(Screen.X / ViewX, Screen.Y / ViewY);
 		if ((Missile || !bDebug) && bProjected && Fraction.X >= 0 && Fraction.X <= 1 && Fraction.Y >= 0 && Fraction.Y <= 1) { continue; }
 		FVector2D OwnScreen;
@@ -199,7 +201,7 @@ void UHALIncomingBallWidget::NativeTick(const FGeometry& MyGeometry, float InDel
 			FVector Eye;
 			FRotator Rotation;
 			PC->GetPlayerViewPoint(Eye, Rotation);
-			const FVector InView = Rotation.UnrotateVector(Ball->GetActorLocation() - Eye);
+			const FVector InView = Rotation.UnrotateVector(Center - Eye);
 			Bearing = FVector2D(InView.Y, -InView.Z).GetSafeNormal();
 			if (Bearing.IsNearlyZero()) { Bearing = FVector2D(0., 1.); }
 			EdgeDirection = FVector2D(Bearing.X / ViewX, Bearing.Y / ViewY);

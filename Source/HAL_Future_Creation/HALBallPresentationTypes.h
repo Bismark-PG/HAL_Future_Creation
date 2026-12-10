@@ -63,7 +63,7 @@ struct HAL_FUTURE_CREATION_API FHALBallRelativePose
 	bool IsNewerThan(const FHALBallRelativePose& Previous) const;
 };
 
-/** One authoritative segment of ballistic motion. Samples within a segment share its serial. */
+/** One authoritative flight segment. Guided samples also carry the age and remaining steering angle. */
 USTRUCT()
 struct HAL_FUTURE_CREATION_API FHALBallFlightSample
 {
@@ -73,6 +73,9 @@ struct HAL_FUTURE_CREATION_API FHALBallFlightSample
 	UPROPERTY() double ServerSeconds = 0.;
 	UPROPERTY() FVector_NetQuantize10 Position = FVector::ZeroVector;
 	UPROPERTY() FVector_NetQuantize10 Velocity = FVector::ZeroVector;
+	UPROPERTY() float GuidanceAge = -1.f;
+	UPROPERTY() float RemainingTurnDegrees = 0.f;
+	bool IsGuided() const { return GuidanceAge >= 0.f; }
 	bool IsNewerThan(const FHALBallFlightSample& Other) const;
 	bool NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess);
 };

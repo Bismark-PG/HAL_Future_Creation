@@ -292,7 +292,14 @@ namespace
 				auto* Cls=LoadClass<ATestVehiclePawn>(nullptr,TEXT("/Game/Blueprints/Vehicles/BP_VehiclePawn_Car_04.BP_VehiclePawn_Car_04_C"));
 				Car=W->SpawnActor<ATestVehiclePawn>(Cls,Exit+FVector(0,0,110),B->GetActorRotation(),Spawn);
 				Probe=W->SpawnActor<ABasicBallActor>(AHALExplosiveBall::StaticClass(),Entry+N*95.+FVector(0,0,110),Forward,Spawn);
-				CastChecked<ABasicBallActor>(Probe.Get())->GetPhysicsRoot()->SetPhysicsLinearVelocity(-N*1600.);
+				if (!Car.IsValid() || !Probe.IsValid()) { Test.AddError(TEXT("Could not stage the occupied exit")); return true; }
+				auto* Sphere = CastChecked<ABasicBallActor>(Probe.Get())->GetPhysicsRoot();
+				const auto* Chassis = CastChecked<UPrimitiveComponent>(Car->GetRootComponent());
+				const double HalfWidth = Chassis->CalcBounds(FTransform(FQuat::Identity,FVector::ZeroVector,Chassis->GetComponentScale())).BoxExtent.Y;
+				// The truck's near side blocks the centre ray but leaves room opposite it for the production sphere.
+				const double ParkOffset = HalfWidth + .35 * Sphere->GetScaledSphereRadius();
+				StageBody(*Car,Car->GetActorLocation()-B->GetActorRightVector()*ParkOffset,B->GetActorRotation());
+				Sphere->SetPhysicsLinearVelocity(-N*1600.);
 				BeforeBlock=LatestPulse(*B).X;
 				Since=Now;
 			}
@@ -303,7 +310,9 @@ namespace
 				const auto& Warning=ArtData(*A,TEXT("FloorMark"));
 				Test.TestTrue(TEXT("Blocked attempt marks only the approached face; neither film pulses"),
 					Warning.Num()>=3 && Warning[1]>=Since && Warning[2]==1.f && LatestPulse(*A).X==BeforeBlock && LatestPulse(*B).X==BeforeBlock);
-				StageBody(*Probe, Entry+Right*(A->OpeningRadius*.65)+N*120.+FVector(0,0,125),Forward,-N*1500.);
+				const double Radius = CastChecked<ABasicBallActor>(Probe.Get())->GetPhysicsRoot()->GetScaledSphereRadius();
+				const double OpenLane = .8 * (FMath::Min(A->OpeningRadius, B->OpeningRadius) - Radius);
+				StageBody(*Probe,Entry+Right*OpenLane+N*120.+FVector(0,0,125),Forward,-N*1500.);
 				Driven=true;
 			}
 			else if(Driven && Probe.IsValid() && (Observed>=0. || FVector::Dist2D(Probe->GetActorLocation(),Exit)<550.))
@@ -346,6 +355,15 @@ namespace
 				{
 					auto* Missile=W->SpawnActor<AHALHomingBall>(Entry+N*115.+FVector(0,0,175),Forward,Spawn);
 					Probe=Missile;
+					if (Car.IsValid() && Missile)
+					{
+						// A valid lock must be far enough past the plane that the sphere clears the entrance before contact.
+						const auto* Chassis = CastChecked<UPrimitiveComponent>(Car->GetRootComponent());
+						const double HalfLength = Chassis->CalcBounds(FTransform(FQuat::Identity,FVector::ZeroVector,Chassis->GetComponentScale())).BoxExtent.X;
+						FVector Target = Entry - N * (HalfLength + 1.5 * Missile->GetPhysicsRoot()->GetScaledSphereRadius());
+						Target.Z = Car->GetActorLocation().Z;
+						StageBody(*Car,Target,Forward);
+					}
 					if(!Test.TestTrue(TEXT("Live missile launch acquired the opponent beyond the entrance"),Car.IsValid() && Missile && Missile->BeginControl(Driver)
 						&& Missile->LaunchFromControl(Driver,Driver,-N*1800.) && Missile->GetLockedVehicle()==Car.Get())) { return true; }
 					Sequence=Missile->GetBallStateSequence();

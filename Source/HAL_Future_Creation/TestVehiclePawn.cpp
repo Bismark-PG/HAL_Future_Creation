@@ -770,7 +770,7 @@ void ATestVehiclePawn::ProcessLaunchRequest(const FVehicleLaunchRequest& Request
 		const bool bSurvivingBall = bAccepted && IsValid(HeldBall);
 		ClientLaunchResult(Request.LaunchSequence, bAccepted,
 			bSurvivingBall ? HeldBall->GetBallStateSequence() : 0, LaunchServerTime,
-			bSurvivingBall && HeldBall->SupportsBallisticPresentation() ? HeldBall->GetBallPresentation()->GetFlightSample() : FHALBallFlightSample{});
+			bSurvivingBall && HeldBall->SupportsFlightPresentation() ? HeldBall->GetBallPresentation()->GetFlightSample() : FHALBallFlightSample{});
 	}
 #if !UE_BUILD_SHIPPING
 	if (CVarHALVehicleNetLog.GetValueOnGameThread() > 0)

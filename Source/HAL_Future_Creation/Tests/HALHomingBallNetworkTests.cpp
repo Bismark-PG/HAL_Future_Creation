@@ -156,7 +156,7 @@ namespace
 						Arrow->Position.Y+Arrow->MissileSize*.64 <= 1.-Type->WarningBottomInset);
 				}
 				FVector2D Screen, OwnScreen;
-				if (PC->ProjectWorldLocationToScreen(Ball->GetActorLocation(),Screen) && PC->ProjectWorldLocationToScreen(Local->GetActorLocation(),OwnScreen))
+				if (PC->ProjectWorldLocationToScreen(Ball->GetVisualMesh()->GetComponentLocation(),Screen) && PC->ProjectWorldLocationToScreen(Local->GetActorLocation(),OwnScreen))
 				{
 					if (!Test.TestTrue(TEXT("HUD points from local car toward the incoming missile"),FVector2D::DotProduct(Arrow->Direction,(Screen-OwnScreen).GetSafeNormal())>.90)) { return true; }
 				}
@@ -165,7 +165,7 @@ namespace
 			FVector2D Screen;
 			int32 Width=0,Height=0;
 			PC->GetViewportSize(Width,Height);
-			if (bWarned && !bInFrame && !Arrow && PC->ProjectWorldLocationToScreen(Ball->GetActorLocation(),Screen)
+			if (bWarned && !bInFrame && !Arrow && PC->ProjectWorldLocationToScreen(Ball->GetVisualMesh()->GetComponentLocation(),Screen)
 				&& Screen.X>Width*.1 && Screen.X<Width*.9 && Screen.Y>Height*.1 && Screen.Y<Height*.9)
 			{
 				TInlineComponentArray<UStaticMeshComponent*> Parts(Ball);
