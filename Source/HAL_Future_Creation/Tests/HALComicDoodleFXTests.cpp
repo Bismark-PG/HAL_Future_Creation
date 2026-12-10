@@ -331,6 +331,115 @@ bool FHALBallComicFXTransitionTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALBallRecoilRingTest, "HAL.FutureCreation.Presentation.ComicDoodle.BallRecoilRing",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FHALBallRecoilRingTest::RunTest(const FString&)
+{
+	using namespace HALBallComicFX;
+	FHALBallComicFXConfig Config;
+	Config.RecoilRingMaterial = FSoftObjectPath(TEXT("/Game/Assets/FX/Materials/MI_FX_BallRecoilRing.MI_FX_BallRecoilRing"));
+	FString Error;
+	TestFalse(TEXT("A ring material without a mesh is refused"), Config.Validate(Error));
+	Config.RecoilRingMesh = FSoftObjectPath(TEXT("/Engine/BasicShapes/Plane.Plane"));
+	TestTrue(TEXT("Launch recoil defaults are valid"), Config.Validate(Error));
+	FHALBallComicFXConfig Bad = Config;
+	Bad.RecoilRingEndWidths = Bad.RecoilRingStartWidths * .5f; TestFalse(TEXT("The ring may not end smaller than it starts"), Bad.Validate(Error));
+	Bad = Config; Bad.RecoilRingEndLengths = Bad.RecoilRingStartLengths + .1f; TestFalse(TEXT("The ring may not slide forward"), Bad.Validate(Error));
+	Bad = Config; Bad.RecoilRingQuadFill = 1.f; TestFalse(TEXT("The ring needs room on its quad"), Bad.Validate(Error));
+	Bad.bLaunchRecoil = false; TestTrue(TEXT("A recoil switched off is not validated"), Bad.Validate(Error));
+
+	TestEqual(TEXT("The ring appears at once"), RecoilRingAge(Config, 0.f), 0.f);
+	TestEqual(TEXT("Its age is its share of the life"), RecoilRingAge(Config, Config.RecoilRingSeconds * .5f), .5f, 1.e-4f);
+	TestTrue(TEXT("It is over after its life"), RecoilRingAge(Config, Config.RecoilRingSeconds) < 0);
+	TestTrue(TEXT("Unusable time draws no ring"), RecoilRingAge(Config, std::numeric_limits<float>::quiet_NaN()) < 0);
+
+	// Seen from straight above with north up the screen; a car heading east, nose pitched up a little.
+	const FVector Down(0, 0, -1), North(1, 0, 0), Centre(100, 200, 60), Heading(0, .95, .3);
+	const float Length = 400.f, Width = 200.f;
+	FTransform Start, End;
+	TestTrue(TEXT("A shot has a recoil ring"), RecoilRingQuad(Config, Centre, Heading, Length, Width, 0.f, Down, North, Start));
+	TestTrue(TEXT("The ring faces the camera"), Start.GetUnitAxis(EAxis::Z).Equals(FVector::UpVector, 1.e-3));
+	TestTrue(TEXT("Its calm side is the nose on screen"), Start.GetUnitAxis(EAxis::X).Equals(FVector(0, 1, 0), 1.e-3));
+	TestEqual(TEXT("The line starts at the configured height"), Start.GetScale3D().Y * 100. * Config.RecoilRingQuadFill, double(Width * Config.RecoilRingStartWidths), .1);
+	TestEqual(TEXT("It is squashed along the car"), Start.GetScale3D().X / Start.GetScale3D().Y, double(Config.RecoilRingSquash), 1.e-4);
+	TestTrue(TEXT("It appears toward the nose, level with the body"), Start.GetLocation().Equals(Centre + FVector(0, Length * Config.RecoilRingStartLengths, 0), .1));
+	TestTrue(TEXT("The ring still has a quad at the end of its life"), RecoilRingQuad(Config, Centre, Heading, Length, Width, 1.f, Down, North, End));
+	TestEqual(TEXT("It ends at the configured height"), End.GetScale3D().Y * 100. * Config.RecoilRingQuadFill, double(Width * Config.RecoilRingEndWidths), .1);
+	TestEqual(TEXT("It has slid back along the car"), End.GetLocation().Y - Centre.Y, double(Length * Config.RecoilRingEndLengths), .1);
+	TestTrue(TEXT("It stops short of the rear half"), End.GetLocation().Y >= Centre.Y);
+
+	// Looking straight along the car there is no heading on screen: a round ring, not a guess.
+	FTransform Round;
+	TestTrue(TEXT("A car seen end on still has a ring"), RecoilRingQuad(Config, Centre, FVector(1, 0, 0), Length, Width, 0.f, FVector(1, 0, 0), FVector::UpVector, Round));
+	TestEqual(TEXT("It is drawn round"), Round.GetScale3D().X, Round.GetScale3D().Y, 1.e-6);
+
+	FTransform None;
+	TestFalse(TEXT("A car pointing straight up has no ring"), RecoilRingQuad(Config, Centre, FVector::UpVector, Length, Width, 0.f, Down, North, None));
+	TestFalse(TEXT("A car without a size has no ring"), RecoilRingQuad(Config, Centre, Heading, Length, 0.f, 0.f, Down, North, None));
+	TestFalse(TEXT("Unusable input has no ring"), RecoilRingQuad(Config, FVector(std::numeric_limits<double>::quiet_NaN(), 0, 0), Heading, Length, Width, 0.f, Down, North, None));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALBallLaunchRingTest, "HAL.FutureCreation.Presentation.ComicDoodle.BallLaunchRings",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FHALBallLaunchRingTest::RunTest(const FString&)
+{
+	using namespace HALBallComicFX;
+	FHALBallComicFXConfig Config;
+	Config.LaunchRingMaterial = FSoftObjectPath(TEXT("/Game/Assets/FX/Materials/MI_FX_BallLaunchRing.MI_FX_BallLaunchRing"));
+	FString Error;
+	TestFalse(TEXT("A ring material without a mesh is refused"), Config.Validate(Error));
+	Config.LaunchRingMesh = FSoftObjectPath(TEXT("/Engine/BasicShapes/Plane.Plane"));
+	TestTrue(TEXT("Launch burst defaults are valid"), Config.Validate(Error));
+	FHALBallComicFXConfig Bad = Config;
+	Bad.LaunchRingEndDiameters = Bad.LaunchRingStartDiameters * .5f; TestFalse(TEXT("A ring may not end smaller than it starts"), Bad.Validate(Error));
+	Bad = Config; Bad.LaunchRingQuadFill = 1.f; TestFalse(TEXT("The ring needs room on its quad"), Bad.Validate(Error));
+	Bad = Config; Bad.LaunchRingCount = 0; TestFalse(TEXT("A burst needs a ring"), Bad.Validate(Error));
+	Bad.bLaunchBurst = false; TestTrue(TEXT("A burst switched off is not validated"), Bad.Validate(Error));
+
+	// Timeline: each further ring starts a stagger later and lasts as long.
+	TestEqual(TEXT("First ring appears at once"), LaunchRingAge(Config, 0, 0.f), 0.f);
+	TestTrue(TEXT("Second ring waits for its stagger"), LaunchRingAge(Config, 1, Config.LaunchRingStaggerSeconds * .5f) < 0);
+	TestEqual(TEXT("Second ring starts at its stagger"), LaunchRingAge(Config, 1, Config.LaunchRingStaggerSeconds), 0.f);
+	TestEqual(TEXT("Ring age is its share of the life"), LaunchRingAge(Config, 0, Config.LaunchRingSeconds * .5f), .5f, 1.e-4f);
+	TestTrue(TEXT("A ring is over after its life"), LaunchRingAge(Config, 0, Config.LaunchRingSeconds) < 0);
+	TestTrue(TEXT("There is no ring beyond the count"), LaunchRingAge(Config, Config.LaunchRingCount, 0.f) < 0);
+	TestTrue(TEXT("Unusable time draws no ring"), LaunchRingAge(Config, 0, std::numeric_limits<float>::quiet_NaN()) < 0);
+	const float Whole = Config.LaunchRingSeconds + (Config.LaunchRingCount - 1) * Config.LaunchRingStaggerSeconds;
+	TestTrue(TEXT("The burst runs while the last ring lives"), LaunchBurstRunning(Config, Whole - .01f));
+	TestFalse(TEXT("The burst ends with the last ring"), LaunchBurstRunning(Config, Whole));
+
+	// Seen from straight above with north up the screen; a shot going east.
+	const FVector Down(0, 0, -1), North(1, 0, 0), Point(100, 200, 115);
+	const float Radius = 115.f;
+	FTransform Start, End, Second;
+	TestTrue(TEXT("A launch has a ring"), LaunchRingQuad(Config, Point, FVector(0, 1500, 300), Radius, 0, 0.f, Down, North, Start));
+	TestTrue(TEXT("The ring faces the camera"), Start.GetUnitAxis(EAxis::Z).Equals(FVector::UpVector, 1.e-3));
+	TestTrue(TEXT("Its short axis is the shot on screen"), Start.GetUnitAxis(EAxis::X).Equals(FVector(0, 1, 0), 1.e-3));
+	const double StartHeight = 2. * Radius * Config.LaunchRingStartDiameters;
+	TestEqual(TEXT("The line starts at the configured height"), Start.GetScale3D().Y * 100. * Config.LaunchRingQuadFill, StartHeight, .1);
+	TestEqual(TEXT("It is squashed along the shot"), Start.GetScale3D().X / Start.GetScale3D().Y, double(Config.LaunchRingSquash), 1.e-4);
+	TestTrue(TEXT("It appears ahead of the launch point, level with it"),
+		Start.GetLocation().Equals(Point + FVector(0, Radius * Config.LaunchRingStartOffsetRadii, 0), .1));
+	TestTrue(TEXT("A ring still has a quad at the end of its life"), LaunchRingQuad(Config, Point, FVector(0, 1500, 300), Radius, 0, 1.f, Down, North, End));
+	TestEqual(TEXT("It ends at the configured height"), End.GetScale3D().Y * 100. * Config.LaunchRingQuadFill, 2. * Radius * Config.LaunchRingEndDiameters, .1);
+	TestEqual(TEXT("It has drifted along the shot"), End.GetLocation().Y - Start.GetLocation().Y, 2. * Radius * Config.LaunchRingTravelDiameters, .1);
+	TestEqual(TEXT("It never leaves the launch height"), End.GetLocation().Z, Point.Z, 1.e-3);
+	TestTrue(TEXT("The second ring has a quad"), LaunchRingQuad(Config, Point, FVector(0, 1500, 300), Radius, 1, 0.f, Down, North, Second));
+	TestEqual(TEXT("The second ring is smaller"), Second.GetScale3D().Y / Start.GetScale3D().Y, double(Config.LaunchRingNextScale), 1.e-4);
+
+	// Looking straight along the shot there is no direction on screen: a round ring, not a guess.
+	FTransform Round;
+	TestTrue(TEXT("A shot along the view still has a ring"), LaunchRingQuad(Config, Point, FVector(1500, 0, 0), Radius, 0, 0.f, FVector(1, 0, 0), FVector::UpVector, Round));
+	TestEqual(TEXT("That ring is round"), Round.GetScale3D().X, Round.GetScale3D().Y, 1.e-6);
+	FTransform None;
+	TestFalse(TEXT("A ball dropping straight down has no ring"), LaunchRingQuad(Config, Point, FVector(0, 0, -3000), Radius, 0, 0.f, Down, North, None));
+	TestFalse(TEXT("No ball size draws no ring"), LaunchRingQuad(Config, Point, FVector(0, 1500, 0), 0.f, 0, 0.f, Down, North, None));
+	TestFalse(TEXT("Unusable input draws no ring"),
+		LaunchRingQuad(Config, FVector(std::numeric_limits<double>::quiet_NaN(), 0, 0), FVector(0, 1500, 0), Radius, 0, 0.f, Down, North, None));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALIncomingBallTest, "HAL.FutureCreation.Presentation.ComicDoodle.IncomingBallWarning",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FHALIncomingBallTest::RunTest(const FString&)

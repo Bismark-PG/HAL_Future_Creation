@@ -94,6 +94,75 @@ struct HAL_FUTURE_CREATION_API FHALBallComicFXConfig
 	/** True removes the whole trail on the frame the ball stops being dangerous; false lets the tail play out. */
 	UPROPERTY(EditAnywhere, Category="Ink Trail") bool bCutTrailImmediately = true;
 
+	/** Shock rings a ball leaves at the point it was shot from, in the launcher's colour and the trail's own paint. They stay
+	 * where the shot started, widen while drifting a little along it, and burn out. */
+	UPROPERTY(EditAnywhere, Category="Launch Burst") bool bLaunchBurst = true;
+	/** Unlit translucent material drawn on Launch Ring Mesh, a camera facing quad squashed along the shot. Receives the
+	 * launcher's colour through Trail Wedge Color Parameter. None keeps the burst off. */
+	UPROPERTY(EditAnywhere, Category="Launch Burst") TSoftObjectPtr<UMaterialInterface> LaunchRingMaterial;
+	/** 100 cm quad in its local XY plane (the engine Plane). */
+	UPROPERTY(EditAnywhere, Category="Launch Burst") TSoftObjectPtr<UStaticMesh> LaunchRingMesh;
+	/** Rings per launch. Each one after the first appears later and smaller. */
+	UPROPERTY(EditAnywhere, Category="Launch Burst", meta=(ClampMin="1", ClampMax="3")) int32 LaunchRingCount = 2;
+	/** Life of one ring, from appearing to burnt out. */
+	UPROPERTY(EditAnywhere, Category="Launch Burst", meta=(ClampMin="0.05", ClampMax="2", Units="s")) float LaunchRingSeconds = .36f;
+	/** How much later each further ring appears than the one before it. */
+	UPROPERTY(EditAnywhere, Category="Launch Burst", meta=(ClampMin="0", ClampMax="1", Units="s")) float LaunchRingStaggerSeconds = .07f;
+	/** Size of each further ring as a share of the one before it. */
+	UPROPERTY(EditAnywhere, Category="Launch Burst", meta=(ClampMin="0.1", ClampMax="1")) float LaunchRingNextScale = .68f;
+	/** Height of the first ring across the shot when it appears, in diameters of the ball as drawn. */
+	UPROPERTY(EditAnywhere, Category="Launch Burst", meta=(ClampMin="0.1", ClampMax="6")) float LaunchRingStartDiameters = .8f;
+	/** Height of the first ring when it burns out, in drawn ball diameters. */
+	UPROPERTY(EditAnywhere, Category="Launch Burst", meta=(ClampMin="0.1", ClampMax="8")) float LaunchRingEndDiameters = 2.2f;
+	/** Width of a ring along the shot as a share of its height: the squash that makes it read as standing across the travel. */
+	UPROPERTY(EditAnywhere, Category="Launch Burst", meta=(ClampMin="0.05", ClampMax="1")) float LaunchRingSquash = .38f;
+	/** How far ahead of the launch point a ring appears, in drawn ball radii. */
+	UPROPERTY(EditAnywhere, Category="Launch Burst", meta=(ClampMin="-2", ClampMax="4")) float LaunchRingStartOffsetRadii = .25f;
+	/** How far the first ring drifts along the shot over its life, in drawn ball diameters. */
+	UPROPERTY(EditAnywhere, Category="Launch Burst", meta=(ClampMin="0", ClampMax="4")) float LaunchRingTravelDiameters = .6f;
+	/** Above one the rings open fast and settle; one grows at an even rate. */
+	UPROPERTY(EditAnywhere, Category="Launch Burst", meta=(ClampMin="1", ClampMax="6")) float LaunchRingEasePower = 2.5f;
+	/** Where the material draws the ring line on the quad, as a share of the quad's half size (its FX_Radius). The quad is made
+	 * this much larger than the ring so the flame edge has room. */
+	UPROPERTY(EditAnywhere, Category="Launch Burst", meta=(ClampMin="0.1", ClampMax="0.9")) float LaunchRingQuadFill = .7f;
+	/** A launched ball that has no ground speed within this time gets no burst: there is no direction to draw it across. */
+	UPROPERTY(EditAnywhere, Category="Launch Burst", meta=(ClampMin="0", ClampMax="1", Units="s")) float LaunchRingWaitSeconds = .15f;
+	/** Scalar parameter that receives a ring's age: 0 when it appears, 1 when it is gone. */
+	UPROPERTY(EditAnywhere, Category="Launch Burst") FName LaunchRingAgeParameter = TEXT("FX_Age");
+	/** Scalar parameter that receives a different number per ring, so the rings of one launch do not tear alike. */
+	UPROPERTY(EditAnywhere, Category="Launch Burst") FName LaunchRingSeedParameter = TEXT("FX_Seed");
+
+	/** Ring of flame round the front of the car that just shot the ball it held: the kick of the shot. It follows the car,
+	 * sliding from the nose toward the middle of the car, in the launcher's colour. Presentation only. */
+	UPROPERTY(EditAnywhere, Category="Launch Recoil") bool bLaunchRecoil = true;
+	/** Unlit translucent material drawn on Recoil Ring Mesh, a camera facing quad squashed along the car's heading. Receives
+	 * the launcher's colour through Trail Wedge Color Parameter. None keeps the ring off. */
+	UPROPERTY(EditAnywhere, Category="Launch Recoil") TSoftObjectPtr<UMaterialInterface> RecoilRingMaterial;
+	/** 100 cm quad in its local XY plane (the engine Plane). */
+	UPROPERTY(EditAnywhere, Category="Launch Recoil") TSoftObjectPtr<UStaticMesh> RecoilRingMesh;
+	/** Life of the ring, from appearing to burnt out. */
+	UPROPERTY(EditAnywhere, Category="Launch Recoil", meta=(ClampMin="0.05", ClampMax="2", Units="s")) float RecoilRingSeconds = .34f;
+	/** Height of the ring line across the car when it appears, in widths of the car's body. */
+	UPROPERTY(EditAnywhere, Category="Launch Recoil", meta=(ClampMin="0.2", ClampMax="6")) float RecoilRingStartWidths = 1.5f;
+	/** Height of the ring line when it burns out, in body widths. */
+	UPROPERTY(EditAnywhere, Category="Launch Recoil", meta=(ClampMin="0.2", ClampMax="8")) float RecoilRingEndWidths = 2.1f;
+	/** Width of the ring along the car as a share of its height: the squash that makes it read as a ring the car passes through. */
+	UPROPERTY(EditAnywhere, Category="Launch Recoil", meta=(ClampMin="0.05", ClampMax="1")) float RecoilRingSquash = .32f;
+	/** Where the ring appears: ahead of the middle of the car, in lengths of the car's body (0.5 is the nose). */
+	UPROPERTY(EditAnywhere, Category="Launch Recoil", meta=(ClampMin="-1", ClampMax="1.5")) float RecoilRingStartLengths = .4f;
+	/** Where the ring burns out, in body lengths ahead of the middle of the car. Below the start: it slides back along the car. */
+	UPROPERTY(EditAnywhere, Category="Launch Recoil", meta=(ClampMin="-1", ClampMax="1.5")) float RecoilRingEndLengths = .05f;
+	/** Above one the ring moves and opens fast, then settles; one is an even rate. */
+	UPROPERTY(EditAnywhere, Category="Launch Recoil", meta=(ClampMin="1", ClampMax="6")) float RecoilRingEasePower = 2.2f;
+	/** Where the material draws the ring line on the quad, as a share of the quad's half size (its FX_Radius). The quad is made
+	 * this much larger than the ring so the flame spikes have room. */
+	UPROPERTY(EditAnywhere, Category="Launch Recoil", meta=(ClampMin="0.1", ClampMax="0.9")) float RecoilRingQuadFill = .28f;
+	/** Scalar parameter that receives the ring's age: 0 when it appears, 1 when it is gone. */
+	UPROPERTY(EditAnywhere, Category="Launch Recoil") FName RecoilRingAgeParameter = TEXT("FX_Age");
+	/** Scalar parameter that receives the camera's height above the floor under the car, in cm; the material hides the
+	 * rear side of the ring behind whatever stands on that floor. None leaves it unset. */
+	UPROPERTY(EditAnywhere, Category="Launch Recoil") FName RecoilRingFloorParameter = TEXT("FX_FloorBelowCamera");
+
 	/** Hand drawn arrow on the ground ahead of the car that holds a ball, along the real launch direction. */
 	UPROPERTY(EditAnywhere, Category="Aim Arrow") bool bAim = true;
 	/** Unlit translucent material drawn on Aim Mesh. None keeps the arrow off. */

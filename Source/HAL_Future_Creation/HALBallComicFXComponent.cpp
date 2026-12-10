@@ -173,6 +173,84 @@ bool HALBallComicFX::TrailShellTransform(const FHALBallComicFXConfig& Config, co
 	return true;
 }
 
+float HALBallComicFX::LaunchRingAge(const FHALBallComicFXConfig& Config, int32 RingIndex, float BurstSeconds)
+{
+	if (RingIndex < 0 || RingIndex >= Config.LaunchRingCount || !FMath::IsFinite(BurstSeconds) || Config.LaunchRingSeconds <= 0) { return -1.f; }
+	const float Seconds = BurstSeconds - RingIndex * FMath::Max(Config.LaunchRingStaggerSeconds, 0.f);
+	return Seconds >= 0 && Seconds < Config.LaunchRingSeconds ? Seconds / Config.LaunchRingSeconds : -1.f;
+}
+
+bool HALBallComicFX::LaunchBurstRunning(const FHALBallComicFXConfig& Config, float BurstSeconds)
+{
+	return FMath::IsFinite(BurstSeconds) && Config.LaunchRingCount > 0 && Config.LaunchRingSeconds > 0
+		&& BurstSeconds < Config.LaunchRingSeconds + (Config.LaunchRingCount - 1) * FMath::Max(Config.LaunchRingStaggerSeconds, 0.f);
+}
+
+bool HALBallComicFX::LaunchRingQuad(const FHALBallComicFXConfig& Config, const FVector& LaunchPoint, const FVector& Direction, float DrawnRadiusCm,
+	int32 RingIndex, float Age, const FVector& ViewForward, const FVector& ViewUp, FTransform& OutQuad)
+{
+	if (LaunchPoint.ContainsNaN() || Direction.ContainsNaN() || ViewForward.ContainsNaN() || ViewUp.ContainsNaN() || !FMath::IsFinite(DrawnRadiusCm)
+		|| DrawnRadiusCm <= 0 || !FMath::IsFinite(Age) || RingIndex < 0 || Config.LaunchRingQuadFill <= 0) { return false; }
+	const FVector Forward = FVector(Direction.X, Direction.Y, 0.).GetSafeNormal();
+	const FVector Normal = -ViewForward.GetSafeNormal();
+	if (Forward.IsNearlyZero() || Normal.IsNearlyZero()) { return false; }
+	const double Alpha = FMath::Clamp(Age, 0.f, 1.f);
+	// Opens fast, then settles.
+	const double Grown = 1. - FMath::Pow(1. - Alpha, double(FMath::Max(Config.LaunchRingEasePower, 1.f)));
+	const double Share = FMath::Pow(double(FMath::Clamp(Config.LaunchRingNextScale, 0.f, 1.f)), double(RingIndex));
+	const double Diameter = 2. * DrawnRadiusCm;
+	const double RingHeight = Diameter * FMath::Lerp(double(Config.LaunchRingStartDiameters), double(Config.LaunchRingEndDiameters), Grown) * Share;
+	const FVector Centre = LaunchPoint + Forward * (DrawnRadiusCm * Config.LaunchRingStartOffsetRadii + Diameter * Config.LaunchRingTravelDiameters * Grown * Share);
+	// The shot as it lies on the screen is the ring's short axis.
+	FVector Along = FVector::VectorPlaneProject(Forward, Normal);
+	double Squash = FMath::Clamp(Config.LaunchRingSquash, 0.f, 1.f);
+	if (!Along.Normalize(.05))
+	{
+		Along = FVector::VectorPlaneProject(ViewUp, Normal);
+		Squash = 1.;
+		if (!Along.Normalize()) { return false; }
+	}
+	// The quad mesh is 100 cm square; the material draws the ring line at the fill share of its half size.
+	const double Size = RingHeight / Config.LaunchRingQuadFill * .01;
+	if (Size <= KINDA_SMALL_NUMBER) { return false; }
+	OutQuad = FTransform(FMatrix(Along, Normal ^ Along, Normal, FVector::ZeroVector).ToQuat(), Centre, FVector(Size * Squash, Size, 1.));
+	return true;
+}
+
+float HALBallComicFX::RecoilRingAge(const FHALBallComicFXConfig& Config, float Seconds)
+{
+	return FMath::IsFinite(Seconds) && Config.RecoilRingSeconds > 0 && Seconds >= 0 && Seconds < Config.RecoilRingSeconds
+		? Seconds / Config.RecoilRingSeconds : -1.f;
+}
+
+bool HALBallComicFX::RecoilRingQuad(const FHALBallComicFXConfig& Config, const FVector& BodyCentre, const FVector& BodyForward,
+	float BodyLengthCm, float BodyWidthCm, float Age, const FVector& ViewForward, const FVector& ViewUp, FTransform& OutQuad)
+{
+	if (BodyCentre.ContainsNaN() || BodyForward.ContainsNaN() || ViewForward.ContainsNaN() || ViewUp.ContainsNaN() || !FMath::IsFinite(BodyLengthCm)
+		|| !FMath::IsFinite(BodyWidthCm) || BodyLengthCm <= 0 || BodyWidthCm <= 0 || !FMath::IsFinite(Age) || Config.RecoilRingQuadFill <= 0) { return false; }
+	// The shot leaves along the body's flattened forward, so the kick is drawn along it too; the leaning visual is never read.
+	const FVector Forward = FVector(BodyForward.X, BodyForward.Y, 0.).GetSafeNormal();
+	const FVector Normal = -ViewForward.GetSafeNormal();
+	if (Forward.IsNearlyZero() || Normal.IsNearlyZero()) { return false; }
+	const double Alpha = FMath::Clamp(Age, 0.f, 1.f);
+	const double Grown = 1. - FMath::Pow(1. - Alpha, double(FMath::Max(Config.RecoilRingEasePower, 1.f)));
+	const double RingHeight = BodyWidthCm * FMath::Lerp(double(Config.RecoilRingStartWidths), double(Config.RecoilRingEndWidths), Grown);
+	const FVector Centre = BodyCentre + Forward * (BodyLengthCm * FMath::Lerp(double(Config.RecoilRingStartLengths), double(Config.RecoilRingEndLengths), Grown));
+	FVector Along = FVector::VectorPlaneProject(Forward, Normal);
+	double Squash = FMath::Clamp(Config.RecoilRingSquash, 0.f, 1.f);
+	if (!Along.Normalize(.05))
+	{
+		Along = FVector::VectorPlaneProject(ViewUp, Normal);
+		Squash = 1.;
+		if (!Along.Normalize()) { return false; }
+	}
+	// The quad mesh is 100 cm square; the material draws the ring line at the fill share of its half size.
+	const double Size = RingHeight / Config.RecoilRingQuadFill * .01;
+	if (Size <= KINDA_SMALL_NUMBER) { return false; }
+	OutQuad = FTransform(FMatrix(Along, Normal ^ Along, Normal, FVector::ZeroVector).ToQuat(), Centre, FVector(Size * Squash, Size, 1.));
+	return true;
+}
+
 float HALBallComicFX::HoldBallHalfSize(const FHALBallComicFXConfig& Config, float DrawnRadiusCm, float Scale)
 {
 	if (!FMath::IsFinite(DrawnRadiusCm) || !FMath::IsFinite(Scale)) { return 0.f; }
@@ -275,6 +353,16 @@ void UHALBallComicFXComponent::BeginPlay()
 		TrailShellMaterial = Settings.TrailShellMaterial.LoadSynchronous();
 		TrailShellMesh = Settings.TrailShellMesh.LoadSynchronous();
 	}
+	if (Settings.bLaunchBurst && !Settings.LaunchRingMaterial.IsNull())
+	{
+		LaunchRingMaterial = Settings.LaunchRingMaterial.LoadSynchronous();
+		LaunchRingMesh = Settings.LaunchRingMesh.LoadSynchronous();
+	}
+	if (Settings.bLaunchRecoil && !Settings.RecoilRingMaterial.IsNull())
+	{
+		RecoilRingMaterial = Settings.RecoilRingMaterial.LoadSynchronous();
+		RecoilRingMesh = Settings.RecoilRingMesh.LoadSynchronous();
+	}
 	if (Settings.bAim && !Settings.AimMaterial.IsNull())
 	{
 		AimMaterial = Settings.AimMaterial.LoadSynchronous();
@@ -302,6 +390,8 @@ void UHALBallComicFXComponent::BeginPlay()
 void UHALBallComicFXComponent::EndPlay(const EEndPlayReason::Type Reason)
 {
 	StopTrail(true);
+	StopLaunchBurst();
+	StopRecoil();
 	StopAim();
 	StopHold(nullptr, true);
 	bElectricChargeHintActive=false;
@@ -320,13 +410,22 @@ void UHALBallComicFXComponent::SyncToBallState(const FBallRepState& State)
 	const FHALBallComicFXConfig* ComicConfig = GetComicConfig();
 	if (!ComicConfig || !Ball.IsValid() || !Ball->AllowsNormalLaunch()) { return; }
 	const FHALBallComicFXTransition Transition = HALBallComicFX::ResolveTransition(Seen, State);
+	// The first snapshot of a ball already in flight (this machine joined late) is not a launch seen here.
+	const bool bSawLaunch = Seen.bValid;
+	// A shot by the car that held the ball kicks that car; a ball sent on its way any other way kicks nobody.
+	const bool bShotByHolder = Seen.bValid && Seen.State == EBasicBallState::Controlled && Seen.Holder.IsValid() && Seen.Holder.Get() == State.LastLauncherPawn.Get();
 	Seen.bValid = true;
 	Seen.State = State.State;
 	Seen.Sequence = State.StateSequence;
 	Seen.Holder = State.Holder.Get();
 	Seen.LauncherPlayerId = State.LastLauncherPlayerId;
 	if (Transition.bStopTrail) { StopTrail(ComicConfig->bCutTrailImmediately || Transition.bStartTrail); }
-	if (Transition.bStartTrail && Ball->UsesStandardFlight()) { StartTrail(*ComicConfig, State); }
+	if (Transition.bStartTrail && Ball->UsesStandardFlight())
+	{
+		StartTrail(*ComicConfig, State);
+		if (bSawLaunch) { StartLaunchBurst(*ComicConfig, ResolveColor(State.LastLauncherPawn, State.LastLauncherPlayerId)); }
+		if (bShotByHolder) { StartRecoil(*ComicConfig, State.LastLauncherPawn, ResolveColor(State.LastLauncherPawn, State.LastLauncherPlayerId)); }
+	}
 	if (Transition.bStopAim)
 	{
 		StopAim();
@@ -732,6 +831,141 @@ void UHALBallComicFXComponent::UpdateTrailWedge(const FHALBallComicFXConfig& Com
 	UpdateTrailPath(ComicConfig, DrawnRadius, PathRunCm);
 }
 
+void UHALBallComicFXComponent::StartLaunchBurst(const FHALBallComicFXConfig& ComicConfig, const FLinearColor& Colour)
+{
+	USphereComponent* Root = Ball.IsValid() ? Ball->GetPhysicsRoot() : nullptr;
+	if (!ComicConfig.bLaunchBurst || !Root || !IsValid(LaunchRingMaterial) || !IsValid(LaunchRingMesh)) { return; }
+	StopLaunchBurst();
+	if (!ResolveDrawnBall(LaunchPoint, LaunchRadius)) { return; }
+	while (LaunchRingComponents.Num() < ComicConfig.LaunchRingCount)
+	{
+		UStaticMeshComponent* Component = CreateTrailMesh(Root, LaunchRingMesh);
+		UMaterialInstanceDynamic* Instance = Component ? Component->CreateDynamicMaterialInstance(0, LaunchRingMaterial) : nullptr;
+		if (!Instance) { return; }
+		if (!ComicConfig.LaunchRingSeedParameter.IsNone()) { Instance->SetScalarParameterValue(ComicConfig.LaunchRingSeedParameter, float(LaunchRingComponents.Num() + 1)); }
+		LaunchRingComponents.Add(Component);
+		LaunchRingInstances.Add(Instance);
+	}
+	for (UMaterialInstanceDynamic* Instance : LaunchRingInstances)
+	{
+		if (IsValid(Instance)) { Instance->SetVectorParameterValue(ComicConfig.TrailWedgeColorParameter, Colour); }
+	}
+	LaunchSeconds = 0;
+	bLaunchHasDirection = false;
+	bLaunchBurst = true;
+	RefreshTick();
+	UpdateLaunchBurst(ComicConfig, 0.f);
+}
+
+void UHALBallComicFXComponent::StopLaunchBurst()
+{
+	for (UStaticMeshComponent* Component : LaunchRingComponents)
+	{
+		if (IsValid(Component)) { Component->SetVisibility(false); }
+	}
+	bLaunchBurst = false;
+	bLaunchHasDirection = false;
+}
+
+void UHALBallComicFXComponent::UpdateLaunchBurst(const FHALBallComicFXConfig& ComicConfig, float DeltaTime)
+{
+	if (!bLaunchBurst) { return; }
+	LaunchSeconds += FMath::Max(DeltaTime, 0.f);
+	if (!bLaunchHasDirection)
+	{
+		// The state can turn Launched a frame before the ball has its speed; the rings wait for the shot's real direction
+		// rather than guess it. The same speed gate as the trail decides that the ball is under way.
+		const FVector Velocity = Ball.IsValid() ? Ball->GetBallPresentation()->GetDisplayedVelocity() : FVector::ZeroVector;
+		if (HALBallComicFX::TrailLength(ComicConfig, LaunchRadius, Velocity) >= 0.)
+		{
+			LaunchDirection = FVector(Velocity.X, Velocity.Y, 0.).GetSafeNormal();
+			bLaunchHasDirection = true;
+			LaunchSeconds = 0;
+		}
+		else if (LaunchSeconds > ComicConfig.LaunchRingWaitSeconds) { StopLaunchBurst(); return; }
+		else { return; }
+	}
+	if (!HALBallComicFX::LaunchBurstRunning(ComicConfig, LaunchSeconds)) { StopLaunchBurst(); return; }
+	// This machine's own view; a top-down one stands in where there is none (nothing is drawn there anyway).
+	FVector ViewLocation;
+	FRotator ViewRotation(-90, 0, 0);
+	if (const APlayerController* Viewer = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr) { Viewer->GetPlayerViewPoint(ViewLocation, ViewRotation); }
+	const FRotationMatrix View(ViewRotation);
+	for (int32 Index = 0; Index < LaunchRingComponents.Num(); ++Index)
+	{
+		UStaticMeshComponent* Component = LaunchRingComponents[Index];
+		UMaterialInstanceDynamic* Instance = LaunchRingInstances.IsValidIndex(Index) ? LaunchRingInstances[Index].Get() : nullptr;
+		if (!IsValid(Component)) { continue; }
+		const float Age = HALBallComicFX::LaunchRingAge(ComicConfig, Index, LaunchSeconds);
+		FTransform Quad;
+		const bool bPlaced = Age >= 0 && IsValid(Instance) && HALBallComicFX::LaunchRingQuad(ComicConfig, LaunchPoint, LaunchDirection, LaunchRadius, Index, Age,
+			View.GetUnitAxis(EAxis::X), View.GetUnitAxis(EAxis::Z), Quad);
+		if (bPlaced)
+		{
+			Component->SetWorldTransform(Quad);
+			Instance->SetScalarParameterValue(ComicConfig.LaunchRingAgeParameter, Age);
+		}
+		Component->SetVisibility(bPlaced);
+	}
+}
+
+void UHALBallComicFXComponent::StartRecoil(const FHALBallComicFXConfig& ComicConfig, AActor* Launcher, const FLinearColor& Colour)
+{
+	USphereComponent* Root = Ball.IsValid() ? Ball->GetPhysicsRoot() : nullptr;
+	if (!ComicConfig.bLaunchRecoil || !Root || !IsValid(Launcher) || !IsValid(RecoilRingMaterial) || !IsValid(RecoilRingMesh)) { return; }
+	if (!IsValid(RecoilRingComponent))
+	{
+		RecoilRingComponent = CreateTrailMesh(Root, RecoilRingMesh);
+		RecoilRingInstance = RecoilRingComponent ? RecoilRingComponent->CreateDynamicMaterialInstance(0, RecoilRingMaterial) : nullptr;
+	}
+	if (!IsValid(RecoilRingInstance)) { return; }
+	RecoilRingInstance->SetVectorParameterValue(ComicConfig.TrailWedgeColorParameter, Colour);
+	RecoilCar = Launcher;
+	RecoilSeconds = 0;
+	bRecoil = true;
+	RefreshTick();
+	UpdateRecoil(ComicConfig, 0.f);
+}
+
+void UHALBallComicFXComponent::StopRecoil()
+{
+	if (IsValid(RecoilRingComponent)) { RecoilRingComponent->SetVisibility(false); }
+	RecoilCar.Reset();
+	bRecoil = false;
+}
+
+void UHALBallComicFXComponent::UpdateRecoil(const FHALBallComicFXConfig& ComicConfig, float DeltaTime)
+{
+	if (!bRecoil) { return; }
+	RecoilSeconds += FMath::Max(DeltaTime, 0.f);
+	const float Age = HALBallComicFX::RecoilRingAge(ComicConfig, RecoilSeconds);
+	const AActor* Car = RecoilCar.Get();
+	const UPrimitiveComponent* Body = Car ? Cast<UPrimitiveComponent>(Car->GetRootComponent()) : nullptr;
+	// Car gone: no ring, rather than one left hanging where the car used to be.
+	if (Age < 0 || !Body || !IsValid(RecoilRingComponent) || !IsValid(RecoilRingInstance)) { StopRecoil(); return; }
+	// This machine's own view; a top-down one stands in where there is none (nothing is drawn there anyway).
+	FVector ViewLocation = Body->Bounds.Origin + FVector(0, 0, 1000);
+	FRotator ViewRotation(-90, 0, 0);
+	if (const APlayerController* Viewer = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr) { Viewer->GetPlayerViewPoint(ViewLocation, ViewRotation); }
+	const FRotationMatrix View(ViewRotation);
+	// Local bounds times scale are the car's own length and width whichever way it faces.
+	const FVector Extent = Body->CalcBounds(FTransform::Identity).BoxExtent * Body->GetComponentScale().GetAbs();
+	FTransform Quad;
+	const bool bPlaced = HALBallComicFX::RecoilRingQuad(ComicConfig, Body->Bounds.Origin, Body->GetComponentTransform().GetUnitAxis(EAxis::X),
+		float(2. * Extent.X), float(2. * Extent.Y), Age, View.GetUnitAxis(EAxis::X), View.GetUnitAxis(EAxis::Z), Quad);
+	if (bPlaced)
+	{
+		RecoilRingComponent->SetWorldTransform(Quad);
+		RecoilRingInstance->SetScalarParameterValue(ComicConfig.RecoilRingAgeParameter, Age);
+		if (!ComicConfig.RecoilRingFloorParameter.IsNone())
+		{
+			RecoilRingInstance->SetScalarParameterValue(ComicConfig.RecoilRingFloorParameter,
+				float(ViewLocation.Z - (Body->Bounds.Origin.Z - Body->Bounds.BoxExtent.Z)));
+		}
+	}
+	RecoilRingComponent->SetVisibility(bPlaced);
+}
+
 void UHALBallComicFXComponent::StartAim(const FHALBallComicFXConfig& ComicConfig, const FBallRepState& State)
 {
 	USceneComponent* Root = Ball.IsValid() ? Ball->GetRootComponent() : nullptr;
@@ -775,7 +1009,8 @@ void UHALBallComicFXComponent::StopAim()
 
 void UHALBallComicFXComponent::RefreshTick()
 {
-	SetComponentTickEnabled(bElectricChargeHintActive || bAimActive || bTrailWedgeActive || bTrailGhosts || bShellFading || HoldPhase != EHALBallHoldRingPhase::Off);
+	SetComponentTickEnabled(bElectricChargeHintActive || bAimActive || bTrailWedgeActive || bTrailGhosts || bShellFading || bLaunchBurst || bRecoil
+		|| HoldPhase != EHALBallHoldRingPhase::Off);
 }
 
 void UHALBallComicFXComponent::StartHold(const FHALBallComicFXConfig& ComicConfig, const FBallRepState& State)
@@ -952,6 +1187,8 @@ void UHALBallComicFXComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 	if (bElectricChargeHintActive) { UpdateElectricChargeHint(*ComicConfig); }
 	if (bTrailWedgeActive) { UpdateTrailWedge(*ComicConfig, DeltaTime); }
 	if (bTrailGhosts || bShellFading) { UpdateTrailFades(*ComicConfig, DeltaTime); }
+	if (bLaunchBurst) { UpdateLaunchBurst(*ComicConfig, DeltaTime); }
+	if (bRecoil) { UpdateRecoil(*ComicConfig, DeltaTime); }
 	const float CaptureAge = Ball.IsValid() ? Ball->GetCaptureAge() : -1.f;
 	if (bAimActive)
 	{

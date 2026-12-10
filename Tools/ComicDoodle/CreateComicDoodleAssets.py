@@ -11,6 +11,10 @@ Creates or rebuilds, in this order (every asset below is fully owned by this scr
   4d. /Game/Assets/FX/Materials/MI_FX_BallTrailComet  instance referenced by UHALBallComicFXSettings (0 overrides)
   4e. /Game/Assets/FX/Materials/M_FX_BallFlameShell   parent of the 3D flame wrap round the launched ball
   4f. /Game/Assets/FX/Materials/MI_FX_BallFlameShell  instance referenced by UHALBallComicFXSettings (0 overrides)
+  4g. /Game/Assets/FX/Materials/M_FX_BallLaunchRing   parent of the shock rings a ball leaves where it was launched
+  4h. /Game/Assets/FX/Materials/MI_FX_BallLaunchRing  instance referenced by UHALBallComicFXSettings (0 overrides)
+  4i. /Game/Assets/FX/Materials/M_FX_BallRecoilRing   parent of the spiked flame ring round the car that launched a ball
+  4j. /Game/Assets/FX/Materials/MI_FX_BallRecoilRing  instance referenced by UHALBallComicFXSettings (0 overrides)
   5. /Game/Assets/FX/Materials/M_FX_DoodleStatus    parent
   6. /Game/Assets/FX/Materials/MI_FX_DoodleStatus_Stun       circling stars, referenced by UHALVehicleDoodleStatusSettings
   7. /Game/Assets/FX/Materials/MI_FX_DoodleStatus_LowHealth  sweat drops (only override: FX_Kind = 1)
@@ -255,6 +259,89 @@ SHELL = {
     'driven': ('FX_Color', 'FX_Fade'),
 }
 
+# Launch shock rings: two rings a ball leaves at the point it was shot from, in the comet's three bands. Drawn on a camera
+# facing quad that C++ squashes along the shot and grows over the ring's life (HALBallComicFX::LaunchRingQuad). Referenced by
+# UHALBallComicFXSettings.LaunchRingMaterial; shares FX_Color with the trail.
+LAUNCH = {
+    'marker': 'HAL Ball Launch Ring v1 (comet banded shock ring, exposure-free paint)',
+    'material': '/Game/Assets/FX/Materials/M_FX_BallLaunchRing',
+    'instance': '/Game/Assets/FX/Materials/MI_FX_BallLaunchRing',
+    'hlsl': 'Tools/ComicDoodle/BallLaunchRing.hlsl',
+    'usage': None,
+    # The ring stands across the shot and reaches below the floor line; it is paint on the picture, like the hold rings.
+    'disable_depth_test': True,
+    'sources': ('UV', 'Time', 'Exposure'),
+    'scalars': (
+        ('FX_Age', 'Age', 0.0, 0.0, 1.0, '00 Driven By Runtime'),          # 0 just appeared .. 1 gone
+        ('FX_Seed', 'Seed', 0.0, 0.0, 8.0, '00 Driven By Runtime'),        # differs per ring of one launch
+        ('FX_Fps', 'Fps', 12.0, 1.0, 30.0, '01 Motion'),                  # redraws of the flame edge per second
+        # Where the line sits on the quad, share of its half size. Must equal UHALBallComicFXSettings LaunchRingQuadFill.
+        ('FX_Radius', 'Radius', 0.7, 0.1, 0.9, '02 Shape'),
+        ('FX_Thickness', 'Thickness', 0.2, 0.01, 0.3, '02 Shape'),       # half thickness of the line when it appears, quad half sizes
+        ('FX_ThinPower', 'ThinPower', 1.0, 0.1, 4.0, '02 Shape'),         # <1 stays thick then snaps thin, >1 thins early
+        ('FX_Segments', 'Segments', 18.0, 3.0, 48.0, '02 Shape'),         # flame tongues round the ring (whole number)
+        ('FX_Jag', 'Jag', 0.6, 0.0, 1.0, '02 Shape'),                    # depth of the tongues on the outer edge
+        ('FX_MidLevel', 'MidLevel', 0.45, 0.0, 0.95, '03 Bands'),         # how far into the line the pale band starts
+        ('FX_CoreLevel', 'CoreLevel', 0.75, 0.0, 1.0, '03 Bands'),        # ... and the white core
+        ('FX_MidEnd', 'MidEnd', 0.7, 0.0, 1.0, '03 Bands'),               # age at which the pale band is gone
+        ('FX_CoreEnd', 'CoreEnd', 0.4, 0.0, 1.0, '03 Bands'),             # age at which the white core is gone
+        ('FX_MidLift', 'MidLift', 0.35, 0.0, 1.0, '03 Bands'),            # pale band toward white
+        ('FX_ErodeStart', 'ErodeStart', 0.5, 0.0, 0.99, '04 Burn Out'),   # age at which the ring starts to break up
+        ('FX_ErodeAmount', 'ErodeAmount', 1.6, 0.0, 4.0, '04 Burn Out'),  # how much of it is torn away by the end
+        ('FX_FillGain', 'FillGain', 1.0, 0.0, 8.0, '05 Color'),
+        ('FX_CoreGain', 'CoreGain', 1.0, 0.0, 8.0, '05 Color'),
+        ('FX_Brightness', 'Brightness', 1.0, 0.0, 2.0, '05 Color'),  # shown level of the colour whatever the arena's exposure: 1 is the colour as picked, above 1 glows
+        ('FX_Opacity', 'Opacity', 0.75, 0.0, 1.0, '05 Color'),
+    ),
+    'vectors': (
+        ('FX_Color', 'Color', unreal.LinearColor(1.0, 0.18, 0.55, 1.0), '00 Driven By Runtime'),
+    ),
+    'driven': ('FX_Color', 'FX_Age', 'FX_Seed'),
+}
+
+# Launch recoil ring: a ring of flame round the front of the car that shot a ball, thin on the nose side, thick and spiked
+# on the rear side, sliding from the nose to the middle of the car. Drawn on a camera facing quad squashed along the car's
+# heading (HALBallComicFX::RecoilRingQuad). Referenced by UHALBallComicFXSettings.RecoilRingMaterial; shares FX_Color with
+# the trail.
+RECOIL = {
+    'marker': 'HAL Ball Recoil Ring v1 (spiked flame ring round the launching car, exposure-free paint)',
+    'material': '/Game/Assets/FX/Materials/M_FX_BallRecoilRing',
+    'instance': '/Game/Assets/FX/Materials/MI_FX_BallRecoilRing',
+    'hlsl': 'Tools/ComicDoodle/BallRecoilRing.hlsl',
+    'usage': None,
+    # Paint on the picture: the nose side lies over the car, and the material itself hides the rear side behind it.
+    'disable_depth_test': True,
+    'sources': ('UV', 'Time', 'Exposure', 'ViewRel', 'SceneDepth', 'PixelDepth'),
+    'scalars': (
+        ('FX_Age', 'Age', 0.0, 0.0, 1.0, '00 Driven By Runtime'),          # 0 just appeared .. 1 gone
+        ('FX_FloorBelowCamera', 'FloorBelowCamera', 0.0, 0.0, 100000.0, '00 Driven By Runtime'),  # camera height over the floor under the car, cm
+        ('FX_Fps', 'Fps', 12.0, 1.0, 30.0, '01 Motion'),                  # redraws of the spikes per second
+        # Where the ring line sits on the quad, share of its half size. Must equal UHALBallComicFXSettings RecoilRingQuadFill.
+        ('FX_Radius', 'Radius', 0.28, 0.1, 0.9, '02 Shape'),
+        ('FX_FrontThickness', 'FrontThickness', 0.07, 0.0, 0.5, '02 Shape'),  # line thickness on the nose side, ring radii
+        ('FX_RearThickness', 'RearThickness', 0.2, 0.0, 0.8, '02 Shape'),     # extra thickness straight behind
+        ('FX_BackPower', 'BackPower', 0.55, 0.05, 4.0, '02 Shape'),       # <1 the thick side wraps far round the ring, >1 it stays at the rear
+        ('FX_Teeth', 'Teeth', 22.0, 4.0, 64.0, '03 Spikes'),              # spikes in one lap (whole number; only the rear ones show)
+        ('FX_SpikeLength', 'SpikeLength', 0.5, 0.0, 1.5, '03 Spikes'),    # longest spike, ring radii
+        ('FX_RearReach', 'RearReach', 0.9, 0.0, 3.0, '03 Spikes'),        # how much further the rear spikes reach back along the car
+        ('FX_ThinPower', 'ThinPower', 0.8, 0.1, 4.0, '04 Burn Out'),      # <1 stays thick then snaps thin, >1 thins early
+        ('FX_MidEnd', 'MidEnd', 0.7, 0.0, 1.0, '04 Burn Out'),            # age at which the pale band is gone
+        ('FX_CoreEnd', 'CoreEnd', 0.42, 0.0, 1.0, '04 Burn Out'),         # age at which the white core is gone
+        ('FX_ErodeStart', 'ErodeStart', 0.55, 0.0, 0.99, '04 Burn Out'),  # age at which the ring starts to break up
+        ('FX_ErodeAmount', 'ErodeAmount', 1.0, 0.0, 4.0, '04 Burn Out'),  # share of it torn away by the end
+        ('FX_OccludeHeight', 'OccludeHeight', 25.0, 0.0, 500.0, '05 Behind The Car'),  # cm above the floor that hides the rear side
+        ('FX_MidLift', 'MidLift', 0.35, 0.0, 1.0, '06 Color'),            # pale band toward white
+        ('FX_FillGain', 'FillGain', 1.0, 0.0, 8.0, '06 Color'),
+        ('FX_CoreGain', 'CoreGain', 1.0, 0.0, 8.0, '06 Color'),
+        ('FX_Brightness', 'Brightness', 1.0, 0.0, 2.0, '06 Color'),  # shown level of the colour whatever the arena's exposure: 1 is the colour as picked, above 1 glows
+        ('FX_Opacity', 'Opacity', 0.8, 0.0, 1.0, '06 Color'),
+    ),
+    'vectors': (
+        ('FX_Color', 'Color', unreal.LinearColor(1.0, 0.18, 0.55, 1.0), '00 Driven By Runtime'),
+    ),
+    'driven': ('FX_Color', 'FX_Age', 'FX_FloorBelowCamera'),
+}
+
 STATUS = {
     'marker': 'HAL Vehicle Doodle Status v1 (stun stars / sweat drops)',
     'material': '/Game/Assets/FX/Materials/M_FX_DoodleStatus',
@@ -477,6 +564,16 @@ def build(spec):
         # Scene exposure scale of this view. The held-ball marks divide by it: they are paint with a fixed look on screen,
         # not a light whose brightness follows how far a dim arena opens the exposure up.
         wire(node(material, unreal.MaterialExpressionEyeAdaptation, -700, -720), custom, 'Exposure')
+    if 'ViewRel' in spec['sources']:
+        # This pixel's world position relative to the camera: two large world positions subtract to a plain vector.
+        relative = node(material, unreal.MaterialExpressionSubtract, -900, -860)
+        wire(node(material, unreal.MaterialExpressionWorldPosition, -1100, -900), relative, 'A')
+        wire(node(material, unreal.MaterialExpressionCameraPositionWS, -1100, -820), relative, 'B')
+        wire(relative, custom, 'ViewRel')
+    if 'SceneDepth' in spec['sources']:
+        wire(node(material, unreal.MaterialExpressionSceneDepth, -700, -940), custom, 'SceneDepth')
+    if 'PixelDepth' in spec['sources']:
+        wire(node(material, unreal.MaterialExpressionPixelDepth, -700, -1020), custom, 'PixelDepth')
     if 'Local' in spec['sources']:
         # Position on the unit sphere in the mesh's own space (the engine Sphere has a 50 cm radius).
         world = node(material, unreal.MaterialExpressionWorldPosition, -1100, -560)
@@ -565,10 +662,10 @@ def build(spec):
     return built
 
 
-# Optional section filter: pass section names (ARROW PULSE WEDGE COMET SHELL STATUS HOLD OUTLINE) after the script path to rebuild only
+# Optional section filter: pass section names (ARROW PULSE WEDGE COMET SHELL LAUNCH RECOIL STATUS HOLD OUTLINE) after the script path to rebuild only
 # those, e.g. "CreateComicDoodleAssets.py PULSE". No arguments rebuilds everything. A filtered run writes its
 # report to ComicDoodle_Authoring_<SECTIONS>.json so it never overwrites the full run's report.
-SECTIONS = {'ARROW': ARROW, 'PULSE': PULSE, 'WEDGE': WEDGE, 'COMET': COMET, 'SHELL': SHELL, 'STATUS': STATUS, 'HOLD': HOLD, 'OUTLINE': OUTLINE}
+SECTIONS = {'ARROW': ARROW, 'PULSE': PULSE, 'WEDGE': WEDGE, 'COMET': COMET, 'SHELL': SHELL, 'LAUNCH': LAUNCH, 'RECOIL': RECOIL, 'STATUS': STATUS, 'HOLD': HOLD, 'OUTLINE': OUTLINE}
 SELECTED = [name.upper() for name in sys.argv[1:]]
 UNKNOWN = [name for name in SELECTED if name not in SECTIONS]
 if UNKNOWN:

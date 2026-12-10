@@ -9,6 +9,8 @@
 |---|---|---|---|
 | S0 | 車對車漫畫火花 | 既有 Impact Burst 事件的 `Sparks` | `NS_VehicleImpactSparks`＋`M_FX_ComicSpark` |
 | P1 | 危險球彗星尾跡（2026-11-27 起預設，見 §3.00；三角形見 §3.0、脈衝環見 §3） | 球 `Launched` | `UHALBallComicFXComponent`＋`NS_BallInkTrail` |
+| L1 | 發射衝擊環（2026-12-08，見 §3.01） | 球新進入 `Launched` | `UHALBallComicFXComponent`＋`MI_FX_BallLaunchRing` |
+| L2 | 發射後座尖刺環（2026-12-10，見 §3.02） | 持球車把球射出 | `UHALBallComicFXComponent`＋`MI_FX_BallRecoilRing` |
 | P3 | 持球瞄準箭頭（2026-11-27 起為彗星火焰語彙，見 §4.2） | 球 `Controlled`＋`Holder` | `UHALBallComicFXComponent`＋`MI_FX_BallAimArrow` |
 | H1 | 持球環（球上軌道環＋車上指示器，取代磁力束弧線；見 §4.1，2026-11-27 起為彗星火焰語彙，見 §4.2） | 球 `Controlled`＋`Holder` | `UHALBallComicFXComponent`＋`MI_FX_BallHoldRing_Ball／_Roof` |
 | P4 | 眩暈漫畫星星 | 車輛 ASC 的 `State.Stun` 標籤 | `UHALVehicleDoodleStatusComponent`＋`MI_FX_DoodleStatus_Stun` |
@@ -136,6 +138,66 @@ P2 出局理由：`ColorMode==Source` 只代表「有身份色的發起者、非
 **資產產生**：`Tools/ComicDoodle/CreateComicDoodleAssets.py` 新增 `COMET` 與 `SHELL` 區段（在開著的 Editor 內以區段名執行，或關閉 Editor 後無頭執行）。火焰殼的 `FX_BallX`(0.333) 必須等於 `(Back − Front) ／ (Back + Front)`，改殼的前後尺寸時要一起改並重跑 `SHELL`。
 
 **已驗證**：`BuildAndLaunch.cmd -NoLaunch -NoPopup` 編譯；無頭 `HAL.FutureCreation` 299/299；單機 PIE 慢動作截圖（`Saved/Screenshots/WindowsEditor/comet_*.png`，不入版控）看到火焰殼包住球並接長拖尾、斜撞牆後舊軌跡原地消散、以強制改變球速方向模擬的反彈中舊段接在反彈點並隨球前進收短。**未驗證**：真實撞牆的高速反彈沒有拍到乾淨畫面（測試圖的牆會把球速吃到很低，反彈後很快低於速度門檻）；正常鏡頭與正常幀率下的觀感、連續多次反彈、斜向發射、雙端／多人、Cook 都未看；截圖時測試圖的電球機關（`NS_LightningNova`）曾擋住畫面，後段截圖在 PIE 內暫時隱藏它，未改動關卡。
+
+## 3.01 L1 發射衝擊環（2026-12-08）
+
+球被射出的瞬間，在發射點留下兩道朝發射方向擴散的衝擊環，之後接上 §3.00 的彗星尾跡。純表現，讀的是球已複製的狀態與顯示中的球速，沒有新增網路資料。
+
+**外觀**：與彗星尾跡同一套畫法。線條由中心往外是白熱、淡色、身份色，硬邊；外緣是每秒重畫 12 次的火舌。顏色取發射者身份色。環不整圈淡出：白芯先熄，線條變細，後段斷成幾段燒掉。
+
+**位置與方向**：環留在發射點，不跟球。它是一張面向鏡頭的平面，沿「發射方向在畫面上的方向」壓扁，所以看起來是一個立在行進路線上的環，不是躺在地上的圈。第一道環隨時間變大並沿發射方向前移一小段；第二道較晚出現、較小。正對或正背發射方向看時畫面上沒有方向可壓，改畫正圓。材質關閉深度測試，環不會被地板或車身切掉。
+
+**觸發**：球新進入 `Launched`（新的發射序號或新的發射者）時觸發一次。狀態剛切換的那一幀球可能還沒有速度，所以先記下發射點，等球速超過尾跡的速度門檻（`TrailWedgeMinSpeed`）才取方向開始播放；超過 `LaunchRingWaitSeconds` 仍沒有速度就放棄。本機第一次看到的球若已在飛行中（中途加入），不補播。
+
+**設定**（Project Settings → Ball Comic FX → Launch Burst；`DefaultGame.ini` 只指定材質與平面，其餘為預設值）：
+
+| 設定 | 值 | 說明 |
+|---|---|---|
+| `bLaunchBurst` | True | 總開關 |
+| `LaunchRingCount` | 2 | 一次發射的環數 |
+| `LaunchRingSeconds` | 0.36 | 一道環從出現到燒完 |
+| `LaunchRingStaggerSeconds` | 0.07 | 後一道環晚多久出現 |
+| `LaunchRingNextScale` | 0.68 | 後一道環相對前一道的大小 |
+| `LaunchRingStartDiameters`／`End` | 0.8／2.2 | 第一道環的高度（球徑），出現時與燒完時 |
+| `LaunchRingSquash` | 0.38 | 沿發射方向的寬度相對高度的比例 |
+| `LaunchRingStartOffsetRadii` | 0.25 | 出現位置在發射點前方多遠（球半徑） |
+| `LaunchRingTravelDiameters` | 0.6 | 第一道環一生沿發射方向前移多遠（球徑） |
+| `LaunchRingEasePower` | 2.5 | 大於 1 時先快後慢 |
+| `LaunchRingQuadFill` | 0.7 | 環線在平面上的位置，須等於材質的 `FX_Radius` |
+
+線條粗細（`FX_Thickness` 0.2）、火舌深度（`FX_Jag` 0.6）、白芯與淡色帶消失的時點（`FX_CoreEnd` 0.4、`FX_MidEnd` 0.7）、開始斷開的時點（`FX_ErodeStart` 0.5）與透明度（`FX_Opacity` 0.75）在 `MI_FX_BallLaunchRing` 上調。
+
+**資產產生**：`Tools/ComicDoodle/CreateComicDoodleAssets.py` 新增 `LAUNCH` 區段，來源 `Tools/ComicDoodle/BallLaunchRing.hlsl`。
+
+**已驗證**：`BuildAndLaunch.cmd -NoLaunch -NoPopup` 編譯；`HAL.FutureCreation.Presentation.ComicDoodle` 4/4（含新增的 `BallLaunchRings`）；`PickupTest` 單機 PIE 慢動作截圖看到朝畫面上方與朝畫面右方各一次發射，兩道環出現、擴大、變細並斷開消失，顏色與尾跡一致。**未驗證**：正常速度下的觀感與大小是否合適、雙端／多人、斜向與貼牆發射、技能或機關造成的再次發射、Cook；其餘 `HAL.FutureCreation` 測試本次未重跑。朝畫面正上方或正下方發射時，壓扁方向與地面圓圈的透視相同，環看起來較像貼地的圈，是否要另外處理待團隊看過再定。
+
+## 3.02 L2 發射後座尖刺環（2026-12-10）
+
+持球車把球射出的瞬間，車頭出現一道套住車身的火焰環，往車身中段滑過去後燒掉，表現發射的反作用力。與 §3.01 的衝擊環同時開始。純表現，讀的是球已複製的狀態與發射車的位置、朝向，沒有新增網路資料，也不影響車輛實際受到的後座力。
+
+**外觀**：與彗星尾跡同一套畫法（身份色、淡色帶、白芯，硬邊）。環朝車頭的一側是細而平滑的線，朝車尾的一側變粗並長出一排尖刺，尖刺長短每秒重畫 12 次，像火焰被往後噴。顏色取發射者身份色。環不整圈淡出：白芯先熄，尖刺縮短、線條變細，後段斷成幾段燒掉。
+
+**位置與方向**：環跟著發射車走。它是一張面向鏡頭的平面，沿「車頭方向在畫面上的方向」壓扁，所以看起來是車穿過的一個環。出現在車身中心前方 0.4 個車長處，滑到前方 0.05 個車長處結束，不會到車的後半；同時略為變大。大小依車體本身的長寬計算。朝車頭的半圈畫在車身上面；朝車尾的半圈遇到高於地面一定高度的東西（車身、球、別的車）就不畫，所以車在環的中間。
+
+**觸發**：球由 `Controlled` 新進入 `Launched`，且發射者就是剛才的持球車時觸發一次。技能或機關讓球再次飛出、本機沒看到持球狀態就收到發射（中途加入、或一次網路更新合併了接球與發射）時不播。發射車消失時環立即收掉。
+
+**設定**（Project Settings → Ball Comic FX → Launch Recoil；`DefaultGame.ini` 只指定材質與平面，其餘為預設值）：
+
+| 設定 | 值 | 說明 |
+|---|---|---|
+| `bLaunchRecoil` | True | 總開關 |
+| `RecoilRingSeconds` | 0.34 | 環從出現到燒完 |
+| `RecoilRingStartWidths`／`End` | 1.5／2.1 | 環線橫跨車身的高度（車寬），出現時與燒完時 |
+| `RecoilRingSquash` | 0.32 | 沿車身方向的寬度相對高度的比例 |
+| `RecoilRingStartLengths`／`End` | 0.4／0.05 | 環心在車身中心前方多遠（車長），出現時與燒完時；0.5 為車頭 |
+| `RecoilRingEasePower` | 2.2 | 大於 1 時先快後慢 |
+| `RecoilRingQuadFill` | 0.28 | 環線在平面上的位置，須等於材質的 `FX_Radius` |
+
+車頭側線條粗細（`FX_FrontThickness` 0.07）、車尾側加粗（`FX_RearThickness` 0.2）、尖刺數與長度（`FX_Teeth` 22、`FX_SpikeLength` 0.5）、尖刺往後延伸的程度（`FX_RearReach` 0.9）、白芯與淡色帶消失的時點（`FX_CoreEnd` 0.42、`FX_MidEnd` 0.7）、開始斷開的時點（`FX_ErodeStart` 0.55）、車尾側被遮住的高度門檻（`FX_OccludeHeight` 25 cm）與透明度（`FX_Opacity` 0.8）在 `MI_FX_BallRecoilRing` 上調。
+
+**資產產生**：`Tools/ComicDoodle/CreateComicDoodleAssets.py` 新增 `RECOIL` 區段，來源 `Tools/ComicDoodle/BallRecoilRing.hlsl`。
+
+**已驗證**：`BuildAndLaunch.cmd -NoLaunch -NoPopup` 編譯；`HAL.FutureCreation.Presentation.ComicDoodle` 5/5（含新增的 `BallRecoilRing`）；`PickupTest` 單機 PIE 慢動作截圖看到朝畫面右方與朝畫面上方各一次發射，環套住車頭、尖刺朝車尾、車頭側的線畫在車身上、車尾側被車身遮住，之後變細斷開消失，顏色與尾跡一致。**未驗證**：正常速度下的觀感與大小是否合適、雙端／多人、其他車型、車身傾斜或騰空時、貼牆發射、Cook；其餘 `HAL.FutureCreation` 測試本次未重跑。未加音效。
 
 ## 3.0 P1 危險球三角形尾跡（2026-11-24；2026-11-27 起由 §3.00 彗星尾跡取代為預設，保留為可選樣式）
 

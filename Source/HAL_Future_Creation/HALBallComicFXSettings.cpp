@@ -42,6 +42,31 @@ bool FHALBallComicFXConfig::Validate(FString& Error) const
 		&& (!FMath::IsFinite(TrailFadeSeconds) || TrailFadeSeconds < 0 || !FMath::IsFinite(TrailLengthBlendSpeed) || TrailLengthBlendSpeed < 0
 			|| !FMath::IsFinite(TrailBounceAngleDegrees) || TrailBounceAngleDegrees <= 0 || TrailBounceAngleDegrees > 180 || TrailGhostMax < 1))
 	{ Error = TEXT("Trail dissolve time and length blend speed must not be negative, the bounce angle must be within (0, 180] degrees and at least one left-behind trail must be allowed."); return false; }
+	if (bLaunchBurst && !LaunchRingMaterial.IsNull())
+	{
+		if (LaunchRingMesh.IsNull()) { Error = TEXT("Launch burst needs a quad mesh while a material is assigned."); return false; }
+		if (LaunchRingCount < 1 || !FMath::IsFinite(LaunchRingSeconds) || LaunchRingSeconds <= 0 || !FMath::IsFinite(LaunchRingStaggerSeconds)
+			|| LaunchRingStaggerSeconds < 0 || !FMath::IsFinite(LaunchRingNextScale) || LaunchRingNextScale <= 0 || LaunchRingNextScale > 1
+			|| !FMath::IsFinite(LaunchRingStartDiameters) || LaunchRingStartDiameters <= 0 || !FMath::IsFinite(LaunchRingEndDiameters)
+			|| LaunchRingEndDiameters < LaunchRingStartDiameters || !FMath::IsFinite(LaunchRingSquash) || LaunchRingSquash <= 0 || LaunchRingSquash > 1
+			|| !FMath::IsFinite(LaunchRingStartOffsetRadii) || !FMath::IsFinite(LaunchRingTravelDiameters) || LaunchRingTravelDiameters < 0
+			|| !FMath::IsFinite(LaunchRingEasePower) || LaunchRingEasePower < 1 || !FMath::IsFinite(LaunchRingQuadFill) || LaunchRingQuadFill <= 0
+			|| LaunchRingQuadFill >= 1 || !FMath::IsFinite(LaunchRingWaitSeconds) || LaunchRingWaitSeconds < 0 || !FMath::IsFinite(TrailWedgeMinSpeed)
+			|| TrailWedgeMinSpeed < 0)
+		{ Error = TEXT("Launch burst needs at least one ring, a positive life and sizes with the end no smaller than the start, a squash and next ring scale within (0, 1], a quad fill within (0, 1), and stagger, travel and wait times that are not negative."); return false; }
+		if (TrailWedgeColorParameter.IsNone() || LaunchRingAgeParameter.IsNone()) { Error = TEXT("Launch burst colour and age parameter names must be set."); return false; }
+	}
+	if (bLaunchRecoil && !RecoilRingMaterial.IsNull())
+	{
+		if (RecoilRingMesh.IsNull()) { Error = TEXT("Launch recoil needs a quad mesh while a material is assigned."); return false; }
+		if (!FMath::IsFinite(RecoilRingSeconds) || RecoilRingSeconds <= 0 || !FMath::IsFinite(RecoilRingStartWidths) || RecoilRingStartWidths <= 0
+			|| !FMath::IsFinite(RecoilRingEndWidths) || RecoilRingEndWidths < RecoilRingStartWidths || !FMath::IsFinite(RecoilRingSquash)
+			|| RecoilRingSquash <= 0 || RecoilRingSquash > 1 || !FMath::IsFinite(RecoilRingStartLengths) || !FMath::IsFinite(RecoilRingEndLengths)
+			|| RecoilRingEndLengths > RecoilRingStartLengths || !FMath::IsFinite(RecoilRingEasePower) || RecoilRingEasePower < 1
+			|| !FMath::IsFinite(RecoilRingQuadFill) || RecoilRingQuadFill <= 0 || RecoilRingQuadFill >= 1)
+		{ Error = TEXT("Launch recoil needs a positive life, sizes with the end no smaller than the start, an end place no further ahead than the start, a squash within (0, 1] and a quad fill within (0, 1)."); return false; }
+		if (TrailWedgeColorParameter.IsNone() || RecoilRingAgeParameter.IsNone()) { Error = TEXT("Launch recoil colour and age parameter names must be set."); return false; }
+	}
 	if (bAim && !AimMaterial.IsNull())
 	{
 		if (AimMesh.IsNull()) { Error = TEXT("Aim arrow needs a quad mesh while a material is assigned."); return false; }
@@ -103,6 +128,12 @@ bool UHALBallComicFXSettings::CollectCookPackages(TArray<FName>& Packages, FStri
 	if (Comic.bTrail && !Comic.TrailShellMaterial.IsNull()
 		&& (!Root(Comic.TrailShellMaterial.ToSoftObjectPath(), Comic.TrailShellMaterial.LoadSynchronous() != nullptr, TEXT("Ball flame shell material"))
 			|| !Root(Comic.TrailShellMesh.ToSoftObjectPath(), Comic.TrailShellMesh.LoadSynchronous() != nullptr, TEXT("Ball flame shell mesh")))) { return false; }
+	if (Comic.bLaunchBurst && !Comic.LaunchRingMaterial.IsNull()
+		&& (!Root(Comic.LaunchRingMaterial.ToSoftObjectPath(), Comic.LaunchRingMaterial.LoadSynchronous() != nullptr, TEXT("Ball launch ring material"))
+			|| !Root(Comic.LaunchRingMesh.ToSoftObjectPath(), Comic.LaunchRingMesh.LoadSynchronous() != nullptr, TEXT("Ball launch ring mesh")))) { return false; }
+	if (Comic.bLaunchRecoil && !Comic.RecoilRingMaterial.IsNull()
+		&& (!Root(Comic.RecoilRingMaterial.ToSoftObjectPath(), Comic.RecoilRingMaterial.LoadSynchronous() != nullptr, TEXT("Ball recoil ring material"))
+			|| !Root(Comic.RecoilRingMesh.ToSoftObjectPath(), Comic.RecoilRingMesh.LoadSynchronous() != nullptr, TEXT("Ball recoil ring mesh")))) { return false; }
 	if (Comic.bAim && !Comic.AimMaterial.IsNull()
 		&& (!Root(Comic.AimMaterial.ToSoftObjectPath(), Comic.AimMaterial.LoadSynchronous() != nullptr, TEXT("Ball aim arrow material"))
 			|| !Root(Comic.AimMesh.ToSoftObjectPath(), Comic.AimMesh.LoadSynchronous() != nullptr, TEXT("Ball aim arrow mesh")))) { return false; }

@@ -102,6 +102,26 @@ namespace HALBallComicFX
 		FTransform& OutShell);
 	/** Half size in cm of the camera facing ring sprite for a ball drawn with this radius. */
 	HAL_FUTURE_CREATION_API float HoldBallHalfSize(const FHALBallComicFXConfig& Config, float DrawnRadiusCm, float Scale);
+	/** Age of one launch ring, 0 as it appears .. 1 as it is gone, BurstSeconds after the burst started. Each further ring
+	 * starts a stagger later. Negative while the ring has not appeared yet or once it is over, and on unusable input. */
+	HAL_FUTURE_CREATION_API float LaunchRingAge(const FHALBallComicFXConfig& Config, int32 RingIndex, float BurstSeconds);
+	/** True while any ring of a burst that started BurstSeconds ago is still to be drawn. */
+	HAL_FUTURE_CREATION_API bool LaunchBurstRunning(const FHALBallComicFXConfig& Config, float BurstSeconds);
+	/** Quad of one launch ring: faces the camera, squashed along the shot as it lies on the screen so the circle the material
+	 * draws reads as a ring standing across the travel. It stays at the launch point, drifting along the shot's ground
+	 * direction and widening with age. Seen straight down the shot there is no direction on screen: the ring is drawn round.
+	 * False on unusable input or a shot with no ground direction. */
+	HAL_FUTURE_CREATION_API bool LaunchRingQuad(const FHALBallComicFXConfig& Config, const FVector& LaunchPoint, const FVector& Direction, float DrawnRadiusCm,
+		int32 RingIndex, float Age, const FVector& ViewForward, const FVector& ViewUp, FTransform& OutQuad);
+	/** Age of the recoil ring, 0 as it appears .. 1 as it is gone. Negative once it is over and on unusable input. */
+	HAL_FUTURE_CREATION_API float RecoilRingAge(const FHALBallComicFXConfig& Config, float Seconds);
+	/** Quad of the recoil ring round the car that shot: faces the camera, its +X the car's ground heading as it lies on the
+	 * screen (the material keeps the calm side there and blows the spikes the other way), squashed along it so the circle
+	 * reads as a ring the car passes through. Centred on the body, sliding from near the nose toward the middle and widening
+	 * with age; sized from the car's own length and width. Seen straight along the car it is drawn round.
+	 * False on unusable input or a car with no ground heading. */
+	HAL_FUTURE_CREATION_API bool RecoilRingQuad(const FHALBallComicFXConfig& Config, const FVector& BodyCentre, const FVector& BodyForward,
+		float BodyLengthCm, float BodyWidthCm, float Age, const FVector& ViewForward, const FVector& ViewUp, FTransform& OutQuad);
 }
 
 /**
@@ -128,6 +148,10 @@ public:
 	bool IsTrailActive() const { return bTrailActive; }
 	void BreakPortalTrail();
 	bool IsAimActive() const { return bAimActive; }
+	/** True from a launch until its rings have burnt out (or were dropped because the ball never moved). */
+	bool IsLaunchBurstActive() const { return bLaunchBurst; }
+	/** True from a shot by a holder until the ring round that car has burnt out. */
+	bool IsRecoilActive() const { return bRecoil; }
 	EHALBallHoldRingPhase GetHoldRingPhase() const { return HoldPhase; }
 private:
 	const FHALBallComicFXConfig* GetComicConfig() const;
@@ -149,6 +173,14 @@ private:
 	void UpdateTrailFades(const FHALBallComicFXConfig& ComicConfig, float DeltaTime);
 	/** Shared setup of the trail's world placed meshes (quad, shell): never follows the spinning ball, never collides. */
 	UStaticMeshComponent* CreateTrailMesh(USceneComponent* Root, UStaticMesh* Mesh);
+	/** Arms the shock rings at the ball's place; they start once the shot has a ground direction. */
+	void StartLaunchBurst(const FHALBallComicFXConfig& ComicConfig, const FLinearColor& Colour);
+	void StopLaunchBurst();
+	void UpdateLaunchBurst(const FHALBallComicFXConfig& ComicConfig, float DeltaTime);
+	/** Starts the flame ring round the car that just shot this ball. */
+	void StartRecoil(const FHALBallComicFXConfig& ComicConfig, AActor* Launcher, const FLinearColor& Colour);
+	void StopRecoil();
+	void UpdateRecoil(const FHALBallComicFXConfig& ComicConfig, float DeltaTime);
 	void StartAim(const FHALBallComicFXConfig& ComicConfig, const FBallRepState& State);
 	void StopAim();
 	void UpdateAim(const FHALBallComicFXConfig& ComicConfig);
@@ -157,7 +189,7 @@ private:
 	void StopHold(const FHALBallComicFXConfig* ComicConfig, bool bImmediate);
 	void UpdateHold(const FHALBallComicFXConfig& ComicConfig);
 	void HideHold();
-	/** Ticks only while an arrow, a ring or the triangle trail is on screen. */
+	/** Ticks only while an arrow, a ring, the triangle trail, a launch burst or a recoil ring is on screen. */
 	void RefreshTick();
 	void UpdateElectricChargeHint(const FHALBallComicFXConfig& Config);
 	/** Centre and radius of the ball as drawn this frame (the client shows a held ball from a relative sample). */
@@ -178,6 +210,14 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> TrailShellInstance;
 	UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> TrailGhostComponents;
 	UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> TrailGhostInstances;
+	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> LaunchRingMaterial;
+	UPROPERTY(Transient) TObjectPtr<UStaticMesh> LaunchRingMesh;
+	UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> LaunchRingComponents;
+	UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> LaunchRingInstances;
+	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> RecoilRingMaterial;
+	UPROPERTY(Transient) TObjectPtr<UStaticMesh> RecoilRingMesh;
+	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> RecoilRingComponent;
+	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> RecoilRingInstance;
 	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> AimComponent;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> AimInstance;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> HoldBallMaterial;
@@ -224,4 +264,16 @@ private:
 	bool bShellFading = false;
 	bool bTrailGhosts = false;
 	bool bAimActive = false;
+	/** Where the ball was drawn when it was launched, its size then, and the shot's ground direction once it has one. */
+	FVector LaunchPoint = FVector::ZeroVector;
+	FVector LaunchDirection = FVector::ZeroVector;
+	float LaunchRadius = 0;
+	/** Time since the rings started; while waiting for a direction, time since the launch. */
+	float LaunchSeconds = 0;
+	bool bLaunchBurst = false;
+	bool bLaunchHasDirection = false;
+	/** The car the recoil ring follows. */
+	TWeakObjectPtr<AActor> RecoilCar;
+	float RecoilSeconds = 0;
+	bool bRecoil = false;
 };
