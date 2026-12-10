@@ -4,6 +4,7 @@
 #include "Engine/NetDriver.h"
 #include "Engine/World.h"
 #include "IPAddress.h"
+#include "Interfaces/IPv4/IPv4Address.h"
 #include "Misc/NetworkVersion.h"
 #include "Sockets.h"
 
@@ -35,13 +36,30 @@ namespace HALLAN
 		return Addresses;
 	}
 
-	FUniqueSocket OpenSocket(int32 Port)
+	// The desktop IP driver uses dual-stack sockets for an unspecified IPv6 bind.
+	// GetIp also extracts IPv4-mapped addresses, but returns zero for native IPv6.
+	bool GameListener(UNetDriver* Driver, uint32& IP, int32& Port)
+	{
+		const auto Bound = Driver ? Driver->GetLocalAddr() : nullptr;
+		if (!Bound) { return false; }
+		Port = Bound->GetPort();
+		if (Port <= 0 || Port > MAX_uint16) { return false; }
+		Bound->GetIp(IP);
+		if (Bound->GetProtocolType() != FNetworkProtocolTypes::IPv4)
+		{
+			if (Bound->GetProtocolType() != FNetworkProtocolTypes::IPv6) { return false; }
+			if (IP == 0 && Bound->GetRawIp().ContainsByPredicate([](uint8 Byte){ return Byte != 0; })) { return false; }
+		}
+		return !FIPv4Address(IP).IsLoopbackAddress();
+	}
+
+	FUniqueSocket OpenSocket(int32 Port, uint32 IP = 0)
 	{
 		auto* Sockets = System();
 		if (!Sockets) { return {}; }
 		auto Socket = Sockets->CreateUniqueSocket(NAME_DGram, TEXT("HAL LAN room discovery"), FNetworkProtocolTypes::IPv4);
 		auto BindAddress = Sockets->CreateInternetAddr(FNetworkProtocolTypes::IPv4);
-		BindAddress->SetAnyAddress();
+		BindAddress->SetIp(IP);
 		BindAddress->SetPort(Port);
 		if (!Socket || !Socket->SetNonBlocking() || (Port && !Socket->SetReuseAddr()) || !Socket->Bind(*BindAddress))
 		{
@@ -91,17 +109,35 @@ namespace HALLAN
 	}
 }
 
-bool FHALLANRoomBeacon::Open()
+bool FHALLANRoomBeacon::Open(UNetDriver* Driver)
 {
+	int32 Port;
+	if (!HALLAN::GameListener(Driver, BoundIPv4, Port)) { return false; }
+	if (BoundIPv4)
+	{
+		// Clients use the datagram source as the game address. A wildcard reply
+		// socket could send from another NIC when the game is bound to just one.
+		ReplySocket = HALLAN::OpenSocket(0, BoundIPv4);
+		if (!ReplySocket) { return false; }
+	}
 	Socket = HALLAN::OpenSocket(HALLAN::DiscoveryPort);
 	if (!Socket) { return false; }
 	const auto Group = HALLAN::Group();
-	bool bJoined = false;
-	for (const auto& Address : HALLAN::LocalInterfaces())
+	if (BoundIPv4)
 	{
-		bJoined |= Socket->JoinMulticastGroup(*Group, *Address);
+		auto Interface = HALLAN::System()->CreateInternetAddr(FNetworkProtocolTypes::IPv4);
+		Interface->SetIp(BoundIPv4);
+		Socket->JoinMulticastGroup(*Group, *Interface);
 	}
-	if (!bJoined) { Socket->JoinMulticastGroup(*Group); }
+	else
+	{
+		bool bJoined = false;
+		for (const auto& Address : HALLAN::LocalInterfaces())
+		{
+			bJoined |= Socket->JoinMulticastGroup(*Group, *Address);
+		}
+		if (!bJoined) { Socket->JoinMulticastGroup(*Group); }
+	}
 	// Limited broadcast queries are also received by this wildcard-bound socket.
 	return true;
 }
@@ -110,7 +146,7 @@ void FHALLANRoomBeacon::Answer(const UHALRoomComponent& Room)
 {
 	const auto& Data = Room.GetData();
 	auto* World = Room.GetWorld();
-	const auto* Driver = World ? World->GetNetDriver() : nullptr;
+	auto* Driver = World ? World->GetNetDriver() : nullptr;
 	const bool bJoinable = Driver && Data.bPracticeRoom && Data.FlowId.IsValid() && Data.Host && Room.CanAdmitPlayer();
 	const FString Prefix = HALLAN::Prefix();
 	HALLAN::Receive(*Socket, [&](const FString& Query, const FInternetAddr& Sender)
@@ -118,14 +154,14 @@ void FHALLANRoomBeacon::Answer(const UHALRoomComponent& Room)
 		FGuid Nonce;
 		if (!bJoinable || Query.Len() != Prefix.Len() + 32 || !Query.StartsWith(Prefix, ESearchCase::CaseSensitive)
 			|| !FGuid::ParseExact(Query.Right(32), EGuidFormats::Digits, Nonce) || !Nonce.IsValid()) { return; }
-		auto LocalAddress = World->GetNetDriver()->GetLocalAddr();
-		const int32 Port = LocalAddress ? LocalAddress->GetPort() : World->URL.Port;
-		if (Port <= 0 || Port > MAX_uint16) { return; }
+		uint32 IP;
+		int32 Port;
+		if (!HALLAN::GameListener(Driver, IP, Port) || IP != BoundIPv4) { return; }
 		FString Name = Data.Host->GetPlayerName().Left(32).Replace(TEXT("|"), TEXT(" "));
 		for (TCHAR& C : Name) { if (FChar::IsControl(C)) { C = ' '; } }
 		Name.TrimStartAndEndInline();
 		if (Name.IsEmpty()) { Name = TEXT("Host"); }
-		HALLAN::Send(*Socket, Sender, FString::Printf(TEXT("%s|%s|%d|%d|%d|%s"), *Query, *Data.FlowId.ToString(),
+		HALLAN::Send(ReplySocket ? *ReplySocket : *Socket, Sender, FString::Printf(TEXT("%s|%s|%d|%d|%d|%s"), *Query, *Data.FlowId.ToString(),
 			Port, Room.GetOccupiedSeatCount(), Data.Rules.MaximumPlayers(), *Name));
 	});
 }

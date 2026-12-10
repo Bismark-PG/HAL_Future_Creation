@@ -14,6 +14,9 @@ class UHALLANRoomBrowserWidget : public UUserWidget
 	GENERATED_BODY()
 public:
 	void Open(UHALArcadeEntryWidget& Owner);
+	void Search();
+	void Manual();
+	void Restore(const FHALLANJoinAttempt& Attempt);
 	void Poll();
 	void Back();
 protected:
@@ -25,11 +28,11 @@ protected:
 private:
 	friend class FHALLANEntryProbe;
 	friend struct FHALFrontEndTestAccess;
-	enum class EPage { Searching, Results, Empty, Manual };
-	void Search();
-	void Manual();
+	enum class EPage { Title, Searching, Results, Empty, Manual };
 	void SubmitAddress();
 	void Choose(FGuid Id);
+	void Join(const FHALLANRoom& Target);
+	void RetryTarget();
 	void DrawPage();
 	void AddAction(const FText& Label, FSimpleDelegate Action);
 	void FocusControl(int32 Index);
@@ -37,7 +40,9 @@ private:
 	TWeakObjectPtr<UHALArcadeEntryWidget> Entry;
 	TUniquePtr<FHALLANRoomSearch> SearchRequest;
 	TArray<FHALLANRoom> Rooms;
-	EPage Page = EPage::Searching;
+	EPage Page = EPage::Title, ManualReturnPage = EPage::Title;
+	FHALLANRoom LastTarget;
+	int32 PendingFocusIndex = INDEX_NONE;
 	FText Message;
 	FString TypedAddress;
 	TSharedPtr<SVerticalBox> Content;

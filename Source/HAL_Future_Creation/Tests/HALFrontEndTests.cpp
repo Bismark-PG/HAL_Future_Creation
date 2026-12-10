@@ -32,6 +32,7 @@ bool FHALFrontEndFeedbackTest::RunTest(const FString&)
 		TestFalse(TEXT("No engine type or asset path in player feedback"),Message.Contains(TEXT("/Script/")));
 	}
 	TestTrue(TEXT("Full room invites alternate host"),HALMenuFeedback::Connection(FText::FromString(TEXT("Room full"))).ToString().Contains(TEXT("another host")));
+	TestTrue(TEXT("Timeout explains that the host did not respond"),HALMenuFeedback::Connection(FText::FromString(TEXT("UNetConnection::Tick: Connection TIMED OUT."))).ToString().Contains(TEXT("did not respond")));
 	TestTrue(TEXT("Started room explains next round"),HALMenuFeedback::Connection(FText::FromString(TEXT("Room locked"))).ToString().Contains(TEXT("next round")));
 	return true;
 }

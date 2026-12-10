@@ -23,7 +23,7 @@ class FHALLANEntryProbe : public IAutomationLatentCommand
 {
 	using EPage = UHALLANRoomBrowserWidget::EPage;
 	FAutomationTestBase& Test;
-	FString Role, Signal;
+	FString Role, Signal, ExpectedAddress;
 	int32 Step = 0, Expected = 4;
 	FGuid Selected;
 	double Deadline = FPlatformTime::Seconds() + 175, Next = 0;
@@ -59,6 +59,11 @@ class FHALLANEntryProbe : public IAutomationLatentCommand
 		if (!State || !Visible<UHALPracticeRoomWidget>(W)) { return false; }
 		const auto& Data = State->GetRoom()->GetData();
 		if (!Data.bPracticeRoom || Data.Phase != EHALRoomPhase::Open || !Data.FlowId.IsValid() || !Data.Host) { return false; }
+		if (Role != TEXT("Host") && Step != 9 && Step != 20)
+		{
+			Test.AddError(TEXT("Client entered a room without confirming a join."));
+			return true;
+		}
 		if (Step != 20)
 		{
 			UE_LOG(LogTemp, Display, TEXT("HAL LAN test room ready %s"), *Role);
@@ -89,6 +94,7 @@ public:
 	{
 		FParse::Value(FCommandLine::Get(), TEXT("HALLANExpected="), Expected);
 		FParse::Value(FCommandLine::Get(), TEXT("HALLANSignal="), Signal);
+		FParse::Value(FCommandLine::Get(), TEXT("HALLANAddress="), ExpectedAddress);
 	}
 	virtual bool Update() override
 	{
@@ -111,6 +117,20 @@ public:
 		if (Step == 1)
 		{
 			if (!Test.TestFalse(TEXT("Title Start opened main menu"), Entry->IsAttractPage())) { return true; }
+			if (Role != TEXT("Host"))
+			{
+				if (!Click(*Entry, TEXT("ManualIPButton"))) { return true; }
+				auto* Manual = Visible<UHALLANRoomBrowserWidget>(W);
+				if (!Test.TestTrue(TEXT("Title offers manual IPv4 before any search"), Manual && Manual->Page == EPage::Manual && Manual->Address)) { return true; }
+				if (Role == TEXT("Retry"))
+				{
+					Manual->Address->SetText(FText::FromString(TEXT("127.0.0.1")));
+					Key(*Manual, EKeys::Enter);
+					if (!Test.TestTrue(TEXT("Manual join issued"), GI->IsConnecting())) { return true; }
+					Step = 7; return false;
+				}
+				Key(*Manual, EKeys::Escape);
+			}
 			if (!Click(*Entry, Role == TEXT("Host") ? TEXT("HostButton") : TEXT("JoinButton"))) { return true; }
 			Step = Role == TEXT("Host") ? 9 : 2;
 			return false;
@@ -121,10 +141,14 @@ public:
 			if (!Test.TestTrue(TEXT("Join started LAN search"), Browser && Browser->Page == EPage::Searching && !GI->IsConnecting())) { return true; }
 			if (Role == TEXT("Manual"))
 			{
+				Key(*Browser, EKeys::Enter);
+				if (!Test.TestTrue(TEXT("IPv4 entry opens during discovery"), Browser->Page == EPage::Manual)) { return true; }
+				Key(*Browser, EKeys::Escape);
+				if (!Test.TestTrue(TEXT("Back resumes interrupted search"), Browser->Page == EPage::Searching)) { return true; }
 				Key(*Browser, EKeys::Escape);
 				Step = 3; Next = Now + 2.2;
 			}
-			else { Step = Role == TEXT("Auto") ? 9 : 4; }
+			else { Step = 4; }
 			return false;
 		}
 		if (Step == 3)
@@ -134,6 +158,49 @@ public:
 			Step = 4; return false;
 		}
 		if (!Browser || Browser->Page == EPage::Searching) { return false; }
+		// Older multi-process launchers call the single-room fixture "Auto".
+		if (Step == 4 && (Role == TEXT("Confirm") || Role == TEXT("Auto") || Role == TEXT("ListedRetry")))
+		{
+			if (!Test.TestTrue(TEXT("One room awaits explicit confirmation"), Browser->Page == EPage::Results && Browser->Rooms.Num() == 1 && !GI->IsConnecting())) { return true; }
+			const auto& Room = Browser->Rooms[0];
+			if (!ExpectedAddress.IsEmpty()) { Test.TestEqual(TEXT("Only the game's bound NIC is advertised"), Room.Address, ExpectedAddress); }
+			Selected = Room.Id;
+			UE_LOG(LogTemp, Display, TEXT("HAL LAN selection ready %s:%d"), *Room.Address, Room.Port);
+			Step = 10; Next = Now + 1.5; return false;
+		}
+		if (Step == 10)
+		{
+			if (Role == TEXT("ListedRetry") && !IFileManager::Get().FileExists(*(Signal + TEXT(".select")))) { return false; }
+			if (!Test.TestTrue(TEXT("Idle list stays open and focuses the room"), Browser->Page == EPage::Results && Browser->Controls[0]->HasAnyUserFocus().IsSet() && !GI->IsConnecting())) { return true; }
+			Key(*Browser, EKeys::Gamepad_FaceButton_Bottom);
+			if (!Test.TestTrue(TEXT("Confirm starts the join"), GI->IsConnecting())) { return true; }
+			Step = Role == TEXT("ListedRetry") ? 7 : 9;
+			return false;
+		}
+		if (Step == 7)
+		{
+			if (!Test.TestTrue(TEXT("Failed network travel restores the selection page"), Browser->Page == EPage::Results)) { return true; }
+			if (!Test.TestFalse(TEXT("No automatic retry"), GI->IsConnecting()) || !Test.TestFalse(TEXT("Attract page is closed"), Entry->IsAttractPage())) { return true; }
+			Step = 11; Next = Now + .35; return false;
+		}
+		if (Step == 11)
+		{
+			const bool Listed = Role == TEXT("ListedRetry");
+			if (!Test.TestTrue(TEXT("Restored retry action receives keyboard focus"), Browser->Controls[0]->HasAnyUserFocus().IsSet())) { return true; }
+			if (!Test.TestTrue(TEXT("Retry retains the exact previous endpoint"), Browser->LastTarget.Port > 0
+				&& Browser->LastTarget.Address == GI->GetLastHostAddress() && Browser->Message.ToString().Contains(FString::Printf(TEXT("%s:%d"), *Browser->LastTarget.Address, Browser->LastTarget.Port))
+				&& (Listed ? (Browser->Rooms.Num() == 1 && Browser->LastTarget.Id == Selected && Browser->LastTarget.Port != GI->MatchPort) : Browser->Rooms.IsEmpty()))) { return true; }
+			UE_LOG(LogTemp, Display, TEXT("HAL LAN retry ready %s:%d"), *Browser->LastTarget.Address, Browser->LastTarget.Port);
+			Step = 8; return false;
+		}
+		if (Step == 8 && IFileManager::Get().FileExists(*Signal))
+		{
+			// The listed-room fixture restarts its host on the same non-default endpoint.
+			Selected.Invalidate();
+			Key(*Browser, EKeys::Enter);
+			if (!Test.TestTrue(TEXT("Retry from the restored page starts a new join"), GI->IsConnecting())) { return true; }
+			Step = 9; return false;
+		}
 		if (Step == 4 && Role == TEXT("List"))
 		{
 			if (!Test.TestTrue(TEXT("Two distinct available rooms; no automatic join"), Browser->Page == EPage::Results && Browser->Rooms.Num() == 2 && !GI->IsConnecting())) { return true; }
@@ -177,8 +244,14 @@ bool FHALLANRoomNetworkTest::RunTest(const FString&)
 	FString Role;
 	if (!FParse::Value(FCommandLine::Get(), TEXT("HALLANRole="), Role))
 	{
-		AddInfo(TEXT("Multi-process scenario requires -HALLANRole=Host, Auto, List, or Manual."));
+		AddInfo(TEXT("Multi-process scenario requires -HALLANRole=Host, Confirm, List, Manual, Retry, or ListedRetry."));
 		return true;
+	}
+	if (Role == TEXT("Retry") || Role == TEXT("ListedRetry"))
+	{
+		AddExpectedMessagePlain(TEXT("UEngine::BroadcastNetworkFailure: FailureType = ConnectionTimeout"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 1);
+		AddExpectedMessagePlain(TEXT("Network Failure: PendingNetDriver[ConnectionTimeout]"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+		AddExpectedMessage(TEXT("(^|LogNet: )UNetConnection::Tick: Connection TIMED OUT"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
 	}
 	FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<FHALLANEntryProbe>(*this, MoveTemp(Role)));
 	return true;

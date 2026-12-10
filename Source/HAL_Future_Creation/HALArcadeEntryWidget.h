@@ -5,6 +5,8 @@
 #include "HALArcadeEntryWidget.generated.h"
 
 class UHALLANRoomBrowserWidget;
+class UButton;
+struct FHALLANJoinAttempt;
 
 /** Native fallback is complete without Widget Blueprint or artwork. */
 UCLASS(Blueprintable)
@@ -21,19 +23,23 @@ public:
 	UFUNCTION(BlueprintCallable, Category="UI|Entry") void OpenConnections();
 	UFUNCTION(BlueprintCallable, Category="UI|Entry") bool HostRoom();
 	UFUNCTION(BlueprintCallable, Category="UI|Entry") bool SearchLocalRooms();
+	UFUNCTION(BlueprintCallable, Category="UI|Entry") void OpenManualAddress();
 	UFUNCTION(BlueprintCallable, Category="UI|Entry") bool JoinRoom(const FString& HostIPv4);
-	void CloseRoomBrowser();
+	void CloseRoomBrowser(bool bFocusManual = false);
+	void RestoreRoomBrowser(const FHALLANJoinAttempt& Attempt);
 	UFUNCTION(BlueprintCallable, Category="UI|Entry") void CancelConnection();
 	UFUNCTION(BlueprintNativeEvent, Category="UI|Entry") void ReceiveEntryView(const FHALEntryView& View);
 	virtual void ReceiveEntryView_Implementation(const FHALEntryView& View) {}
 private:
 	friend struct FHALFrontEndTestAccess;
+	bool MountRoomBrowser();
 	void PublishEntryView();
 	void RefreshEntry();
 	bool bAttract=true,bLastBusy=false,bSkipAttractTransition=false;
 	bool bHasPublishedView=false;
 	UPROPERTY(Transient) FHALEntryView PublishedView;
 	UPROPERTY(Transient) TObjectPtr<UHALLANRoomBrowserWidget> RoomBrowser;
+	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UButton> ManualIPButton;
 	FSlateBrush BackgroundBrush,LogoBrush;
 	FTimerHandle RefreshTimer;
 };

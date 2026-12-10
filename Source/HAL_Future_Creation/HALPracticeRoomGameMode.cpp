@@ -74,13 +74,13 @@ void AHALPracticeRoomGameMode::StartPlay()
 	Super::StartPlay();
 	if (GetNetMode() != NM_ListenServer || bRoundWorld || !RoomConfig) { return; }
 	LANBeacon = MakeShared<FHALLANRoomBeacon>();
-	if (LANBeacon->Open())
+	if (LANBeacon->Open(GetWorld()->GetNetDriver()))
 	{
 		GetWorldTimerManager().SetTimer(LANBeaconTimer, this, &ThisClass::AnswerLANSearches, .1f, true);
 	}
 	else
 	{
-		UE_LOG(LogTemp, Warning, TEXT("LAN room discovery could not bind its UDP socket; direct IP join is available."));
+		UE_LOG(LogTemp, Display, TEXT("Room not advertised: no usable LAN game listener or discovery socket. Direct IP join remains available."));
 		LANBeacon.Reset();
 	}
 }

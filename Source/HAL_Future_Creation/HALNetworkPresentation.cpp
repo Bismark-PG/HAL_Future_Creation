@@ -81,7 +81,11 @@ void UHALNetworkGameInstance::FinishConnection()
 }
 void UHALNetworkGameInstance::CancelConnection()
 {
-	if (bConnecting) { ReturnToEntry(FText::FromString(TEXT("Connection cancelled. Create or join a room to try again."))); }
+	if (bConnecting)
+	{
+		BrowserJoinAttempt.Reset();
+		ReturnToEntry(FText::FromString(TEXT("Connection cancelled. Create or join a room to try again.")));
+	}
 }
 bool UHALNetworkGameInstance::IsMatchTravel(const FString& SourceMap,const FString& DestinationURL,bool bSeamless) const
 {
