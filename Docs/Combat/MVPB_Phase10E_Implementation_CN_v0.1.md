@@ -44,7 +44,7 @@ Avatar清理记录对象身份，旧Pawn的延迟回调不能清掉新Pawn的效
 控制台可立即测技能；正式按键由团队补下面三处引用，代理不编辑`.uasset`。
 
 1. Content Browser定位现有输入目录；右键**Input → Input Action**，创建`IA_PrimarySkill`。打开后将**Value Type**设为**Digital (bool)**，不设8秒Hold触发器：8秒由GE管理，输入只取按下边沿。Save。
-2. 打开玩家Vehicle DA，沿`LocalConfig`引用定位当前实际Local DA（当前测试资产通常为`DA_Local_TestBaseline_v1`）。沿它的`Default Mapping Context`引用打开现用IMC；保留原映射，在Mappings新增`IA_PrimarySkill`，例如键盘`Q`与手柄`Gamepad Face Button Top`（Xbox Y／PlayStation △），先确认选定按键未被原操作占用。Save IMC。
+2. 打开玩家 Vehicle DA，沿 `LocalConfig → Default Mapping Context` 找到现用的 `IMC_Vehicle`。在 Mappings 中核对 `IA_PrimarySkill` 的两条映射，键鼠为 `Right Mouse Button`，手柄为 `Gamepad Left Trigger`（LT）。发射球单独使用 `IA_VehicleLaunch`。
 3. 回到Local DA，在新增`Primary Skill Action`指定`IA_PrimarySkill`，其余相机／操控引用和Ready保持原值，Save。无需在Pawn或Level Blueprint添加事件／RPC／施力逻辑。
 4. 完整停止并重新开局。按一下应发动一次，按住不应每帧重发；松开／取消后输入位复位。若控制台成功但按键无效，核对玩家实际引用的Local DA、IMC与Bool类型，不重置已有调参。
 

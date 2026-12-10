@@ -109,7 +109,7 @@ namespace
 								return FText::FromString(FString::Printf(TEXT("%s\nOpponent: %s\nPawn: %s\nGAS: %s  HP: %.0f / %.0f"),Mode?*Mode->GetTestStatus():TEXT("Vehicle Test GameMode required"),Mode?*Mode->GetOpponentStatus():TEXT("none"),*GetNameSafe(PC?PC->GetPawn():nullptr),ASC && PC && ASC->GetAvatarActor()==PC->GetPawn() && ASC->IsHealthInitialized()?TEXT("Ready"):TEXT("Waiting"),HP?HP->GetCurrentHP():0.f,HP?HP->GetMaxHP():0.f));
 							})]
 							+SVerticalBox::Slot().AutoHeight()
-							[SNew(STextBlock).AutoWrapText(true).Text(FText::FromString(TEXT("Observation: Alt + LMB orbit, Alt + MMB zoom, Alt + RMB pan. Wheel: zoom. Release the gesture to drive.\nVehicle camera: hold RMB for mouse look.")))]
+							[SNew(STextBlock).AutoWrapText(true).Text(FText::FromString(TEXT("Observation: Alt + LMB orbit, Alt + MMB zoom, Alt + RMB pan. Wheel: zoom. Release the gesture to drive.\nVehicle camera: hold MMB for mouse look. RMB: vehicle skill.")))]
 						]
 					]
 				]
@@ -165,8 +165,8 @@ void AHALVehicleTestPlayerController::SetupInputComponent()
 	InputComponent->BindKey(EKeys::F7,IE_Pressed,this,&ThisClass::HALCameraTuner);
 #endif
 	InputComponent->BindKey(EKeys::F2,IE_Pressed,this,&ThisClass::ToggleTestCamera);
-	InputComponent->BindKey(EKeys::RightMouseButton,IE_Pressed,this,&ThisClass::BeginCameraNavigation).bConsumeInput=false;
-	InputComponent->BindKey(EKeys::RightMouseButton,IE_Released,this,&ThisClass::FinishCameraNavigation).bConsumeInput=false;
+	InputComponent->BindKey(EKeys::MiddleMouseButton,IE_Pressed,this,&ThisClass::BeginCameraNavigation).bConsumeInput=false;
+	InputComponent->BindKey(EKeys::MiddleMouseButton,IE_Released,this,&ThisClass::FinishCameraNavigation).bConsumeInput=false;
 	InputComponent->BindKey(FInputChord(EKeys::LeftMouseButton,false,false,true,false),IE_Pressed,this,&ThisClass::BeginObservationOrbit);
 	InputComponent->BindKey(FInputChord(EKeys::MiddleMouseButton,false,false,true,false),IE_Pressed,this,&ThisClass::BeginObservationZoom);
 	InputComponent->BindKey(FInputChord(EKeys::RightMouseButton,false,false,true,false),IE_Pressed,this,&ThisClass::BeginObservationPan);
@@ -224,7 +224,7 @@ void AHALVehicleTestPlayerController::ApplyTestInputMode()
 
 void AHALVehicleTestPlayerController::BeginCameraNavigation()
 {
-	// Vehicle camera retains its existing RMB look. Observation uses only Alt mouse gestures.
+	// The unmodified middle button controls mouse look in the vehicle view.
 	if (bObservationView || IsPointerOnPanel()) { return; }
 	bCameraNavigation=true;
 	ApplyTestInputMode();
@@ -349,7 +349,7 @@ void AHALVehicleTestPlayerController::PlayerTick(float Dt)
 	if (!bCameraNavigation) { return; }
 	if (!IsCameraViewportFocused()) { FinishCameraNavigation(); return; }
 	if (!bObservationView)
-	{ if (!IsInputKeyDown(EKeys::RightMouseButton)) { FinishCameraNavigation(); } return; }
+	{ if (!IsInputKeyDown(EKeys::MiddleMouseButton)) { FinishCameraNavigation(); } return; }
 	const FKey Button=ObservationDrag==EObservationDrag::Orbit?EKeys::LeftMouseButton:
 		ObservationDrag==EObservationDrag::Zoom?EKeys::MiddleMouseButton:EKeys::RightMouseButton;
 	if (!IsAltHeld() || !IsInputKeyDown(Button) || ObservationDrag==EObservationDrag::None)

@@ -45,8 +45,8 @@ struct FHALVehicleTestAccess
 	static void ZoomDrag(AHALVehicleTestPlayerController* PC,float X,float Y)
 	{ PC->ObservationDrag=AHALVehicleTestPlayerController::EObservationDrag::Zoom; PC->ApplyObservationDrag(X,Y); PC->ObservationDrag=AHALVehicleTestPlayerController::EObservationDrag::None; }
 	static void Zoom(AHALVehicleTestPlayerController* PC,float Amount) { PC->ZoomObservationCamera(Amount); }
-	static bool HasAltBinding(const AHALVehicleTestPlayerController* PC,FKey Key)
-	{ return PC->InputComponent && PC->InputComponent->KeyBindings.ContainsByPredicate([Key](const FInputKeyBinding& B){ return B.Chord.Key==Key && B.Chord.bAlt && B.KeyEvent==IE_Pressed; }); }
+	static bool HasMouseBinding(const AHALVehicleTestPlayerController* PC,FKey Key,bool bAlt)
+	{ return PC->InputComponent && PC->InputComponent->KeyBindings.ContainsByPredicate([Key,bAlt](const FInputKeyBinding& B){ return B.Chord==FInputChord(Key,false,false,bAlt,false) && B.KeyEvent==IE_Pressed; }); }
 	static bool HasWheelBinding(const AHALVehicleTestPlayerController* PC)
 	{ return PC->InputComponent && PC->InputComponent->AxisKeyBindings.ContainsByPredicate([](const FInputAxisKeyBinding& B){ return B.AxisKey==EKeys::MouseWheelAxis; }); }
 };
@@ -177,14 +177,16 @@ bool FHALVehicleTestCamera::RunTest(const FString&)
 	if (!TestNotNull(TEXT("Initial car"),F.Vehicle())) { return false; }
 	auto* Pawn=F.Vehicle(); auto* ASC=F.ASC(); const auto Serial=F.State()->GetVehicleLifecycle().ChangeSerial;
 	F.PC->SetupInputComponent();
-	TestTrue(TEXT("Alt mouse buttons and unmodified wheel are registered"),FHALVehicleTestAccess::HasAltBinding(F.PC,EKeys::LeftMouseButton)
-		&& FHALVehicleTestAccess::HasAltBinding(F.PC,EKeys::MiddleMouseButton) && FHALVehicleTestAccess::HasAltBinding(F.PC,EKeys::RightMouseButton)
+	TestTrue(TEXT("Alt mouse buttons and unmodified wheel are registered"),FHALVehicleTestAccess::HasMouseBinding(F.PC,EKeys::LeftMouseButton,true)
+		&& FHALVehicleTestAccess::HasMouseBinding(F.PC,EKeys::MiddleMouseButton,true) && FHALVehicleTestAccess::HasMouseBinding(F.PC,EKeys::RightMouseButton,true)
 		&& FHALVehicleTestAccess::HasWheelBinding(F.PC));
+	TestTrue(TEXT("Vehicle mouse look uses MMB and leaves plain RMB to the skill"),FHALVehicleTestAccess::HasMouseBinding(F.PC,EKeys::MiddleMouseButton,false)
+		&& !FHALVehicleTestAccess::HasMouseBinding(F.PC,EKeys::RightMouseButton,false));
 	TestFalse(TEXT("Panel mouse movement does not rotate the vehicle camera"),AHALVehicleTestPlayerController::AllowsVehicleCameraMouseInput(F.PC));
 	FHALVehicleTestAccess::BeginCameraNavigation(F.PC);
-	TestTrue(TEXT("RMB navigation enables vehicle mouse look"),AHALVehicleTestPlayerController::AllowsVehicleCameraMouseInput(F.PC));
+	TestTrue(TEXT("MMB navigation enables vehicle mouse look"),AHALVehicleTestPlayerController::AllowsVehicleCameraMouseInput(F.PC));
 	F.PC->FinishCameraNavigation();
-	TestFalse(TEXT("Releasing RMB restores panel mouse handling"),AHALVehicleTestPlayerController::AllowsVehicleCameraMouseInput(F.PC));
+	TestFalse(TEXT("Releasing MMB restores panel mouse handling"),AHALVehicleTestPlayerController::AllowsVehicleCameraMouseInput(F.PC));
 	ASC->ApplyGameplayEffectToSelf(GetDefault<UHALImpactImmunityCooldownEffect>(),1,ASC->MakeEffectContext());
 	F.PC->ToggleTestCamera(); auto* Camera=F.PC->GetObservationCamera();
 	if (!TestNotNull(TEXT("Independent observation camera"),Camera)) { return false; }

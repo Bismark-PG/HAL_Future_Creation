@@ -10,6 +10,7 @@
 #include "HALNetworkMenuWidget.h"
 #include "HALPracticeRoomWidget.h"
 #include "HALArcadeEntryWidget.h"
+#include "HALLANRoomDiscovery.h"
 #include "HALFrontEndConfig.h"
 #include "HALPlayerController.h"
 #include "HALPlayerState.h"
@@ -84,9 +85,18 @@ bool UHALNetworkGameInstance::JoinMatch(const FString& HostIPv4)
 
 bool UHALNetworkGameInstance::JoinRoomEndpoint(const FString& HostIPv4, const uint16 Port)
 {
+	FHALLANRoom Target;
+	Target.Address = HostIPv4;
+	Target.Port = Port;
+	return JoinFromRoomBrowser(Target, {});
+}
+
+bool UHALNetworkGameInstance::JoinFromRoomBrowser(const FHALLANRoom& Target, const TArray<FHALLANRoom>& Rooms)
+{
 	if (bConnecting || bReturningToEntry || bPracticeRoomActive) { return false; }
 	FIPv4Address Address;
-	const FString Host = HostIPv4.TrimStartAndEnd();
+	const FString Host = Target.Address.TrimStartAndEnd();
+	const int32 Port = Target.Port;
 	TArray<FString> Octets;
 	Host.ParseIntoArray(Octets, TEXT("."), false);
 	const bool bNumeric = Octets.Num() == 4 && !Octets.ContainsByPredicate([](const FString& Part)
@@ -95,7 +105,7 @@ bool UHALNetworkGameInstance::JoinRoomEndpoint(const FString& HostIPv4, const ui
 		for (TCHAR C : Part) { if (C < '0' || C > '9') { return true; } }
 		return false;
 	});
-	if (!Port || !bNumeric || !FIPv4Address::Parse(Host, Address))
+	if (Port <= 0 || Port > MAX_uint16 || !bNumeric || !FIPv4Address::Parse(Host, Address))
 	{
 		SetConnectionMessage(TEXT("Enter a numeric host IPv4 address, such as 192.168.1.10."));
 		return false;
@@ -118,7 +128,12 @@ bool UHALNetworkGameInstance::JoinRoomEndpoint(const FString& HostIPv4, const ui
 		if (FPlatformTime::Seconds()<Deadline) { return true; }
 		ReturnToEntry(FText::FromString(TEXT("Could not reach the room. Check the host address and try again."))); return false;
 	}),.25f);
-	LocalController->ClientTravel(FString::Printf(TEXT("%s:%d"), *Address.ToString(), Port), TRAVEL_Absolute);
+	// All join paths capture value data before travel can tear down the current widget.
+	BrowserJoinAttempt = MakeShared<FHALLANJoinAttempt>();
+	BrowserJoinAttempt->Rooms = Rooms;
+	BrowserJoinAttempt->Target = Target;
+	BrowserJoinAttempt->Target.Address = LastHostAddress;
+	LocalController->ClientTravel(FString::Printf(TEXT("%s:%d"), *LastHostAddress, Port), TRAVEL_Absolute);
 	return true;
 }
 
@@ -137,6 +152,7 @@ void UHALNetworkGameInstance::ShowMatchLobby(APlayerController* LocalController)
 	}
 	if (UHALMatchLobbyWidget* Lobby = CreateWidget<UHALMatchLobbyWidget>(LocalController, MatchLobbyWidgetClass))
 	{
+		BrowserJoinAttempt.Reset();
 		FinishConnection(); EndTravelPresentation();
 		ReplaceVisibleWidget(Lobby);
 	}
@@ -168,21 +184,27 @@ void UHALNetworkGameInstance::ShowEntryMenu()
 		return;
 	}
 	UClass* EntryClass=ResolveEntryScreen();
-	if (UUserWidget* Menu = CreateWidget<UUserWidget>(LocalController, EntryClass))
+	if (auto* Menu = CreateWidget<UHALArcadeEntryWidget>(LocalController, EntryClass))
 	{
 		FinishConnection(); EndTravelPresentation();
 		Menu->SetIsFocusable(true);
 		ReplaceVisibleWidget(Menu);
 		LocalController->bShowMouseCursor = true;
 		FInputModeUIOnly InputMode;
-		InputMode.SetWidgetToFocus(Menu->TakeWidget());
+		if (!BrowserJoinAttempt) { InputMode.SetWidgetToFocus(Menu->TakeWidget()); }
 		LocalController->SetInputMode(InputMode);
+		if (BrowserJoinAttempt)
+		{
+			Menu->RestoreRoomBrowser(*BrowserJoinAttempt);
+			BrowserJoinAttempt.Reset();
+		}
 	}
 }
 void UHALNetworkGameInstance::ShowPracticeRoom(APlayerController* PC)
 {
 	if (bReturningToEntry || !GetWorld() || GetWorld()->bIsTearingDown || !PC || PC->IsActorBeingDestroyed() || !PC->IsLocalController() || !PC->GetLocalPlayer()) { return; }
 	bPracticeRoomActive = true; bHasPassedInitialAttract = true;
+	BrowserJoinAttempt.Reset();
 	if (const auto* State=PC->GetWorld()->GetGameState<AHALMatchGameState>(); State && State->GetRoom()->GetData().Phase==EHALRoomPhase::Open)
 	{ PracticeMapPath=UWorld::RemovePIEPrefix(PC->GetWorld()->GetOutermost()->GetName()); }
 	FinishConnection();

@@ -17,12 +17,12 @@ void UHALLANRoomBrowserWidget::Open(UHALArcadeEntryWidget& Owner)
 {
 	Entry = &Owner;
 	AddToViewport(50);
-	Search();
 }
 
 void UHALLANRoomBrowserWidget::Search()
 {
 	Rooms.Reset();
+	LastTarget = {};
 	Message = FText::GetEmpty();
 	Page = EPage::Searching;
 	SearchRequest = MakeUnique<FHALLANRoomSearch>();
@@ -37,19 +37,48 @@ void UHALLANRoomBrowserWidget::Search()
 
 void UHALLANRoomBrowserWidget::Poll()
 {
+	// A restored page can be constructed during LoadMap, before Slate has a focus path.
+	if (Controls.IsValidIndex(PendingFocusIndex))
+	{
+		if (Controls.ContainsByPredicate([](const auto& Control){ return Control->HasAnyUserFocus() || Control->HasFocusedDescendants(); }))
+		{
+			PendingFocusIndex = INDEX_NONE;
+		}
+		else { FocusControl(PendingFocusIndex); }
+	}
 	if (!SearchRequest || !SearchRequest->Poll(Rooms)) { return; }
 	SearchRequest.Reset();
 	Page = Rooms.IsEmpty() ? EPage::Empty : EPage::Results;
-	if (Rooms.Num() == 1) { Choose(Rooms[0].Id); }
-	else { DrawPage(); }
+	DrawPage();
+}
+
+void UHALLANRoomBrowserWidget::Restore(const FHALLANJoinAttempt& Attempt)
+{
+	Rooms = Attempt.Rooms;
+	LastTarget = Attempt.Target;
+	TypedAddress = LastTarget.Address;
+	Page = EPage::Results;
+	Message = FText::Format(LOCTEXT("JoinFailed", "{0}:{1}  ·  {2}"), FText::FromString(LastTarget.Address),
+		FText::AsNumber(LastTarget.Port, &FNumberFormattingOptions::DefaultNoGrouping()), Entry->GetEntryView().Message);
+	DrawPage();
 }
 
 void UHALLANRoomBrowserWidget::Choose(FGuid Id)
 {
 	const auto* Room = Rooms.FindByPredicate([&](const FHALLANRoom& Item){ return Item.Id == Id; });
+	if (Room) { Join(*Room); }
+}
+
+void UHALLANRoomBrowserWidget::RetryTarget()
+{
+	Join(LastTarget);
+}
+
+void UHALLANRoomBrowserWidget::Join(const FHALLANRoom& Target)
+{
 	auto* GI = GetGameInstance<UHALNetworkGameInstance>();
-	if (!Room || !GI || !Entry.IsValid()) { return; }
-	if (GI->JoinRoomEndpoint(Room->Address, Room->Port))
+	if (!GI || !Entry.IsValid()) { return; }
+	if (GI->JoinFromRoomBrowser(Target, Rooms))
 	{
 		Entry->CloseRoomBrowser();
 	}
@@ -62,6 +91,7 @@ void UHALLANRoomBrowserWidget::Choose(FGuid Id)
 
 void UHALLANRoomBrowserWidget::Manual()
 {
+	ManualReturnPage = Page;
 	SearchRequest.Reset();
 	Page = EPage::Manual;
 	Message = FText::GetEmpty();
@@ -76,12 +106,10 @@ void UHALLANRoomBrowserWidget::SubmitAddress()
 {
 	if (!Entry.IsValid() || !Address) { return; }
 	TypedAddress = Address->GetText().ToString();
-	if (Entry->JoinRoom(TypedAddress)) { Entry->CloseRoomBrowser(); }
-	else
-	{
-		Message = Entry->GetEntryView().Message;
-		DrawPage();
-	}
+	FHALLANRoom Target;
+	Target.Address = TypedAddress;
+	Target.Port = UHALNetworkGameInstance::MatchPort;
+	Join(Target);
 }
 
 void UHALLANRoomBrowserWidget::Back()
@@ -89,8 +117,14 @@ void UHALLANRoomBrowserWidget::Back()
 	if (Page == EPage::Manual)
 	{
 		if (Address) { TypedAddress = Address->GetText().ToString(); }
+		if (ManualReturnPage == EPage::Title)
+		{
+			if (Entry.IsValid()) { Entry->CloseRoomBrowser(true); }
+			return;
+		}
+		if (ManualReturnPage == EPage::Searching) { Search(); return; }
 		Message = FText::GetEmpty();
-		Page = Rooms.IsEmpty() ? EPage::Empty : EPage::Results;
+		Page = ManualReturnPage;
 		DrawPage();
 	}
 	else if (Entry.IsValid()) { Entry->CloseRoomBrowser(); }
@@ -118,6 +152,7 @@ void UHALLANRoomBrowserWidget::DrawPage()
 	FText Title;
 	switch (Page)
 	{
+	case EPage::Title: return;
 	case EPage::Searching: Title = LOCTEXT("Searching", "ルームを検索中…"); break;
 	case EPage::Empty: Title = LOCTEXT("NoRooms", "参加できるルームがありません"); break;
 	case EPage::Results: Title = LOCTEXT("Choose", "参加するルームを選択"); break;
@@ -129,17 +164,26 @@ void UHALLANRoomBrowserWidget::DrawPage()
 		Content->AddSlot().AutoHeight().Padding(0,0,0,10)
 			[SNew(STextBlock).Text(Message).AutoWrapText(true).ColorAndOpacity(FLinearColor(.99f,.75f,.48f))];
 	}
+	int32 FocusIndex = 0;
 	if (Page == EPage::Results)
 	{
+		if (LastTarget.Port && !LastTarget.Id.IsValid())
+		{
+			AddAction(LOCTEXT("RetryAddress", "同じ接続先に再試行"), FSimpleDelegate::CreateUObject(this, &ThisClass::RetryTarget));
+		}
 		for (const auto& Room : Rooms)
 		{
-			const FString Label = FString::Printf(TEXT("%s  ·  %s     %d / %d"), *Room.HostName, *Room.Id.ToString().Left(4), Room.Occupied, Room.Capacity);
+			if (LastTarget.Id == Room.Id) { FocusIndex = Controls.Num(); }
+			const FString Label = FString::Printf(TEXT("%s  ·  %s:%d     %d / %d"), *Room.HostName, *Room.Address, Room.Port, Room.Occupied, Room.Capacity);
 			AddAction(FText::FromString(Label), FSimpleDelegate::CreateUObject(this, &ThisClass::Choose, Room.Id));
 		}
 	}
 	if (Page == EPage::Results || Page == EPage::Empty)
 	{
 		AddAction(LOCTEXT("Retry", "再検索"), FSimpleDelegate::CreateUObject(this, &ThisClass::Search));
+	}
+	if (Page != EPage::Manual)
+	{
 		AddAction(LOCTEXT("Manual", "IP を手動入力"), FSimpleDelegate::CreateUObject(this, &ThisClass::Manual));
 	}
 	if (Page == EPage::Manual)
@@ -153,7 +197,8 @@ void UHALLANRoomBrowserWidget::DrawPage()
 	}
 	AddAction(LOCTEXT("Back", "戻る"), FSimpleDelegate::CreateUObject(this, &ThisClass::Back));
 	Scroll->ScrollToStart();
-	FocusControl(0);
+	PendingFocusIndex = FocusIndex;
+	FocusControl(FocusIndex);
 }
 
 void UHALLANRoomBrowserWidget::AddAction(const FText& Label, FSimpleDelegate Action)

@@ -15,6 +15,8 @@ class UNetDriver;
 class UHALFrontEndConfig;
 class UHALArcadeEntryWidget;
 class UHALPracticeRoomWidget;
+struct FHALLANRoom;
+struct FHALLANJoinAttempt;
 
 /** Local menu travel and connection feedback. Gameplay authority stays in the match GameMode. */
 UCLASS()
@@ -34,6 +36,8 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Network Menu")
 	bool JoinMatch(const FString& HostIPv4);
 	bool JoinRoomEndpoint(const FString& HostIPv4, uint16 Port);
+	bool JoinFromRoomBrowser(const FHALLANRoom& Target, const TArray<FHALLANRoom>& Rooms);
+	static constexpr uint16 MatchPort = 7777;
 
 	UFUNCTION(BlueprintPure, Category = "Network Menu")
 	FText GetConnectionMessage() const { return ConnectionMessage; }
@@ -85,9 +89,6 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Network Menu")
 	FString MatchMapPath = TEXT("/Game/Maps/MVPB_NetTest");
 
-	/** UE's default listen port for this milestone; Host and Join use the same fixed value. */
-	static constexpr int32 MatchPort = 7777;
-
 	UPROPERTY(meta=(DeprecatedProperty,DeprecationMessage="Use Entry Screen Class with HALArcadeEntryWidget as parent."))
 	TSubclassOf<UHALNetworkMenuWidget> MenuWidgetClass;
 
@@ -127,6 +128,7 @@ private:
 	UPROPERTY(Transient) TArray<TObjectPtr<class UTexture2D>> MatchResidentTextures;
 	bool bPracticeRoomActive = false, bReturningToEntry = false, bHasPassedInitialAttract = false;
 	bool bConnecting=false;
+	TSharedPtr<FHALLANJoinAttempt> BrowserJoinAttempt;
 	FString LastHostAddress=TEXT("127.0.0.1");
 	FString PracticeMapPath;
 	FTSTicker::FDelegateHandle ConnectionTicker;
