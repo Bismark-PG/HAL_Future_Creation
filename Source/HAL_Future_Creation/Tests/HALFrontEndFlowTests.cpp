@@ -1,6 +1,7 @@
 #if WITH_DEV_AUTOMATION_TESTS && !UE_BUILD_SHIPPING
 #include "Misc/AutomationTest.h"
 #include "../HALArcadeEntryWidget.h"
+#include "../HALLANRoomBrowserWidget.h"
 #include "../HALPracticeRoomWidget.h"
 #include "../HALNetworkGameInstance.h"
 #include "../HALPlayerController.h"
@@ -19,7 +20,15 @@
 #include "Misc/Paths.h"
 
 struct FHALFrontEndTestAccess
-{ static void Address(UHALArcadeEntryWidget* W,const TCHAR* Value) { W->Address->SetText(FText::FromString(Value)); } };
+{
+	static bool Empty(UHALArcadeEntryWidget* W) { return W->RoomBrowser && W->RoomBrowser->Page == UHALLANRoomBrowserWidget::EPage::Empty; }
+	static bool Address(UHALArcadeEntryWidget* W,const TCHAR* Value)
+	{
+		if (!W->RoomBrowser || !W->RoomBrowser->Address) { return false; }
+		W->RoomBrowser->Address->SetText(FText::FromString(Value));
+		return true;
+	}
+};
 namespace
 {
 	class FFrontEndFlow : public IAutomationLatentCommand
@@ -56,7 +65,9 @@ namespace
 			if (Step==1 && Entry)
 			{ Key(PC,EKeys::Enter); Test->TestFalse(TEXT("Real Slate Enter opens connections"),Entry->IsAttractPage()); Screenshot(TEXT("GF5_Connections.png")); Step=2; Next=Now+.6; return false; }
 			if (Step==2 && Entry)
-			{ Key(PC,EKeys::Down); FHALFrontEndTestAccess::Address(Entry,TEXT("not-an-address")); Key(PC,EKeys::Enter); if (!Test->TestTrue(TEXT("Focused address submits checked join"),GI->GetConnectionMessage().ToString().Contains(TEXT("IPv4")))) { return true; } Test->TestFalse(TEXT("Invalid join keeps entry usable"),GI->IsConnecting()); Screenshot(TEXT("GF5_InvalidAddress.png")); Step=11; Next=Now+.6; return false; }
+			{ Key(PC,EKeys::Down); Key(PC,EKeys::Enter); Step=13; return false; }
+			if (Step==13 && Entry && FHALFrontEndTestAccess::Empty(Entry))
+			{ Key(PC,EKeys::Down); Key(PC,EKeys::Enter); if (!Test->TestTrue(TEXT("Empty search offers manual address"),FHALFrontEndTestAccess::Address(Entry,TEXT("not-an-address")))) { return true; } Key(PC,EKeys::Enter); if (!Test->TestTrue(TEXT("Focused address submits checked join"),GI->GetConnectionMessage().ToString().Contains(TEXT("IPv4")))) { return true; } Test->TestFalse(TEXT("Invalid join keeps entry usable"),GI->IsConnecting()); Screenshot(TEXT("GF5_InvalidAddress.png")); Step=11; Next=Now+.6; return false; }
 			if (Step==11 && Entry)
 			{ FHALFrontEndTestAccess::Address(Entry,TEXT("127.0.0.1")); Key(PC,EKeys::Enter); if (!Test->TestTrue(TEXT("Valid join enters pending connection"),GI->IsConnecting())) { return true; } Step=12; Next=Now+.6; return false; }
 			if (Step==12 && Entry)

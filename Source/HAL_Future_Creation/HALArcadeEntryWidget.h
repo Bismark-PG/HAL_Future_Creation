@@ -4,7 +4,7 @@
 #include "HALFrontEndViewTypes.h"
 #include "HALArcadeEntryWidget.generated.h"
 
-class SEditableTextBox;
+class UHALLANRoomBrowserWidget;
 
 /** Native fallback is complete without Widget Blueprint or artwork. */
 UCLASS(Blueprintable)
@@ -20,7 +20,9 @@ public:
 	UFUNCTION(BlueprintPure, Category="UI|Entry") FHALEntryView GetEntryView() const;
 	UFUNCTION(BlueprintCallable, Category="UI|Entry") void OpenConnections();
 	UFUNCTION(BlueprintCallable, Category="UI|Entry") bool HostRoom();
+	UFUNCTION(BlueprintCallable, Category="UI|Entry") bool SearchLocalRooms();
 	UFUNCTION(BlueprintCallable, Category="UI|Entry") bool JoinRoom(const FString& HostIPv4);
+	void CloseRoomBrowser();
 	UFUNCTION(BlueprintCallable, Category="UI|Entry") void CancelConnection();
 	UFUNCTION(BlueprintNativeEvent, Category="UI|Entry") void ReceiveEntryView(const FHALEntryView& View);
 	virtual void ReceiveEntryView_Implementation(const FHALEntryView& View) {}
@@ -28,11 +30,10 @@ private:
 	friend struct FHALFrontEndTestAccess;
 	void PublishEntryView();
 	void RefreshEntry();
-	void Join();
 	bool bAttract=true,bLastBusy=false,bSkipAttractTransition=false;
 	bool bHasPublishedView=false;
 	UPROPERTY(Transient) FHALEntryView PublishedView;
-	TSharedPtr<SEditableTextBox> Address;
+	UPROPERTY(Transient) TObjectPtr<UHALLANRoomBrowserWidget> RoomBrowser;
 	FSlateBrush BackgroundBrush,LogoBrush;
 	FTimerHandle RefreshTimer;
 };

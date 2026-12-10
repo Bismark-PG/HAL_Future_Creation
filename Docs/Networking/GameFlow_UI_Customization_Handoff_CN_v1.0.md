@@ -51,7 +51,7 @@ Pause 可以继承自定义 Room WBP，也可以直接继承 `HALPracticeRoomWid
 | 内容 | 配置位置／说明 |
 |---|---|
 | 当前项目使用哪个 GameInstance | Project Settings → Maps & Modes → Game Instance Class；现有工程配置为 `BP_MVPB_NetworkGameInstance` |
-| 入口地图 | GI → Network Menu → Entry Map Path；现有流程使用 `/Game/Maps/MVPB_NetEntry` |
+| 正式入口地图 | 项目默认地图与正式 GI 的 Entry Map Path 使用 `/Game/Maps/GameScene/M_MainEntry` |
 | Host 创建房间后进入哪里 | GI → Network Menu → Match Map Path；完整 GF 流程应进入 `/Game/Maps/MVPB_PracticeRoom`，不要因字段名 Match 就改成正式比赛图 |
 | Host 开始后的正式比赛图 | 实际房间 GameMode 的 Room Config DA → Round Travel → Match Map；现有正式流程为 `MVPB_Match` |
 | 品牌与原生主题 | GI → Front End → Front End Config，类型 `HALFrontEndConfig`，见第 7 节 |
@@ -68,7 +68,7 @@ Pause 可以继承自定义 Room WBP，也可以直接继承 `HALPracticeRoomWid
 | 界面 | 玩家在这里做什么 | 所属顶层 Widget／显示依据 | 主要内容与操作 |
 |---|---|---|---|
 | 街机待机页 | 看标题／宣传，开始操作 | Entry；`bAttract=true` | 开始按钮调用 `Open Connections` |
-| 创建／加入页 | 创建 Listen 房间或输入 Host IPv4 | Entry；`bAttract=false` | 创建、地址输入、加入、返回；`Message` 显示错误原因 |
+| 创建／加入页 | 创建 Listen 房间或搜索同一局域网的房间 | Entry；`bAttract=false` | 搜到一间自动加入，多间可按主机名、房间短码和人数选择。空列表提供再搜索和手动 IPv4 |
 | 连接中／连接失败 | 等待结果、取消或重试 | Entry；`bConnecting` 与 `Message` | 连接中禁用重复请求，显示取消；失败后保留可重试入口，无独立 Error Screen 配置槽 |
 | 房间与选车页 | 查看四席位、选择车型、确认进入练习 | Room；通常 `Phase=Open` 且 `LocalPhase=Selecting`；`PreparingAvatar` 显示车辆准备中 | 车型卡片、静态预览、确认、状态文字；按 `bCan…` 启用按钮 |
 | 练习 HUD／等待 Host | 已确认者驾驶练习，等待开赛 | Room；`Phase=Open`、`LocalPhase=Ready`，驾驶时 `bMenuVisible=false` | 本人编号／颜色、房间人数、操作提示；练习不扣血；Host 在菜单中满足条件后开始 |
@@ -97,7 +97,7 @@ Pause 可以继承自定义 Room WBP，也可以直接继承 `HALPracticeRoomWid
 5. Event Construct 可读取一次继承的 **Get Entry View／Get Room View** 初始化；之后由 Receive 事件更新。初期数据可能尚未复制到达，要显示等待占位。
 6. 连接按钮 OnClicked 到第 6 节的继承函数。Button 的 Is Enabled 跟随 View 能力字段。切换可交互面板后调用 **Set Menu Focus Target**，指定当前页有效按钮。
 7. Compile／Save 新 WBP。打开第 2 节的 GI，在三个 Screens 槽中指派 WBP，Compile／Save GI。先只配置 Entry，验证后配置 Room，最后按需增加 Pause。
-8. 从 **MVPB_NetEntry** 新开会话验证。顶层页面由 C++ 创建、加入视口与销毁，团队不需要在 Level Blueprint 再 Create Widget／Add To Viewport。
+8. 从 **M_MainEntry** 新开会话验证。顶层页面由 C++ 创建、加入视口与销毁。
 
 WBP 的子面板／卡片可以继承普通 UserWidget，由父界面传显示数据、子控件通过本地事件通知父界面。比如车型卡片只回传 `VehicleId`，由 Room 根调用 `Select Vehicle By Id`。不用让每张卡片直接找 GameMode、创建车辆或请求网络旅行。
 
@@ -107,12 +107,13 @@ WBP 的子面板／卡片可以继承普通 UserWidget，由父界面传显示�
 
 ```text
 JoinButton.OnClicked
-  → AddressInput.GetText → ToString
-  → 继承的 Join Room(HostIPv4)
+  → Search Local Rooms
+  → 等待 1.8 秒收集可加入的房间
+  → 一间自动连接，多间打开列表，零间提供再搜索和手动输入
 
 Receive Entry View(View)
   → MessageText.SetText(View.Message)
-  → Host／Join／地址输入：Enabled = !View.bConnecting
+  → Host／Join：Enabled = !View.bConnecting
   → CancelButton：连接中显示
 ```
 
@@ -190,7 +191,8 @@ Playing 中此列表由服务器更新；Results 后结果锁定。返准备房�
 |---|---|---|
 | 入口开始 | `Open Connections` | 切到创建／加入表单 |
 | 创建房间 | `Host Room` | 非 Connecting 时可点 |
-| 加入房间 | `Join Room` | 传纯数字 IPv4 字符串；不附 `:7777`、地图或控制台命令 |
+| 搜索房间 | `Search Local Rooms` | 标题页加入按钮调用。搜索期间可返回，列表支持鼠标、方向键和手柄 |
+| 手动加入 | `Join Room` | 搜索面板的手动入口传数字 IPv4，使用默认游戏端口 7777 |
 | 取消连接 | `Cancel Connection` | 连接进行中 |
 | 车型上一项／下一项 | `Cycle Vehicle` | Direction = −1／1；`bCanSelect` |
 | 指定车型卡片 | `Select Vehicle By Id` | 当前目录的 VehicleId；`bCanSelect` |
@@ -227,7 +229,7 @@ Playing 中此列表由服务器更新；Results 后结果锁定。返准备房�
 ## 8. 焦点、输入和生命周期约定
 
 - Button 保持 Is Focusable；使用 UMG 原生 Navigation 配置上下左右／Tab／手柄导航。自定义 Designer 中，C++ 不代替你生成完整焦点路径。
-- IPv4 输入框的 On Text Committed 可在 Commit Method 为 On Enter 时调用 Join Room。加入按钮与文本 Enter 共用一个本地表现函数即可，避免重复请求。
+- 搜索面板处理重试、列表选择和手动输入。手动页的回车与「参加」使用同一连接入口；返回保留上一页结果。
 - 切 WidgetSwitcher 页面后更新 Set Menu Focus Target。不要在每次倒计时通知中强行设置焦点，或持续将地址输入覆盖为 LastHostAddress。
 - Esc／手柄B／Start 的返回语义由父类处理。自制二级面板可先在 On Preview Key Down 关闭自己并返回 Handled；未处理的键返回 Unhandled，继续父类逻辑。通用返回不等于退出整个房间。
 - 练习／Playing 打开独立 Pause 时可能重建顶层实例；关闭后重新创建／切回 Room。选车结果、比赛状态不得只存在 WBP 内。观战时可能没有当前 Pawn，所有 Pawn／组件访问先判有效。
@@ -258,7 +260,7 @@ Playing 中此列表由服务器更新；Results 后结果锁定。返准备房�
 - [ ] 开始后加入被拒、房满被拒；超长名字、窄屏／窗口缩放、子面板返回、焦点与装饰层命中正常。
 - [ ] 打包后新WBP、图片及软引用资源都可加载；独立进程／真实多机复验。
 
-一机完整菜单验收要启动两个独立游戏进程，**两者都从Entry开始**：第一端点击创建，第二端输入127.0.0.1加入。多机改填Host的实际IPv4。PIE自动加入或直接打开旧NetTest可辅助局部测试，但不代替入口到结算的完整流程。新建WBP的手工接线与素材没有在本文编写时进行引擎实测。
+展出联测时四端都从正式标题页开始，一端选「ルームを作成」，其余三端选「ルームに参加」。同一 IPv4 局域网的发现包使用 UDP 47777，游戏使用主机实际监听端口（默认 UDP 7777）。手动直连可在发现包被隔离时使用。仅开放、尚有空位的兼容练习房可被发现，最终入房由主机复核。
 
 ## 10. 提交与后续查阅
 

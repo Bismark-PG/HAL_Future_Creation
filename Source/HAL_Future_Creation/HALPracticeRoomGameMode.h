@@ -12,6 +12,7 @@ class HAL_FUTURE_CREATION_API AHALPracticeRoomGameMode : public AHALMatchGameMod
 	GENERATED_BODY()
 public:
 	AHALPracticeRoomGameMode();
+	virtual void StartPlay() override;
 	virtual void InitGame(const FString& MapName, const FString& Options, FString& Error) override;
 	virtual void InitGameState() override;
 	virtual void PostLogin(APlayerController* Player) override;
@@ -47,6 +48,9 @@ private:
 	/** Scoped to UE's actual seamless callback, never inferred from the World lifetime. */
 	bool bHandlingSeamlessPlayer=false;
 	FTimerHandle RoundBarrierTimer;
+	TSharedPtr<class FHALLANRoomBeacon> LANBeacon;
+	FTimerHandle LANBeaconTimer;
+	void AnswerLANSearches();
 	bool bReturningToEntry = false;
 	bool bAllowTestRoundEnd = false;
 	void BeginMatchRules();

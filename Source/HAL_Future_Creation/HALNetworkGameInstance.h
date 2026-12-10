@@ -33,6 +33,7 @@ public:
 	/** Accepts a numeric IPv4 address only; the configured port is appended internally. */
 	UFUNCTION(BlueprintCallable, Category = "Network Menu")
 	bool JoinMatch(const FString& HostIPv4);
+	bool JoinRoomEndpoint(const FString& HostIPv4, uint16 Port);
 
 	UFUNCTION(BlueprintPure, Category = "Network Menu")
 	FText GetConnectionMessage() const { return ConnectionMessage; }

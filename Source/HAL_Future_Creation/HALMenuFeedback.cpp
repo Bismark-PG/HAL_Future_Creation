@@ -2,7 +2,7 @@
 FText HALMenuFeedback::Connection(const FText& Detail)
 {
 	const FString S=Detail.ToString();
-	if (S.IsEmpty()) { return FText::FromString(TEXT("Create a room, or enter the host's IPv4 address to join.")); }
+	if (S.IsEmpty()) { return FText::FromString(TEXT("Create a room or search for rooms on the local network.")); }
 	if (S.Contains(TEXT("Connecting to")) || S.Contains(TEXT("Opening Listen"))) { return FText::FromString(TEXT("Connecting to your room...")); }
 	if (S.Contains(TEXT("started")) || S.Contains(TEXT("locked"))) { return FText::FromString(TEXT("This match has already started. Join the next round.")); }
 	if (S.Contains(TEXT("full"))) { return FText::FromString(TEXT("This room is full. Choose another host or create a room.")); }

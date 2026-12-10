@@ -1,4 +1,5 @@
 #include "HALPracticeRoomGameMode.h"
+#include "HALLANRoomDiscovery.h"
 #include "HALMatchGameState.h"
 #include "HALRoomComponent.h"
 #include "HALRoomConfig.h"
@@ -66,6 +67,28 @@ void AHALPracticeRoomGameMode::InitGameState()
 	{
 		GetGameState<AHALMatchGameState>()->GetRoom()->RestoreTravel(Travel);
 		if (bRoundWorld) { GetWorldTimerManager().SetTimer(RoundBarrierTimer,this,&ThisClass::PollRoundBarrier,.1f,true); }
+	}
+}
+void AHALPracticeRoomGameMode::StartPlay()
+{
+	Super::StartPlay();
+	if (GetNetMode() != NM_ListenServer || bRoundWorld || !RoomConfig) { return; }
+	LANBeacon = MakeShared<FHALLANRoomBeacon>();
+	if (LANBeacon->Open())
+	{
+		GetWorldTimerManager().SetTimer(LANBeaconTimer, this, &ThisClass::AnswerLANSearches, .1f, true);
+	}
+	else
+	{
+		UE_LOG(LogTemp, Warning, TEXT("LAN room discovery could not bind its UDP socket; direct IP join is available."));
+		LANBeacon.Reset();
+	}
+}
+void AHALPracticeRoomGameMode::AnswerLANSearches()
+{
+	if (const auto* State = GetGameState<AHALMatchGameState>(); State && !bTravelDeparting && !bReturningToEntry)
+	{
+		LANBeacon->Answer(*State->GetRoom());
 	}
 }
 void AHALPracticeRoomGameMode::SetSelectionView(AHALPlayerController* PC)

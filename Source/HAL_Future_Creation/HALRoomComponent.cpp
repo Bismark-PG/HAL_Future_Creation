@@ -48,7 +48,7 @@ void UHALRoomComponent::OnRep_Data()
 }
 void UHALRoomComponent::Publish() { ++Data.Revision; OnRep_Data(); GetOwner()->ForceNetUpdate(); }
 bool UHALRoomComponent::CanAdmitPlayer() const
-{ return Data.Phase == EHALRoomPhase::Open && Data.Members.Num()+PendingTravelSeats.Num() < Data.Rules.MaximumPlayers(); }
+{ return Data.Phase == EHALRoomPhase::Open && GetOccupiedSeatCount() < Data.Rules.MaximumPlayers(); }
 EHALRoomResult UHALRoomComponent::Initialize(UHALRoomConfig* Config)
 {
 	if (!GetOwner()->HasAuthority()) { return EHALRoomResult::NotAuthority; }

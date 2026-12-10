@@ -1,4 +1,5 @@
 #include "HALArcadeEntryWidget.h"
+#include "HALLANRoomBrowserWidget.h"
 #include "HALArcadeStyle.h"
 #include "HALFrontEndConfig.h"
 #include "HALNetworkGameInstance.h"
@@ -9,7 +10,6 @@
 #include "Widgets/SOverlay.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Images/SImage.h"
-#include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SScaleBox.h"
@@ -39,16 +39,39 @@ bool UHALArcadeEntryWidget::JoinRoom(const FString& HostIPv4)
 { auto* GI=GetGameInstance<UHALNetworkGameInstance>(); const bool Result=GI && GI->JoinMatch(HostIPv4); PublishEntryView(); return Result; }
 void UHALArcadeEntryWidget::CancelConnection()
 { if (auto* GI=GetGameInstance<UHALNetworkGameInstance>()) { GI->CancelConnection(); } }
-void UHALArcadeEntryWidget::Join()
-{ if (Address) { JoinRoom(Address->GetText().ToString()); } }
+bool UHALArcadeEntryWidget::SearchLocalRooms()
+{
+	const auto* GI = GetGameInstance<UHALNetworkGameInstance>();
+	if (bAttract || RoomBrowser || !GI || GI->IsConnecting() || !GetOwningPlayer()) { return false; }
+	RoomBrowser = CreateWidget<UHALLANRoomBrowserWidget>(GetOwningPlayer(), UHALLANRoomBrowserWidget::StaticClass());
+	if (!RoomBrowser) { return false; }
+	SetIsEnabled(false);
+	RoomBrowser->Open(*this);
+	return true;
+}
+void UHALArcadeEntryWidget::CloseRoomBrowser()
+{
+	if (!RoomBrowser) { return; }
+	RoomBrowser->RemoveFromParent();
+	RoomBrowser = nullptr;
+	SetIsEnabled(true);
+	PublishEntryView();
+	if (const auto* GI = GetGameInstance<UHALNetworkGameInstance>(); GI && !GI->IsConnecting())
+	{
+		SetMenuFocusTarget(GetWidgetFromName(TEXT("JoinButton")));
+		FocusMenu();
+	}
+}
 void UHALArcadeEntryWidget::BackMenu()
 {
+	if (RoomBrowser) { RoomBrowser->Back(); return; }
 	if (auto* GI=GetGameInstance<UHALNetworkGameInstance>(); GI && GI->IsConnecting()) { GI->CancelConnection(); return; }
 	bSkipAttractTransition=false; bAttract=!bAttract; PublishEntryView(); FocusMenu();
 }
 void UHALArcadeEntryWidget::RefreshEntry()
 {
 	const auto* GI=GetGameInstance<UHALNetworkGameInstance>(); if (!GI) { return; }
+	if (RoomBrowser) { RoomBrowser->Poll(); return; }
 	const bool Busy=GI->IsConnecting();
 	PublishEntryView();
 	if (bLastBusy!=Busy || !IsMenuControlFocused()) { bLastBusy=Busy; FocusMenu(); }
@@ -66,7 +89,8 @@ void UHALArcadeEntryWidget::NativeConstruct()
 void UHALArcadeEntryWidget::NativeDestruct()
 {
 	if (GetWorld()) { GetWorld()->GetTimerManager().ClearTimer(RefreshTimer); }
-	bHasPublishedView=false; bSkipAttractTransition=false; PublishedView={}; ResetMenuControls(); Address.Reset(); Super::NativeDestruct();
+	if (RoomBrowser) { RoomBrowser->RemoveFromParent(); RoomBrowser=nullptr; SetIsEnabled(true); }
+	bHasPublishedView=false; bSkipAttractTransition=false; PublishedView={}; ResetMenuControls(); Super::NativeDestruct();
 }
 TSharedRef<SWidget> UHALArcadeEntryWidget::RebuildWidget()
 {
@@ -83,11 +107,7 @@ TSharedRef<SWidget> UHALArcadeEntryWidget::RebuildWidget()
 	RegisterMenuControl(Continue,FSimpleDelegate::CreateUObject(this,&ThisClass::OpenConnections));
 	auto HostAction=FSimpleDelegate::CreateWeakLambda(this,[this]{ HostRoom(); });
 	auto Host=HALArcade::Button(TEXT("CREATE ROOM"),HostAction); Host->SetVisibility(TAttribute<EVisibility>::CreateLambda(IdleVisibility)); RegisterMenuControl(Host,HostAction);
-	SAssignNew(Address,SEditableTextBox).HintText(FText::FromString(TEXT("HOST IPv4 ADDRESS"))).Text(FText::FromString(GI?GI->GetLastHostAddress():TEXT("127.0.0.1")))
-		.Font(FCoreStyle::GetDefaultFontStyle("Regular",21)).Padding(FMargin(12)).SelectAllTextWhenFocused(true)
-		.Visibility_Lambda(IdleVisibility);
-	RegisterMenuControl(Address.ToSharedRef(),FSimpleDelegate::CreateUObject(this,&ThisClass::Join));
-	auto JoinAction=FSimpleDelegate::CreateUObject(this,&ThisClass::Join);
+	auto JoinAction=FSimpleDelegate::CreateWeakLambda(this,[this]{ SearchLocalRooms(); });
 	auto JoinButton=HALArcade::Button(TEXT("JOIN ROOM"),JoinAction); JoinButton->SetVisibility(TAttribute<EVisibility>::CreateLambda(IdleVisibility)); RegisterMenuControl(JoinButton,JoinAction);
 	auto BackAction=FSimpleDelegate::CreateUObject(this,&ThisClass::BackMenu);
 	auto Back=HALArcade::Button(TEXT("BACK"),BackAction); Back->SetVisibility(TAttribute<EVisibility>::CreateLambda(IdleVisibility)); RegisterMenuControl(Back,BackAction);
@@ -114,7 +134,6 @@ TSharedRef<SWidget> UHALArcadeEntryWidget::RebuildWidget()
 		+SVerticalBox::Slot().AutoHeight().Padding(0,0,0,24)[HALArcade::Text(TEXT("ENTER THE ARENA"),25)]
 		+SVerticalBox::Slot().AutoHeight().Padding(0,10)[Continue]
 		+SVerticalBox::Slot().AutoHeight().Padding(0,8)[Host]
-		+SVerticalBox::Slot().AutoHeight().Padding(0,8)[Address.ToSharedRef()]
 		+SVerticalBox::Slot().AutoHeight().Padding(0,8)[JoinButton]
 		+SVerticalBox::Slot().AutoHeight().Padding(0,8)[Back]
 		+SVerticalBox::Slot().AutoHeight().Padding(0,8)[Cancel]

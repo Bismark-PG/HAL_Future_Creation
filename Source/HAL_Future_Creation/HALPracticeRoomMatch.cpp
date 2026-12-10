@@ -241,4 +241,9 @@ void AHALPracticeRoomGameMode::StopMatchRules()
 	MatchWatches.Reset(); ActiveMatch={}; MatchFlow.Invalidate(); FeverDebugOverride.Reset();
 }
 void AHALPracticeRoomGameMode::EndPlay(const EEndPlayReason::Type Reason)
-{ StopMatchRules(); Super::EndPlay(Reason); }
+{
+	GetWorldTimerManager().ClearTimer(LANBeaconTimer);
+	LANBeacon.Reset();
+	StopMatchRules();
+	Super::EndPlay(Reason);
+}

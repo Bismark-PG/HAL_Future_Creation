@@ -79,9 +79,23 @@ bool UHALNetworkGameInstance::HostMatch()
 
 bool UHALNetworkGameInstance::JoinMatch(const FString& HostIPv4)
 {
+	return JoinRoomEndpoint(HostIPv4, MatchPort);
+}
+
+bool UHALNetworkGameInstance::JoinRoomEndpoint(const FString& HostIPv4, const uint16 Port)
+{
 	if (bConnecting || bReturningToEntry || bPracticeRoomActive) { return false; }
 	FIPv4Address Address;
-	if (!FIPv4Address::Parse(HostIPv4.TrimStartAndEnd(), Address))
+	const FString Host = HostIPv4.TrimStartAndEnd();
+	TArray<FString> Octets;
+	Host.ParseIntoArray(Octets, TEXT("."), false);
+	const bool bNumeric = Octets.Num() == 4 && !Octets.ContainsByPredicate([](const FString& Part)
+	{
+		if (Part.IsEmpty() || Part.Len() > 3) { return true; }
+		for (TCHAR C : Part) { if (C < '0' || C > '9') { return true; } }
+		return false;
+	});
+	if (!Port || !bNumeric || !FIPv4Address::Parse(Host, Address))
 	{
 		SetConnectionMessage(TEXT("Enter a numeric host IPv4 address, such as 192.168.1.10."));
 		return false;
@@ -94,7 +108,7 @@ bool UHALNetworkGameInstance::JoinMatch(const FString& HostIPv4)
 		return false;
 	}
 
-	SetConnectionMessage(FString::Printf(TEXT("Connecting to %s:%d..."), *Address.ToString(), MatchPort));
+	SetConnectionMessage(FString::Printf(TEXT("Connecting to %s:%d..."), *Address.ToString(), Port));
 	LastHostAddress=Address.ToString(); bConnecting=true; bHasPassedInitialAttract=true;
 	const float Timeout=GetFrontEndConfig()->ConnectionTimeoutSeconds;
 	const double Deadline=FPlatformTime::Seconds()+(FMath::IsFinite(Timeout)?FMath::Clamp(Timeout,5.f,120.f):30.f);
@@ -104,7 +118,7 @@ bool UHALNetworkGameInstance::JoinMatch(const FString& HostIPv4)
 		if (FPlatformTime::Seconds()<Deadline) { return true; }
 		ReturnToEntry(FText::FromString(TEXT("Could not reach the room. Check the host address and try again."))); return false;
 	}),.25f);
-	LocalController->ClientTravel(FString::Printf(TEXT("%s:%d"), *Address.ToString(), MatchPort), TRAVEL_Absolute);
+	LocalController->ClientTravel(FString::Printf(TEXT("%s:%d"), *Address.ToString(), Port), TRAVEL_Absolute);
 	return true;
 }
 
