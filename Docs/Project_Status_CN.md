@@ -1,5 +1,11 @@
 # HAL Future Creation：项目状态与接续入口
 
+**2026-12-10　頂部血量條淘汰提示（代碼完成、編譯通過，實機待驗）。** 玩家被淘汰時，所有人畫面上方該玩家的血量條由桃紅色塊從左下往右上掃過覆蓋，接著彈出 `ELIMINATED`，保留到該局結束。配色與字型沿用開場倒數。`WBP_GF_PlayerStatusRow` 的父類別改為 `HALPlayerStatusRowWidget`，`SetPlayerData` 結尾新增 `SetStatusPlayer(InNumber)` 呼叫，並設定 `BannerFont`。[行為與參數](Presentation/Match_Countdown_HUD_CN.md#player-status-eliminated-20261210)
+
+- UE 5.8 Editor 編譯、血量條藍圖編譯，以及淘汰覆蓋的 2 項新測試均通過。
+- 正式血量條離屏渲染通過：掃入時先蓋左下，完成後整列覆蓋。GF7 9 項與 Fever HUD 渲染回歸通過。
+- 實際比賽中多人淘汰的畫面、最後一擊慢動作期間的播放尚待實機驗證。
+
 **2026-12-10　地图加载三角形动态背景已接入。** 保留原紫色与 MAP LOADING 文字动画，新增固定三角网格的缓慢随机提亮及 60 秒无缝循环。[背景与参数](Presentation/Match_Countdown_HUD_CN.md#loading-triangle-grid-20261210)
 
 - Editor 编译、17 项文字／UI 回归及背景循环验证通过。

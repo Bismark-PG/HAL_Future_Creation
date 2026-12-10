@@ -1,5 +1,15 @@
 # 正式比赛倒计时 HUD
 
+<a id="player-status-eliminated-20261210"></a>
+
+## 頂部血量條淘汰提示
+
+玩家被伺服器判定為淘汰（`EHALRoundLife::Eliminated`）時，所有人畫面上方該玩家的血量條會被桃紅色塊從左下往右上掃過蓋住，接著彈出白色 `ELIMINATED` 字樣。色塊與字樣保留到該局結束。配色和字型沿用開場倒數：桃紅 `#FF0A8C`、BarlowCondensed-Bold。結束整場比賽的最後一擊同樣會播放。中途加入或 HUD 重建時，已淘汰的玩家直接顯示最終覆蓋，不重播動畫。離開比賽（`Forfeited`）不顯示此提示。
+
+- `WBP_GF_PlayerStatusRow` 的父類別改為 C++ `HALPlayerStatusRowWidget`。其 `SetPlayerData` 結尾呼叫 `SetStatusPlayer(InNumber)`，由 C++ 讀取所屬 HUD 的房間資料並繪製覆蓋層。只讀取比賽狀態，不修改任何規則或 HP。
+- 可在該 WBP 的 Class Defaults → **Match|HUD|Elimination** 調整：字樣、字型、色塊／亮邊／文字顏色、掃入時間（預設 0.45 秒）、前緣傾斜、亮邊寬度、文字延遲與彈出時間、文字高度比例及整列暗化程度。勾選 `bPreviewEliminated` 可在 Designer 預覽最終樣子。
+- 動畫以真實時間計算，不受最後一擊慢動作影響；只在動畫期間要求重繪，不新增 Tick。
+
 <a id="loading-triangle-grid-20261210"></a>
 
 ## 地图加载三角形动态背景
