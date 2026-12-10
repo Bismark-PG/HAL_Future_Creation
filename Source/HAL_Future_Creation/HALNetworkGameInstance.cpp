@@ -29,6 +29,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogHALNetworkMenu, Log, All);
 void UHALNetworkGameInstance::Init()
 {
 	Super::Init();
+	RegisterTravelLoadingMovie();
 	if (GEngine)
 	{
 		GEngine->OnNetworkFailure().AddUObject(this, &UHALNetworkGameInstance::OnNetworkFailure);
@@ -40,6 +41,7 @@ void UHALNetworkGameInstance::Shutdown()
 {
 	ResetMatchResources();
 	FinishConnection(); EndTravelPresentation();
+	UnregisterTravelLoadingMovie();
 	if (GEngine)
 	{
 		GEngine->OnNetworkFailure().RemoveAll(this);

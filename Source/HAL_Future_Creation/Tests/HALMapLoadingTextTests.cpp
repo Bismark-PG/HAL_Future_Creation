@@ -2,11 +2,18 @@
 #include "Misc/AutomationTest.h"
 #include "../HALMapLoadingTextWidget.h"
 #include "../HALGameFlowWidgets.h"
+#include "../HALMatchGameState.h"
+#include "../HALPlayerController.h"
+#include "../HALPlayerState.h"
+#include "../HALRoomComponent.h"
+#include "../HALVehicleCatalog.h"
+#include "HALWidgetExtensionTestAccess.h"
 #include "AssetCompilingManager.h"
 #include "Animation/MovieScene2DTransformSection.h"
 #include "Animation/MovieScene2DTransformTrack.h"
 #include "Animation/WidgetAnimation.h"
 #include "Blueprint/WidgetTree.h"
+#include "Blueprint/WidgetBlueprintGeneratedClass.h"
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
 #include "Components/Image.h"
@@ -23,6 +30,11 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialExpressionScalarParameter.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "MoviePlayer.h"
+#include "HAL/PlatformTime.h"
+#include "Misc/ScopeLock.h"
+#include "RHICommandList.h"
+#include "Slate/SlateViewportProvider.h"
 #include "MaterialShared.h"
 #include "MovieScene.h"
 #include "Misc/FileHelper.h"
@@ -36,6 +48,7 @@
 #include "UObject/UnrealType.h"
 #include "Widgets/Images/SImage.h"
 #include <limits>
+#include <atomic>
 
 struct FHALMapLoadingTextTestAccess
 {
@@ -66,6 +79,8 @@ struct FHALMapLoadingTextTestAccess
 	static FWidgetTransform FinalTransform(UHALMapLoadingTextWidget* W) { return W->LoadingFinalTransform; }
 	static void FadeTiming(UHALMapLoadingTextWidget* W,float Hold,float Fade)
 	{ W->CompletedHoldSeconds=Hold; W->FadeOutSeconds=Fade; }
+	static float Hold(UHALMapLoadingTextWidget* W) { return W->CompletedHoldSeconds; }
+	static void Hold(UHALMapLoadingTextWidget* W,float Seconds) { W->CompletedHoldSeconds=Seconds; }
 	static void Progress(UHALMapLoadingTextWidget* W,float Value) { W->SetRevealProgress(Value); }
 	static void Finish(UHALMapLoadingTextWidget* W)
 	{ W->bRequestedActive=true; W->OnAnimationFinished_Implementation(W->PlaybackAnimation); }
@@ -243,6 +258,9 @@ bool FHALMapLoadingSavedWidgetTest::RunTest(const FString&)
 	{
 		TStrongObjectPtr<UHALGameFlowScreenWidget> Screen(CreateWidget<UHALGameFlowScreenWidget>(GI.Get(),Class));
 		TSharedPtr<SWidget> Slate=Screen->TakeWidget();
+		// This test measures text coverage. Hold the independently animated background at one frame.
+		if (auto* Background=Cast<UImage>(Screen->GetWidgetFromName(TEXT("IMG_Background"))))
+		{ if (auto* MID=Background->GetDynamicMaterial()) { MID->SetScalarParameterValue(TEXT("UsePreviewTime"),1); MID->SetScalarParameterValue(TEXT("PreviewTime"),0); } }
 		auto* Child=Cast<UHALMapLoadingTextWidget>(Screen->GetWidgetFromName(TEXT("WBP_MapLoadingText")));
 		auto* Legacy=Screen->GetWidgetFromName(TEXT("MapLoadingText"));
 		if (TestNotNull(TEXT("The saved screen contains the native loading child"),Child)
@@ -348,7 +366,7 @@ bool FHALMapLoadingSavedWidgetTest::RunTest(const FString&)
 				TestTrue(TEXT("The saved child reaches half opacity"),FMath::IsNearlyEqual(Child->GetRenderOpacity(),.5f,.01f));
 				Child->PlayAnimation(Animation,2.48f,1,EUMGSequencePlayMode::Forward,1.f,false); Child->FlushAnimations();
 				Render({1920,1080},TEXT("Fade_End.png"));
-				TestEqual(TEXT("Fading removes all text while preserving the original background"),Contrast(LastPixels),uint64(0));
+					TestEqual(TEXT("Fading removes all text while preserving the independent background"),Contrast(LastPixels),uint64(0));
 				TestTrue(TEXT("The saved child ends fully transparent"),Child->GetRenderOpacity()<.001f);
 				TestEqual(TEXT("The loading page keeps its original opacity"),Screen->GetRenderOpacity(),1.f);
 				Screen->PresentView(View);
@@ -372,4 +390,199 @@ bool FHALMapLoadingSavedWidgetTest::RunTest(const FString&)
 	GI->Shutdown(); World->DestroyWorld(false); GEngine->DestroyWorldContext(World);
 	return true;
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALLoadingTriangleRenderTest,"HAL.FutureCreation.GameFlow.LoadingTriangleGrid.RenderAndLoop",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FHALLoadingTriangleRenderTest::RunTest(const FString&)
+{
+	if (!FSlateApplication::IsInitialized() || GUsingNullRHI) { AddError(TEXT("An initialized RHI is required")); return false; }
+	auto* Parent=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/UI/Materials/LoadingTriangleGrid/MI_UI_Loading_TriangleGrid.MI_UI_Loading_TriangleGrid"));
+	if (!TestNotNull(TEXT("The authored instance loads"),Parent)) { return false; }
+	FAssetCompilingManager::Get().FinishAllCompilation();
+	if (GShaderCompilingManager) { GShaderCompilingManager->FinishAllCompilation(); }
+	TStrongObjectPtr<UMaterialInstanceDynamic> Material(UMaterialInstanceDynamic::Create(Parent,GetTransientPackage()));
+	Material->SetScalarParameterValue(TEXT("UsePreviewTime"),1);
+	FSlateBrush Brush; Brush.SetResourceObject(Material.Get()); Brush.DrawAs=ESlateBrushDrawType::Image;
+	FWidgetRenderer Renderer(true,true);
+	const FString Directory=FPaths::ProjectSavedDir()/TEXT("Diagnostics/LoadingTriangleGrid_20261210/Render");
+	IFileManager::Get().MakeDirectory(*Directory,true);
+	const auto Render=[&](FIntPoint Size,float Time,const TCHAR* Name)
+	{
+		Material->SetScalarParameterValue(TEXT("PreviewTime"),Time);
+		TStrongObjectPtr<UTextureRenderTarget2D> Target(Renderer.DrawWidget(SNew(SImage).Image(&Brush),FVector2D(Size)));
+		FlushRenderingCommands(); TArray<FColor> Pixels; FReadSurfaceDataFlags Flags; Flags.SetLinearToGamma(false);
+		TestTrue(TEXT("GPU readback succeeds"),Target->GameThread_GetRenderTargetResource()->ReadPixels(Pixels,Flags));
+		if (Name)
+		{ TArray64<uint8> PNG; FImageUtils::PNGCompressImageArray(Size.X,Size.Y,Pixels,PNG); FFileHelper::SaveArrayToFile(PNG,*(Directory/Name)); }
+		return Pixels;
+	};
+	const auto A=Render({1920,1080},.375f,TEXT("TriangleGrid_1920x1080.png"));
+	const auto Loop=Render({1920,1080},60.375f,nullptr);
+	const auto B=Render({1920,1080},3.375f,nullptr);
+	TestTrue(TEXT("60 seconds reproduces the exact GPU frame"),A==Loop);
+	TestTrue(TEXT("Triangle brightness changes over time"),A!=B);
+	bool Opaque=true; for (const auto& Pixel:A) { Opaque&=Pixel.A==255; }
+	TestTrue(TEXT("The material covers every pixel opaquely"),Opaque);
+	const auto Wide=Render({2560,1080},.375f,TEXT("TriangleGrid_2560x1080.png"));
+	bool SameScale=true;
+	// Sample known triangle interiors, avoiding rasterization differences along a shared edge.
+	for (int32 J=-2;J<=1;++J) for (int32 I=-3;I<=2;++I) for (int32 Facing=0;Facing<2;++Facing)
+	{
+		const double Offset=Facing?2./3.:1./3.,LatticeX=I+Offset,LatticeY=J+Offset;
+		const int32 X=FMath::RoundToInt(960.+600.*(LatticeX+.5*LatticeY));
+		const int32 Y=FMath::RoundToInt(540.+600.*.8660254037844386*LatticeY);
+		if (X>=0 && X<1920 && Y>=0 && Y<1080) { SameScale&=A[Y*1920+X]==Wide[Y*2560+X+320]; }
+	}
+	TestTrue(TEXT("A wider viewport adds triangles without stretching existing geometry"),SameScale);
+	Render({1280,720},.375f,TEXT("TriangleGrid_1280x720.png"));
+	Material->SetScalarParameterValue(TEXT("BrightnessIntensity"),0);
+	const auto Base=Render({320,180},12,TEXT("BaseColor.png"));
+	FLinearColor AuthoredBase; Parent->GetVectorParameterValue(FMaterialParameterInfo(TEXT("BaseColor")),AuthoredBase);
+	const FLinearColor Original=FLinearColor::FromSRGBColor(FColor(65,29,135));
+	TestTrue(TEXT("The material stores the exact original sRGB background in linear space"),AuthoredBase.Equals(Original,.00001f));
+	// Render the previous solid Image through the identical offscreen color pipeline.
+	// Render-target readback gamma is not the same as a standalone window's backbuffer.
+	FSlateBrush Solid; Solid.SetResourceObject(nullptr); Solid.DrawAs=ESlateBrushDrawType::Image;
+	TStrongObjectPtr<UTextureRenderTarget2D> Reference(Renderer.DrawWidget(SNew(SImage).Image(&Solid).ColorAndOpacity(Original),FVector2D(320,180)));
+	FlushRenderingCommands(); TArray<FColor> ReferencePixels; FReadSurfaceDataFlags ReferenceFlags; ReferenceFlags.SetLinearToGamma(false);
+	Reference->GameThread_GetRenderTargetResource()->ReadPixels(ReferencePixels,ReferenceFlags);
+	TestTrue(TEXT("Zero intensity reproduces the original solid Image"),Base==ReferencePixels);
+	bool BrightensOnly=true; const auto ReferencePixel=Base[0];
+	for (const auto& Pixel:A) { BrightensOnly&=Pixel.R>=ReferencePixel.R && Pixel.G>=ReferencePixel.G && Pixel.B>=ReferencePixel.B; }
+	TestTrue(TEXT("Screen blending never darkens the original background"),BrightensOnly);
+	return true;
+}
+
+namespace
+{
+	struct FHALLoadingTravelSamples
+	{
+		std::atomic<bool> bPlaying{false};
+		std::atomic<int32> Starts{0};
+		// Written and read only on the render thread, or after a rendering flush.
+		double LastSample=0;
+		TArray<TArray<FColor>> Frames;
+		TArray<double> Times;
+		TArray<int32> Sections;
+		FIntPoint Size=FIntPoint::ZeroValue;
+		int32 ReferenceTextBlue=INDEX_NONE;
+		void Capture(SWindow&,ISlateViewportProvider& Provider)
+		{
+			const double Now=FPlatformTime::Seconds();
+			const bool bMovie=bPlaying.load();
+			if ((!bMovie && ReferenceTextBlue!=INDEX_NONE) || Now-LastSample<.25 || Frames.Num()>=12) { return; }
+			auto* Buffer=Provider.GetBackBufferResource(); if (!Buffer) { return; }
+			const auto Extent=Buffer->GetSizeXY(); if (Extent.X<64 || Extent.Y<64) { return; }
+			LastSample=Now; Size=Extent;
+			FReadSurfaceDataFlags Flags; Flags.SetLinearToGamma(false);
+			TArray<FColor> Pixels;
+			FRHICommandListExecutor::GetImmediateCommandList().ReadSurfaceData(Buffer,FIntRect(0,0,Extent.X,Extent.Y),Pixels,Flags);
+			if (Pixels.Num()==Extent.X*Extent.Y)
+			{
+				if (bMovie) { Frames.Add(MoveTemp(Pixels)); Times.Add(Now); Sections.Add(Starts.load()); }
+				else
+				{ for (const auto& Pixel:Pixels) { if (Pixel.R==255 && Pixel.G==0) { ReferenceTextBlue=Pixel.B; break; } } }
+			}
+		}
+	};
+
+	class FHALLoadingRealTravelProbe : public IAutomationLatentCommand
+	{
+		FAutomationTestBase* Test;
+		TSharedRef<FHALLoadingTravelSamples,ESPMode::ThreadSafe> Samples=MakeShared<FHALLoadingTravelSamples,ESPMode::ThreadSafe>();
+		TWeakObjectPtr<UHALNetworkGameInstance> GI;
+		TWeakObjectPtr<UHALMapLoadingTextWidget> TextTemplate;
+		float OriginalHold=0;
+		FDelegateHandle CaptureHandle,StartHandle,FinishHandle;
+		double Started=FPlatformTime::Seconds(),TravelAt=0;
+		bool bTravelling=false;
+	public:
+		explicit FHALLoadingRealTravelProbe(FAutomationTestBase* InTest):Test(InTest) {}
+		~FHALLoadingRealTravelProbe()
+		{
+			if (CaptureHandle.IsValid()) { FSlateApplication::Get().GetRenderer()->OnBackBufferReadyToPresent().Remove(CaptureHandle); }
+			if (GetMoviePlayer()) { GetMoviePlayer()->OnMoviePlaybackStarted().Remove(StartHandle); GetMoviePlayer()->OnMoviePlaybackFinished().Remove(FinishHandle); }
+			FlushRenderingCommands();
+			if (GI.IsValid()) { FHALWidgetExtensionTestAccess::EndTravel(GI.Get()); }
+			if (TextTemplate.IsValid()) { FHALMapLoadingTextTestAccess::Hold(TextTemplate.Get(),OriginalHold); }
+		}
+		bool Update() override
+		{
+			if (FPlatformTime::Seconds()-Started>120) { Test->AddError(TEXT("Real map travel timed out")); return true; }
+			if (!GI.IsValid())
+			{
+				for (const auto& Context:GEngine->GetWorldContexts())
+				{ if (Context.WorldType==EWorldType::Game && Context.World()) { GI=Context.World()->GetGameInstance<UHALNetworkGameInstance>(); break; } }
+				if (!GI.IsValid() || !IsMoviePlayerEnabled()) { Test->AddError(TEXT("Run in standalone -game with the project GameInstance")); return true; }
+				auto* Class=LoadClass<UUserWidget>(nullptr,TEXT("/Game/UI/GameFlow/Screens/MatchFlow/WBP_GF_Loading.WBP_GF_Loading_C"));
+				auto* WidgetClass=Cast<UWidgetBlueprintGeneratedClass>(Class);
+				TextTemplate=WidgetClass?Cast<UHALMapLoadingTextWidget>(WidgetClass->GetWidgetTreeArchetype()->FindWidget(TEXT("WBP_MapLoadingText"))):nullptr;
+				if (!TextTemplate.IsValid()) { Test->AddError(TEXT("The saved loading text template is missing")); return true; }
+				OriginalHold=FHALMapLoadingTextTestAccess::Hold(TextTemplate.Get());
+				// Only this in-memory fixture holds the text for a reliable opaque-color comparison.
+				// The saved WBP and its normal immediate fade are never changed.
+				FHALMapLoadingTextTestAccess::Hold(TextTemplate.Get(),20.f);
+				FAssetCompilingManager::Get().FinishAllCompilation();
+				if (GShaderCompilingManager) { GShaderCompilingManager->FinishAllCompilation(); }
+				auto* State=GI->GetWorld()->GetGameState<AHALMatchGameState>();
+				auto* Room=State?State->GetRoom():nullptr;
+				auto* Controller=Cast<AHALPlayerController>(GI->GetWorld()->GetFirstPlayerController());
+				auto* Player=Controller?Controller->GetPlayerState<AHALPlayerState>():nullptr;
+				auto* Catalog=Room?Room->GetData().Catalog.LoadSynchronous():nullptr;
+				if (!Room || !Player || !Catalog || Catalog->Vehicles.IsEmpty())
+				{ Test->AddError(TEXT("The real practice map must provide a player and a vehicle catalog")); return true; }
+				if (!Test->TestEqual(TEXT("A real vehicle is selected before the preload/travel"),
+					Room->Request(Controller,EHALRoomAction::SelectVehicle,Catalog->Vehicles[0].VehicleId,Player->GetRoomData().SelectionRevision),EHALRoomResult::Accepted)) { return true; }
+				FHALWidgetExtensionTestAccess::ConfigureTravel(GI.Get(),Class,UWorld::RemovePIEPrefix(GI->GetWorld()->GetOutermost()->GetName()));
+				GI->BeginTravelPresentation(true);
+				Samples->LastSample=FPlatformTime::Seconds()+.05;
+				const auto Shared=Samples;
+				CaptureHandle=FSlateApplication::Get().GetRenderer()->OnBackBufferReadyToPresent().AddLambda([Shared](SWindow& W,ISlateViewportProvider& P){ Shared->Capture(W,P); });
+				StartHandle=GetMoviePlayer()->OnMoviePlaybackStarted().AddLambda([Shared](){ ++Shared->Starts; Shared->bPlaying=true; });
+				FinishHandle=GetMoviePlayer()->OnMoviePlaybackFinished().AddLambda([Shared](){ Shared->bPlaying=false; });
+				TravelAt=FPlatformTime::Seconds()+1.; return false;
+			}
+			if (!bTravelling)
+			{
+				if (FPlatformTime::Seconds()<TravelAt) { return false; }
+				bTravelling=true;
+				Test->AddInfo(TEXT("Starting actual seamless ServerTravel to the production MVPB_Match map"));
+				GI->GetWorld()->ServerTravel(TEXT("/Game/Maps/MVPB_Match"),true); return false;
+			}
+			auto* World=GI->GetWorld();
+			if (!World || UWorld::RemovePIEPrefix(World->GetOutermost()->GetName())!=TEXT("/Game/Maps/MVPB_Match") || World->IsInSeamlessTravel()) { return false; }
+			FHALWidgetExtensionTestAccess::EndTravel(GI.Get()); FlushRenderingCommands();
+			Test->TestTrue(TEXT("MoviePlayer rendered during actual map loading"),Samples->Starts.load()>0);
+			Test->TestTrue(TEXT("Multiple backbuffers were presented while the game thread was loading"),Samples->Frames.Num()>=2);
+			bool Changed=false; int32 SnapshotTextPixels=0,MaxTextBlueDifference=0,ChangingSections=0;
+			const FString Directory=FPaths::ProjectSavedDir()/TEXT("Diagnostics/LoadingTriangleGrid_20261210/RealTravel");
+			IFileManager::Get().MakeDirectory(*Directory,true);
+			for (int32 I=0;I<Samples->Frames.Num();++I)
+			{
+				const auto& Frame=Samples->Frames[I];
+				for (const auto& Pixel:Frame)
+				{ if (Pixel.R==255 && Pixel.G==0) { ++SnapshotTextPixels; MaxTextBlueDifference=FMath::Max(MaxTextBlueDifference,FMath::Abs(int32(Pixel.B)-Samples->ReferenceTextBlue)); } }
+				if (I && Frame.Num()==Samples->Frames[0].Num())
+				{ for (int32 P=0;P<Samples->Size.X*Samples->Size.Y/4;P+=13) { Changed|=Frame[P]!=Samples->Frames[0][P]; } }
+				if (I && Samples->Sections[I]==Samples->Sections[I-1])
+				{
+					bool ChangedInsideSection=false;
+					for (int32 P=0;P<Samples->Size.X*Samples->Size.Y/4;P+=13) { ChangedInsideSection|=Frame[P]!=Samples->Frames[I-1][P]; }
+					if (ChangedInsideSection) { ++ChangingSections; }
+				}
+				TArray64<uint8> PNG; FImageUtils::PNGCompressImageArray(Samples->Size.X,Samples->Size.Y,Frame,PNG);
+				FFileHelper::SaveArrayToFile(PNG,*(Directory/FString::Printf(TEXT("Loading_%02d.png"),I)));
+			}
+			Test->TestTrue(TEXT("Background pixels change between frames inside the same blocking section"),Changed && ChangingSections>0);
+			Test->AddInfo(FString::Printf(TEXT("ChangingFramePairsInsideSameBlock=%d"),ChangingSections));
+			Test->TestTrue(TEXT("The foreground snapshot retains visible text and its original window color"),Samples->ReferenceTextBlue!=INDEX_NONE && SnapshotTextPixels>100 && MaxTextBlueDifference<=2);
+			Test->AddInfo(FString::Printf(TEXT("TextReferenceBlue=%d SnapshotTextPixels=%d MaxBlueDifference=%d"),Samples->ReferenceTextBlue,SnapshotTextPixels,MaxTextBlueDifference));
+			Test->AddInfo(FString::Printf(TEXT("Target=%s BlockingSections=%d PresentedSamples=%d Span=%.3fs Changed=%d"),*World->GetOutermost()->GetName(),Samples->Starts.load(),Samples->Frames.Num(),Samples->Times.Num()>1?Samples->Times.Last()-Samples->Times[0]:0.,Changed));
+			return true;
+		}
+	};
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALLoadingRealTravelTest,"HAL.FutureCreation.GameFlow.LoadingTriangleGrid.RealMapTravel",EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+bool FHALLoadingRealTravelTest::RunTest(const FString&)
+{ FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<FHALLoadingRealTravelProbe>(this)); return true; }
 #endif
