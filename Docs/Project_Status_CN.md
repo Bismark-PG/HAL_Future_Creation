@@ -1,5 +1,10 @@
 # HAL Future Creation：项目状态与接续入口
 
+**2026-12-10　地图加载三角形动态背景已接入。** 保留原紫色与 MAP LOADING 文字动画，新增固定三角网格的缓慢随机提亮及 60 秒无缝循环。[背景与参数](Presentation/Match_Countdown_HUD_CN.md#loading-triangle-grid-20261210)
+
+- Editor 编译、17 项文字／UI 回归及背景循环验证通过。
+- 真实地图迁移中背景持续播放、文字颜色保持通过；有加载耗时提示。多人及打包待验。
+
 **2026-12-10　键鼠主技能改为鼠标右键。** 车辆通过 `IMC_Vehicle → IA_PrimarySkill` 施放技能。比赛和练习状态栏显示 `RMB`，练习房操作指南显示「右クリック」。左键发射球，手柄两种驾驶方式均用 LT 施放技能。单车测试地图的车辆视角改为按住中键观察。[技能提示配置](Presentation/Vehicle_Skill_Icons_CN.md#skill-input-key-text-20261210)
 
 - UE 5.8.2 Editor 编译、两处提示蓝图编译及 8 项输入提示和测试相机回归通过。

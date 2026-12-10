@@ -41,6 +41,96 @@
 #include "HAL/PlatformTime.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/SBoxPanel.h"
+#include "Widgets/Images/SImage.h"
+#include "Widgets/SOverlay.h"
+#include "Components/Image.h"
+#include "Engine/TextureRenderTarget2D.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Materials/MaterialInterface.h"
+#include "MoviePlayer.h"
+#include "RenderingThread.h"
+#include "Slate/WidgetRenderer.h"
+
+/** Only immutable brushes cross to the loading thread; no UMG tick, bindings or UObject callbacks. */
+struct FHALTravelLoadingSlate : SCompoundWidget
+{
+	SLATE_BEGIN_ARGS(FHALTravelLoadingSlate) {} SLATE_END_ARGS()
+	FSlateBrush Background, Foreground;
+	void Construct(const FArguments&,const FSlateBrush& InBackground,UTextureRenderTarget2D* InForeground)
+	{
+		Background=InBackground;
+		Foreground.SetResourceObject(InForeground); Foreground.DrawAs=ESlateBrushDrawType::Image;
+		Foreground.ImageSize=FVector2D(InForeground->SizeX,InForeground->SizeY);
+		ChildSlot[SNew(SImage).Image(&Background)];
+	}
+	int32 OnPaint(const FPaintArgs& Args,const FGeometry& Geometry,const FSlateRect& Clip,
+		FSlateWindowElementList& Elements,int32 Layer,const FWidgetStyle& Style,bool bEnabled) const override
+	{
+		const int32 BackgroundLayer=SCompoundWidget::OnPaint(Args,Geometry,Clip,Elements,Layer,Style,bEnabled);
+		// Same composition as a Retainer: the snapshot is already gamma encoded and premultiplied.
+		FSlateDrawElement::MakeBox(Elements,BackgroundLayer+1,Geometry.ToPaintGeometry(),&Foreground,
+			ESlateDrawEffect::PreMultipliedAlpha|ESlateDrawEffect::NoGamma);
+		return BackgroundLayer+1;
+	}
+};
+
+void UHALNetworkGameInstance::RegisterTravelLoadingMovie()
+{
+	// MoviePlayer owns the standalone window. PIE/commandlets keep the existing viewport presentation.
+	if (!IsMoviePlayerEnabled() || !GetMoviePlayer() || !GetMoviePlayer()->IsInitialized()) { return; }
+	GetMoviePlayer()->OnPrepareLoadingScreen().AddUObject(this,&UHALNetworkGameInstance::PrepareTravelLoadingMovie);
+	FWorldDelegates::OnSeamlessTravelTransition.AddUObject(this,&UHALNetworkGameInstance::StartSeamlessLoadingMovie);
+	GetMoviePlayer()->SetIsPlayOnBlockingEnabled(true);
+	bRegisteredTravelMovie=true;
+}
+
+void UHALNetworkGameInstance::UnregisterTravelLoadingMovie()
+{
+	if (!bRegisteredTravelMovie || !GetMoviePlayer()) { return; }
+	GetMoviePlayer()->OnPrepareLoadingScreen().RemoveAll(this);
+	FWorldDelegates::OnSeamlessTravelTransition.RemoveAll(this);
+	GetMoviePlayer()->SetIsPlayOnBlockingEnabled(false);
+	bRegisteredTravelMovie=false;
+}
+
+void UHALNetworkGameInstance::StartSeamlessLoadingMovie(UWorld* World)
+{
+	if (World && World->GetGameInstance()==this && TravelOverlay && !GetMoviePlayer()->IsMovieCurrentlyPlaying())
+	{
+		// Seamless travel's GC/world handoff is outside LoadMap's MoviePlayer proxy scope.
+		// Start at that exact handoff; GameEngine's existing BlockingForceFinished ends it this frame.
+		GetMoviePlayer()->PlayMovie();
+	}
+}
+
+void UHALNetworkGameInstance::PrepareTravelLoadingMovie()
+{
+	check(IsInGameThread());
+	if (!TravelLoadingWidget || !TravelOverlay || !FSlateApplication::IsInitialized()) { return; }
+	auto* Image=Cast<UImage>(TravelLoadingWidget->GetWidgetFromName(TEXT("IMG_Background")));
+	auto* Material=Image?Cast<UMaterialInterface>(Image->GetBrush().GetResourceObject()):nullptr;
+	if (!Material || !Material->IsUIMaterial()) { return; }
+	FVector2D Size; GetGameViewportClient()->GetViewportSize(Size);
+	if (Size.X<=0 || Size.Y<=0) { return; }
+	// Keep the existing text at its current frame while the game thread is unavailable.
+	// Capturing happens here, on the game thread; the original UMG animation is never advanced off-thread.
+	const auto Visibility=Image->GetVisibility(); Image->SetVisibility(ESlateVisibility::Hidden);
+	FWidgetRenderer Renderer(true,true);
+	TravelLoadingForeground=Renderer.DrawWidget(TravelLoadingWidget->TakeWidget(),Size);
+	Image->SetVisibility(Visibility);
+	if (!TravelLoadingForeground) { return; }
+	FSlateBrush Brush=Image->GetBrush(); Brush.TintColor=FSlateColor(Image->GetColorAndOpacity());
+	TravelMovieSlate=SNew(FHALTravelLoadingSlate,Brush,TravelLoadingForeground.Get());
+	// Cache both resources on the game thread, before the loading thread reads them.
+	FSlateApplication::Get().GetRenderer()->GetResourceHandle(TravelMovieSlate->Background,FVector2f(Size),1.f);
+	FSlateApplication::Get().GetRenderer()->GetResourceHandle(TravelMovieSlate->Foreground,FVector2f(Size),1.f);
+	FlushRenderingCommands();
+	FLoadingScreenAttributes Attributes;
+	Attributes.WidgetLoadingScreen=TravelMovieSlate;
+	Attributes.bMoviesAreSkippable=false;
+	Attributes.bAllowEngineTick=false;
+	GetMoviePlayer()->SetupLoadingScreen(Attributes);
+}
 
 // Diagnostics only: never changes the preload barrier, only reports why it is still closed.
 static TAutoConsoleVariable<float> CVarHALMatchPreloadDiag(TEXT("hal.MatchPreloadDiag"),5.f,
@@ -119,7 +209,7 @@ void UHALNetworkGameInstance::BeginTravelPresentationWithClass(TSubclassOf<UUser
 	if (TravelOverlay || !GetGameViewportClient()) { return; }
 	if (LoadingClass && !LoadingClass->HasAnyClassFlags(CLASS_Abstract|CLASS_Deprecated|CLASS_NewerVersionExists))
 	{
-		// A fresh static placeholder belongs to the GameInstance, never to the departing Room/PlayerController.
+		// A fresh loading view belongs to the GameInstance, never to the departing Room/PlayerController.
 		TravelLoadingWidget=CreateWidget<UUserWidget>(this,LoadingClass);
 		if (TravelLoadingWidget)
 		{
@@ -143,6 +233,13 @@ void UHALNetworkGameInstance::BeginTravelPresentationWithClass(TSubclassOf<UUser
 }
 void UHALNetworkGameInstance::EndTravelPresentation()
 {
+	if (TravelMovieSlate && GetMoviePlayer())
+	{
+		if (GetMoviePlayer()->IsMovieCurrentlyPlaying())
+		{ GetMoviePlayer()->StopMovie(); GetMoviePlayer()->WaitForMovieToFinish(false); }
+		GetMoviePlayer()->SetupLoadingScreen(FLoadingScreenAttributes());
+	}
+	TravelMovieSlate.Reset(); TravelLoadingForeground=nullptr;
 	if (TravelOverlay && GetGameViewportClient()) { GetGameViewportClient()->RemoveViewportWidgetContent(TravelOverlay.ToSharedRef()); }
 	TravelOverlay.Reset();
 	TravelLoadingWidget=nullptr;

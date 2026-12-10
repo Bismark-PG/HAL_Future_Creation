@@ -1,12 +1,39 @@
 # 正式比赛倒计时 HUD
 
+<a id="loading-triangle-grid-20261210"></a>
+
+## 地图加载三角形动态背景
+
+`WBP_GF_Loading` 复用原有全屏 `IMG_Background`，使用 `/Game/UI/Materials/LoadingTriangleGrid/MI_UI_Loading_TriangleGrid`。父材质 `M_UI_Loading_TriangleGrid` 是不透明 UI 材质：以 `#411D87` 为底色、`#9C73E6` 为提亮色，内部计算 Screen 混合。Image 的颜色和 Brush Tint 为白色，布局和已有 MAP LOADING 文字部件不变。不新增 WBP、离线动画、Mesh 或贴图资产。
+
+三角形共享边缘并完整覆盖画面，上下朝向交替。网格相对屏幕中心固定，以实际 Image 的宽高比保持正三角形；只改变各三角形的亮度，不改变位置、尺寸或朝向。每格由自身 ID 和种子独立生成相位、频率与峰值，使用指数为 2.5 的正弦包络。默认峰值透明度为 0.06～0.25，整段严格每 60 秒重复。
+
+| 实例参数 | 默认值 | 表现含义 |
+|---|---|---|
+| BaseColor | sRGB `#411D87` | 原始背景颜色 |
+| HighlightColor | sRGB `#9C73E6` | Screen 提亮颜色 |
+| TriangleSize | 0.555556 | 边长占屏幕高度比例；1080 高度下为 600 px |
+| BrightnessIntensity | 0.5 | 对 0.12～0.50 的随机峰值乘强度，默认得到 0.06～0.25 |
+| AnimationSpeed | 1 | 目标速度；0 停止，正值按循环内完整次数量化 |
+| LoopPeriod | 60 秒 | 整段循环长度 |
+| Seed | 17 | 固定的随机种子 |
+| UsePreviewTime / PreviewTime | 0 / 0 秒 | 预览时可停在指定时间，正常播放保持 UsePreviewTime=0 |
+
+为保证循环接缝处颜色和变化速度连续，每格频率为整段内的整数次数。默认 60 秒和 1x 下随机为 6～12 次，即每次约 5～10 秒；修改速度仍按完整次数量化，循环长度保持 LoopPeriod。颜色参数使用线性值保存，在颜色选择器中按上述 sRGB 色号设置。
+
+材质和实例由 `Tools/LoadingTriangleGrid/CreateLoadingTriangleGrid.py` 经 Unreal Editor API 生成，Custom HLSL 源位于同目录的 `TriangleGrid.hlsl`。脚本只更新原背景的材质引用与颜色，保留文字、布局及其他加载面板。
+
+普通加载视图由材质实时时钟直接播放，不增加 Widget Tick 或逐帧材质参数更新。独立游戏的阻塞段使用 MoviePlayer 的加载 Slate 线程；无缝迁移切换世界时也启用。只有不可变的背景 Brush 与文字当前帧进入加载线程，原 UMG 文字动画仍由游戏线程负责；阻塞结束后继续原流程。文字当前帧使用临时渲染目标保留，不保存为资产，退出、失败与 Shutdown 释放。加载阶段、就绪屏障和服务器规则不变。PIE 不使用独立游戏窗口的 MoviePlayer。
+
+本机 UE 5.8.3 Editor 编译通过；17 项既有文字／UI 回归、背景几何与颜色、60 秒循环专项通过。独立游戏从正式练习地图无缝迁移至比赛地图，阻塞段中的背景持续变化、文字快照与正常视口颜色一致均通过。迁移专项有加载耗时和预载等待提示，没有测试错误。多人实际迁移、Cook／打包及目标设备画面仍待验收。
+
 <a id="map-loading-text-20261210"></a>
 
 ## 地图加载文字动画（已接入并通过部件播放验证）
 
 `HALMapLoadingTextWidget` 负责独立文字部件的本地表现。MAP 沿 M 四段、A 三段、P 两段连续显现，原字体轮廓限定最终透明度，保持原笔画粗细。LOADING 保留 Designer 的字体、字号、字距、颜色和终态排版，从固定裁剪区域的左边界水平露出并减速到位。
 
-两项表现共用同一段 UMG Animation，没有新增 Widget Tick 或轮询定时器。MAP 绘制及 LOADING 滑入完成后，整个独立文字部件一起淡至完全透明；背景继续由父页面负责并保持原样。动态材质和动画按实例独立；重复 Loading View 不重播，也不会重新显现已经淡出的文字，退出复位，下次进入恢复原透明度并从头播放。独立实例可自行播放，位于 `WBP_GF_Loading` 地图面板中的实例由现有面板切换和页面激活状态控制。不使用 Scale Box，不改变实际加载完成条件或比赛加载屏障。
+两项表现共用同一段 UMG Animation，没有新增 Widget Tick 或轮询定时器。MAP 绘制及 LOADING 滑入完成后，整个独立文字部件一起淡至完全透明；背景继续由父页面独立负责，不随文字淡出。动态材质和动画按实例独立；重复 Loading View 不重播，也不会重新显现已经淡出的文字，退出复位，下次进入恢复原透明度并从头播放。独立实例可自行播放，位于 `WBP_GF_Loading` 地图面板中的实例由现有面板切换和页面激活状态控制。不使用 Scale Box，不改变实际加载完成条件或比赛加载屏障。
 
 部件沿用 `SB_Root`、`CP_Root`、`IMG_MAP`、`TXT_MAPReference` 和 `TXT_LOADING`。参考文字保持折叠，只提供 MAP 的原字体样式与颜色；LOADING 的直接父容器提供固定边界裁剪。
 

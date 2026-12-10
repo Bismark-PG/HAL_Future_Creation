@@ -68,7 +68,7 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Front End|Screens") TSubclassOf<UHALPracticeRoomWidget> RoomScreenClass;
 	/** Optional separate local menu while a confirmed driver opens the menu in practice or Playing. */
 	UPROPERTY(EditDefaultsOnly, Category="Front End|Screens") TSubclassOf<UHALPracticeRoomWidget> PauseScreenClass;
-	/** Optional static placeholder for practice-to-match travel only; None keeps the legacy Slate overlay. */
+	/** Optional loading presentation for practice-to-match travel; None keeps the legacy Slate overlay. */
 	UPROPERTY(EditDefaultsOnly, Category="Front End|Screens") TSubclassOf<UUserWidget> MatchTravelLoadingClass;
 	/** Optional loading screen shown when travelling from Title/Entry into a Room (Create/Join). None keeps the legacy Slate overlay. */
 	UPROPERTY(EditDefaultsOnly, Category="Front End|Screens") TSubclassOf<UUserWidget> EntryToRoomLoadingClass;
@@ -108,6 +108,11 @@ private:
 	void OpenEntryAfterDisconnect();
 	void BeginTravelPresentationWithClass(TSubclassOf<UUserWidget> LoadingClass, bool bFallbackToLegacy);
 	void EndTravelPresentation();
+	/** Builds immutable Slate content on the game thread before MoviePlayer's loading thread starts. */
+	void PrepareTravelLoadingMovie();
+	void StartSeamlessLoadingMovie(UWorld* World);
+	void RegisterTravelLoadingMovie();
+	void UnregisterTravelLoadingMovie();
 	void FinishConnection();
 	void BeginMatchResources(const FString& DestinationURL);
 	void ResetMatchResources();
@@ -134,6 +139,10 @@ private:
 	FTSTicker::FDelegateHandle ConnectionTicker;
 	TSharedPtr<SWidget> TravelOverlay;
 	UPROPERTY(Transient) TObjectPtr<UUserWidget> TravelLoadingWidget;
+	TSharedPtr<struct FHALTravelLoadingSlate> TravelMovieSlate;
+	/** Transient foreground snapshot only during a blocking section; never a saved texture asset. */
+	UPROPERTY(Transient) TObjectPtr<class UTextureRenderTarget2D> TravelLoadingForeground;
+	bool bRegisteredTravelMovie=false;
 	UPROPERTY(Transient) FHALRoundTravel PendingRoundTravel;
 
 	UPROPERTY(Transient)
