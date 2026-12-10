@@ -11,6 +11,7 @@
 #include "HALRoomComponent.h"
 #include "HALVehicleCatalog.h"
 #include "HALPracticeRoomGameMode.h"
+#include "HALNetworkGameInstance.h"
 #include "HALAbilitySystemComponent.h"
 #include "HALHealthAttributeSet.h"
 #include "HALGameFlowPermissions.h"
@@ -372,6 +373,8 @@ void UHALPracticeRoomWidget::ApplyRoomPresentation(const FHALRoomView& View)
 	  IHALRoomScreenInterface::Execute_SetScreenActive(ActiveRoomScreen,false); ActiveRoomScreen->SetVisibility(ESlateVisibility::Collapsed); }
 	if (LocalMenuScreen && MenuChanged && !Next.bShowLocalMenu)
 	{ IHALRoomScreenInterface::Execute_SetScreenActive(LocalMenuScreen,false); LocalMenuScreen->SetVisibility(ESlateVisibility::Collapsed); }
+	const bool bHadPresentation=bPresentationApplied;
+	const EHALRoomScreen PrevScreen=Presentation.Screen;
 	Presentation=Next; bPresentationApplied=true; ActiveRoomScreen=NextScreen;
 	if (NextScreen)
 	{
@@ -398,6 +401,11 @@ void UHALPracticeRoomWidget::ApplyRoomPresentation(const FHALRoomView& View)
 		SetMenuFocusTarget(FocusScreen?IHALRoomScreenInterface::Execute_GetDefaultFocusTarget(FocusScreen):nullptr);
 	}
 	if (ExclusiveFlow) { HideResultsSiblings(); }
+	if (bHadPresentation && PrevScreen==EHALRoomScreen::Selection && Next.Screen==EHALRoomScreen::Practice
+		&& View.bRoomAvailable && View.Phase==EHALRoomPhase::Open)
+	{
+		if (auto* GI=GetGameInstance<UHALNetworkGameInstance>()) { GI->ShowLocalPracticeTransition(); }
+	}
 }
 void UHALPracticeRoomWidget::ClearRoomScreens()
 {

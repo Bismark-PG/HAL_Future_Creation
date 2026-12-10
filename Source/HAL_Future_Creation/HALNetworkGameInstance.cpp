@@ -40,6 +40,7 @@ void UHALNetworkGameInstance::Init()
 void UHALNetworkGameInstance::Shutdown()
 {
 	ResetMatchResources();
+	bReturnToEntryLoadingPending = false;
 	FinishConnection(); EndTravelPresentation();
 	UnregisterTravelLoadingMovie();
 	if (GEngine)
@@ -57,7 +58,7 @@ void UHALNetworkGameInstance::LoadComplete(const float LoadTime, const FString& 
 	if (!EntryMapPath.IsEmpty() && MapName.EndsWith(FPackageName::GetShortName(EntryMapPath)))
 	{
 		ResetMatchResources();
-		bPracticeRoomActive = false; bReturningToEntry = false;
+		bPracticeRoomActive = false; bReturningToEntry = false; bReturnToEntryLoadingPending = false;
 		PracticeMapPath.Reset();
 		PendingRoundTravel={};
 		ShowEntryMenu();
@@ -188,7 +189,7 @@ void UHALNetworkGameInstance::ShowEntryMenu()
 	UClass* EntryClass=ResolveEntryScreen();
 	if (auto* Menu = CreateWidget<UHALArcadeEntryWidget>(LocalController, EntryClass))
 	{
-		FinishConnection(); EndTravelPresentation();
+		FinishConnection(); RequestFinishTravelPresentation();
 		Menu->SetIsFocusable(true);
 		ReplaceVisibleWidget(Menu);
 		LocalController->bShowMouseCursor = true;
@@ -204,13 +205,13 @@ void UHALNetworkGameInstance::ShowEntryMenu()
 }
 void UHALNetworkGameInstance::ShowPracticeRoom(APlayerController* PC)
 {
-	if (bReturningToEntry || !GetWorld() || GetWorld()->bIsTearingDown || !PC || PC->IsActorBeingDestroyed() || !PC->IsLocalController() || !PC->GetLocalPlayer()) { return; }
+	if (bReturningToEntry || bReturnToEntryLoadingPending || !GetWorld() || GetWorld()->bIsTearingDown || !PC || PC->IsActorBeingDestroyed() || !PC->IsLocalController() || !PC->GetLocalPlayer()) { return; }
 	bPracticeRoomActive = true; bHasPassedInitialAttract = true;
 	BrowserJoinAttempt.Reset();
 	if (const auto* State=PC->GetWorld()->GetGameState<AHALMatchGameState>(); State && State->GetRoom()->GetData().Phase==EHALRoomPhase::Open)
 	{ PracticeMapPath=UWorld::RemovePIEPrefix(PC->GetWorld()->GetOutermost()->GetName()); }
 	FinishConnection();
-	if (!bMatchResourcesActive || bMatchResourcesReady) { EndTravelPresentation(); }
+	if (!bMatchResourcesActive || bMatchResourcesReady) { RequestFinishTravelPresentation(); }
 	UClass* Desired=ResolveRoomScreen(PC);
 	if (!VisibleWidget || VisibleWidget->GetClass()!=Desired || VisibleWidget->GetWorld()!=PC->GetWorld() || VisibleWidget->GetOwningPlayer()!=PC)
 	{ ReplaceVisibleWidget(CreateWidget<UHALPracticeRoomWidget>(PC,Desired)); }
@@ -230,17 +231,20 @@ bool UHALNetworkGameInstance::RoomOwnsMatchHUD(const APlayerController* PC) cons
 void UHALNetworkGameInstance::ReturnToEntry(const FText& Reason)
 {
 	if (bReturningToEntry || !GetWorld()) { return; }
-	SetConnectionMessage(Reason.ToString()); bReturningToEntry = true; bHasPassedInitialAttract = true;
+	SetConnectionMessage(Reason.ToString()); bReturningToEntry = true; bReturnToEntryLoadingPending = false; bHasPassedInitialAttract = true;
 	ResetMatchResources();
-	FinishConnection(); EndTravelPresentation(); bPracticeRoomActive=false;
+	const bool bHasReturnLoading = RoomToEntryLoadingClass && !RoomToEntryLoadingClass->HasAnyClassFlags(CLASS_Abstract|CLASS_Deprecated|CLASS_NewerVersionExists);
+	const bool bAlreadyShowingReturnLoading = bHasReturnLoading && TravelOverlay && TravelLoadingWidget && TravelLoadingWidget->GetClass() == RoomToEntryLoadingClass;
+	FinishConnection();
+	if (!bAlreadyShowingReturnLoading) { EndTravelPresentation(); }
+	bPracticeRoomActive=false;
 	PracticeMapPath.Reset();
 	PendingRoundTravel={};
 	ReplaceVisibleWidget(nullptr);
-	const bool bHasReturnLoading = RoomToEntryLoadingClass && !RoomToEntryLoadingClass->HasAnyClassFlags(CLASS_Abstract|CLASS_Deprecated|CLASS_NewerVersionExists);
-	if (bHasReturnLoading) { BeginTravelPresentationWithClass(RoomToEntryLoadingClass,false); }
+	if (bHasReturnLoading && !bAlreadyShowingReturnLoading) { BeginTravelPresentationWithClass(RoomToEntryLoadingClass,false); }
 	// Defer out of network failure / RPC callbacks; OpenLevel closes the old NetDriver.
 	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this,[this](float)
-	{ OpenEntryAfterDisconnect(); return false; }), bHasReturnLoading ? .1f : 0.f);
+	{ OpenEntryAfterDisconnect(); return false; }), (bHasReturnLoading && !bAlreadyShowingReturnLoading) ? .1f : 0.f);
 }
 bool UHALNetworkGameInstance::TakeRoundTravel(const FString& Map, FHALRoundTravel& Out)
 {

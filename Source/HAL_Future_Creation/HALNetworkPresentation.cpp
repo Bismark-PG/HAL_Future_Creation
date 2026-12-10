@@ -5,6 +5,7 @@
 #include "HALMatchGameState.h"
 #include "HALRoomComponent.h"
 #include "HALPlayerState.h"
+#include "HALPlayerIdentitySettings.h"
 #include "HALVehicleCatalog.h"
 #include "HALPracticeRoomWidget.h"
 #include "HALMatchBallLifecycle.h"
@@ -196,9 +197,45 @@ void UHALNetworkGameInstance::HideTravelWidgets(const FString& DestinationURL,bo
 	if (bMatchTravel) { SelectedClass=MatchTravelLoadingClass; }
 	else if (bSeamless && !PracticeMapPath.IsEmpty() && Target==PracticeMapPath) { SelectedClass=RoomToPracticeLoadingClass; }
 	else if (!EntryMapPath.IsEmpty() && Target==EntryMapPath) { SelectedClass=RoomToEntryLoadingClass; }
+	if (SelectedClass==RoomToPracticeLoadingClass || SelectedClass==MatchTravelLoadingClass) { CaptureTravelRoster(); }
 	ResetMatchResources();
 	if (bMatchTravel) { BeginMatchResources(DestinationURL); }
 	EndTravelPresentation(); ReplaceVisibleWidget(nullptr); BeginTravelPresentationWithClass(SelectedClass,true);
+}
+void UHALNetworkGameInstance::CaptureTravelRoster()
+{
+	TravelRosterSnapshot.Reset();
+	TravelRosterSnapshot.SetNum(4);
+	for (int32 Seat=0;Seat<4;++Seat)
+	{
+		TravelRosterSnapshot[Seat].SeatIndex=Seat;
+		TravelRosterSnapshot[Seat].PlayerNumber=Seat+1;
+		TravelRosterSnapshot[Seat].SlotColor=UHALPlayerIdentitySettings::SeatColor(Seat);
+	}
+	const AHALMatchGameState* State=GetWorld()?GetWorld()->GetGameState<AHALMatchGameState>():nullptr;
+	const UHALRoomComponent* Room=State?State->GetRoom():nullptr;
+	if (!Room || !Room->IsEnabled()) { return; }
+	const FHALRoomData& RoomData=Room->GetData();
+	const UHALVehicleCatalog* Catalog=RoomData.Catalog.LoadSynchronous();
+	for (const AHALPlayerState* MemberPS:RoomData.Members)
+	{
+		if (!MemberPS) { continue; }
+		const FHALRoomPlayerData& PData=MemberPS->GetRoomData();
+		const int32 Seat=FMath::Clamp(PData.Seat>=0?PData.Seat:(PData.Number-1),0,3);
+		FHALTravelRosterSlot& Slot=TravelRosterSnapshot[Seat];
+		Slot.bOccupied=true;
+		Slot.bIsHost=(MemberPS==RoomData.Host);
+		Slot.PlayerNumber=PData.Number>0?PData.Number:(Seat+1);
+		Slot.VehicleId=PData.VehicleId;
+		Slot.SlotColor=PData.Color;
+		if (Catalog && !Slot.VehicleId.IsNone())
+		{
+			if (const FHALVehicleCatalogEntry* Entry=Catalog->Vehicles.FindByPredicate([&](const FHALVehicleCatalogEntry& E){ return E.VehicleId==Slot.VehicleId; }))
+			{
+				Slot.VehicleIcon=!Entry->Icon.IsNull()?Entry->Icon.LoadSynchronous():Entry->PreviewImage.LoadSynchronous();
+			}
+		}
+	}
 }
 void UHALNetworkGameInstance::BeginTravelPresentation(bool bMatchTravel)
 {
@@ -213,11 +250,13 @@ void UHALNetworkGameInstance::BeginTravelPresentationWithClass(TSubclassOf<UUser
 		TravelLoadingWidget=CreateWidget<UUserWidget>(this,LoadingClass);
 		if (TravelLoadingWidget)
 		{
+			UHALTravelLoadingWidget* TravelWidget=Cast<UHALTravelLoadingWidget>(TravelLoadingWidget);
 			TravelLoadingWidget->SetPlayerContext(FLocalPlayerContext());
-			TravelLoadingWidget->SetVisibility(ESlateVisibility::HitTestInvisible);
+			TravelLoadingWidget->SetVisibility(TravelWidget?ESlateVisibility::Visible:ESlateVisibility::HitTestInvisible);
 			TravelOverlay=SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
 				.Padding(0).BorderBackgroundColor(HALArcade::Ink())[TravelLoadingWidget->TakeWidget()];
 			GetGameViewportClient()->AddViewportWidgetContent(TravelOverlay.ToSharedRef(),1000);
+			if (TravelWidget) { TravelWidget->StartPresentation(); }
 			return;
 		}
 	}
@@ -231,6 +270,41 @@ void UHALNetworkGameInstance::BeginTravelPresentationWithClass(TSubclassOf<UUser
 		+SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)[HALArcade::Text(TEXT("Your vehicle will be ready shortly."),17,HALArcade::Muted())]];
 	GetGameViewportClient()->AddViewportWidgetContent(TravelOverlay.ToSharedRef(),1000);
 }
+void UHALNetworkGameInstance::BeginReturnToEntryPresentation()
+{
+	if (!FApp::CanEverRender() || bReturningToEntry || bReturnToEntryLoadingPending || !GetWorld()) { return; }
+	const bool bHasReturnLoading = RoomToEntryLoadingClass && !RoomToEntryLoadingClass->HasAnyClassFlags(CLASS_Abstract|CLASS_Deprecated|CLASS_NewerVersionExists);
+	if (!bHasReturnLoading) { return; }
+	bReturnToEntryLoadingPending = true;
+	EndTravelPresentation(); ReplaceVisibleWidget(nullptr); BeginTravelPresentationWithClass(RoomToEntryLoadingClass,false);
+}
+void UHALNetworkGameInstance::ShowLocalPracticeTransition()
+{
+	if (!FApp::CanEverRender() || bReturningToEntry || bReturnToEntryLoadingPending || bMatchResourcesActive || TravelOverlay || !GetWorld()) { return; }
+	const bool bHasPracticeLoading = RoomToPracticeLoadingClass && !RoomToPracticeLoadingClass->HasAnyClassFlags(CLASS_Abstract|CLASS_Deprecated|CLASS_NewerVersionExists);
+	if (!bHasPracticeLoading) { return; }
+	CaptureTravelRoster();
+	BeginTravelPresentationWithClass(RoomToPracticeLoadingClass,false);
+	RequestFinishTravelPresentation();
+}
+void UHALNetworkGameInstance::RequestFinishTravelPresentation()
+{
+	if (!FApp::CanEverRender() || bMatchResourcesActive || !TravelOverlay)
+	{
+		EndTravelPresentation();
+		return;
+	}
+	if (UHALTravelLoadingWidget* TravelWidget=Cast<UHALTravelLoadingWidget>(TravelLoadingWidget))
+	{
+		TWeakObjectPtr<UHALNetworkGameInstance> WeakThis(this);
+		TravelWidget->BeginFinishHold([WeakThis]()
+		{
+			if (WeakThis.IsValid()) { WeakThis->EndTravelPresentation(); }
+		});
+		return;
+	}
+	EndTravelPresentation();
+}
 void UHALNetworkGameInstance::EndTravelPresentation()
 {
 	if (TravelMovieSlate && GetMoviePlayer())
@@ -240,6 +314,10 @@ void UHALNetworkGameInstance::EndTravelPresentation()
 		GetMoviePlayer()->SetupLoadingScreen(FLoadingScreenAttributes());
 	}
 	TravelMovieSlate.Reset(); TravelLoadingForeground=nullptr;
+	if (UHALTravelLoadingWidget* TravelWidget=Cast<UHALTravelLoadingWidget>(TravelLoadingWidget))
+	{
+		TravelWidget->CancelPresentation();
+	}
 	if (TravelOverlay && GetGameViewportClient()) { GetGameViewportClient()->RemoveViewportWidgetContent(TravelOverlay.ToSharedRef()); }
 	TravelOverlay.Reset();
 	TravelLoadingWidget=nullptr;

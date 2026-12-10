@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Engine/GameInstance.h"
 #include "HALRoundTravelTypes.h"
+#include "HALTravelLoadingWidget.h"
 #include "Containers/Ticker.h"
 #include "HALNetworkGameInstance.generated.h"
 
@@ -55,12 +56,15 @@ public:
 	/** True only after the visible Room/Pause has registered its own match screen. */
 	bool RoomOwnsMatchHUD(const APlayerController* LocalController) const;
 	void ReturnToEntry(const FText& Reason);
+	void BeginReturnToEntryPresentation();
+	void ShowLocalPracticeTransition();
 	void HideTravelWidgets(const FString& DestinationURL,bool bSeamless);
 	/** Local presentation barrier. Inactive outside an actual practice-to-match travel. */
 	bool UpdateMatchResources(APlayerController* LocalController);
 	/** Server GameMode's one-shot map handoff; not a replicated rule store. */
 	void StoreRoundTravel(const FHALRoundTravel& Value) { PendingRoundTravel=Value; }
 	bool TakeRoundTravel(const FString& Map, FHALRoundTravel& Out);
+	const TArray<FHALTravelRosterSlot>& GetTravelRosterSnapshot() const { return TravelRosterSnapshot; }
 
 protected:
 	/** None selects the existing native layout. A Widget Blueprint subclass owns the Designer layout. */
@@ -107,7 +111,9 @@ private:
 	void SetConnectionMessage(const FString& Message);
 	void OpenEntryAfterDisconnect();
 	void BeginTravelPresentationWithClass(TSubclassOf<UUserWidget> LoadingClass, bool bFallbackToLegacy);
+	void RequestFinishTravelPresentation();
 	void EndTravelPresentation();
+	void CaptureTravelRoster();
 	/** Builds immutable Slate content on the game thread before MoviePlayer's loading thread starts. */
 	void PrepareTravelLoadingMovie();
 	void StartSeamlessLoadingMovie(UWorld* World);
@@ -131,7 +137,7 @@ private:
 	TSet<TWeakObjectPtr<UObject>> MatchResourceVisited;
 	UPROPERTY(Transient) TArray<TObjectPtr<UObject>> MatchResourceAssets;
 	UPROPERTY(Transient) TArray<TObjectPtr<class UTexture2D>> MatchResidentTextures;
-	bool bPracticeRoomActive = false, bReturningToEntry = false, bHasPassedInitialAttract = false;
+	bool bPracticeRoomActive = false, bReturningToEntry = false, bReturnToEntryLoadingPending = false, bHasPassedInitialAttract = false;
 	bool bConnecting=false;
 	TSharedPtr<FHALLANJoinAttempt> BrowserJoinAttempt;
 	FString LastHostAddress=TEXT("127.0.0.1");
@@ -139,6 +145,7 @@ private:
 	FTSTicker::FDelegateHandle ConnectionTicker;
 	TSharedPtr<SWidget> TravelOverlay;
 	UPROPERTY(Transient) TObjectPtr<UUserWidget> TravelLoadingWidget;
+	UPROPERTY(Transient) TArray<FHALTravelRosterSlot> TravelRosterSnapshot;
 	TSharedPtr<struct FHALTravelLoadingSlate> TravelMovieSlate;
 	/** Transient foreground snapshot only during a blocking section; never a saved texture asset. */
 	UPROPERTY(Transient) TObjectPtr<class UTextureRenderTarget2D> TravelLoadingForeground;
