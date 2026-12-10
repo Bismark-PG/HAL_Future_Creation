@@ -1,4 +1,5 @@
 #include "HALHomingBall.h"
+#include "HALBallPresentationComponent.h"
 #include "HALMatchAudio.h"
 
 #include "TestVehiclePawn.h"
@@ -39,6 +40,30 @@ namespace
 float UHALHomingBallDefinition::SpeedFraction(double Age) const
 {
 	return FMath::SmoothStep(0.f, AccelerationSeconds, float(Age));
+}
+
+FVector UHALHomingBallDefinition::ProjectGuidance(const FHALBallFlightSample& Sample, float Seconds, FVector& OutVelocity) const
+{
+	OutVelocity = Sample.Velocity;
+	FVector Position = Sample.Position;
+	if (OutVelocity.IsNearlyZero() || Seconds <= 0.f) { return Position; }
+	// A snapshot already contains the result of lock selection. Only follow its signed bearing
+	// as far as instructed, using the same acceleration and turn limits as the authority.
+	double Yaw = OutVelocity.Rotation().Yaw;
+	double TurnLeft = Sample.RemainingTurnDegrees;
+	const int32 Steps = FMath::Max(1, FMath::CeilToInt(Seconds / AHALContactSpecialBall::FlightStepSeconds));
+	const double Dt = double(Seconds) / Steps;
+	for (int32 Step = 0; Step < Steps; ++Step)
+	{
+		const float Gain = SpeedFraction(Sample.GuidanceAge + (Step + .5) * Dt);
+		const double Limit = FMath::Lerp(InitialTurnRate, CruiseTurnRate, Gain) * Dt;
+		const double Turn = FMath::Clamp(TurnLeft, -Limit, Limit);
+		Position += FRotator(0., Yaw + .5 * Turn, 0.).Vector() * (FMath::Lerp(InitialSpeed, CruiseSpeed, Gain) * Dt);
+		Yaw += Turn;
+		TurnLeft -= Turn;
+	}
+	OutVelocity = FRotator(0., Yaw, 0.).Vector() * FMath::Lerp(InitialSpeed, CruiseSpeed, SpeedFraction(Sample.GuidanceAge + Seconds));
+	return Position;
 }
 
 bool UHALHomingBallDefinition::Validate(FString& Error) const
@@ -86,6 +111,10 @@ const ATestVehiclePawn* AHALHomingBall::GetLockedVehicle() const
 
 FVector AHALHomingBall::GetVisualFacingDirection() const
 {
+	if (!HasAuthority() && BallPresentation->GetVisualMode() == EHALBallVisualMode::Flight)
+	{
+		return BallPresentation->GetDisplayedVelocity().GetSafeNormal2D();
+	}
 	if (GetBallState() == EBasicBallState::Controlled && IsValid(GetControlledBy()))
 	{
 		return VehicleLaunchDirection(*GetControlledBy());
@@ -131,6 +160,7 @@ bool AHALHomingBall::DeliverLaunch(const FHALAttackSourceSnapshot& Attack, AActo
 	PreviousOffset.Z = 0.;
 	bCrossedTarget = false;
 	RefreshFlightVisual();
+	PublishGuidance(GetActorLocation(), true);
 	ForceNetUpdate();
 	return true;
 }
@@ -152,14 +182,19 @@ void AHALHomingBall::DropPortalLock()
 		Flight.Target = nullptr;
 		PreviousOffset = FVector::ZeroVector;
 		bCrossedTarget = false;
+		PublishGuidance(GetActorLocation(), true);
 		ForceNetUpdate();
 	}
 }
 void AHALHomingBall::OnPortalCrossed(const FTransform& Map, const FVector& Exit)
 {
 	Super::OnPortalCrossed(Map,Exit);
+	if (!HasAuthority() || GetBallState() != EBasicBallState::Launched) { return; }
 	Heading = Map.TransformVectorNoScale(Heading);
-	DropPortalLock();
+	Flight.Target = nullptr;
+	// The portal calls this hook before placing the body. Start the new segment on its exit side.
+	PublishGuidance(Map.TransformPosition(GetActorLocation()), true);
+	ForceNetUpdate();
 }
 void AHALHomingBall::UpdateFlightMovement()
 {
@@ -171,6 +206,7 @@ void AHALHomingBall::UpdateFlightMovement()
 	if (Delta <= UE_SMALL_NUMBER) { return; }
 	LastUpdate = Now;
 	const float Gain = Type.SpeedFraction(Age);
+	const bool bHadTarget = Flight.Target != nullptr;
 	if (Flight.Target)
 	{
 		bool bLost = !HALSpecialBall::IsLiveOpponent(Flight.Target);
@@ -197,8 +233,36 @@ void AHALHomingBall::UpdateFlightMovement()
 		if (bLost) { Flight.Target = nullptr; ForceNetUpdate(); }
 	}
 	PhysicsRoot->SetPhysicsLinearVelocity(Heading * FMath::Lerp(Type.InitialSpeed, Type.CruiseSpeed, Gain));
+	PublishGuidance(GetActorLocation(), bHadTarget && !Flight.Target);
 }
 
+void AHALHomingBall::PublishGuidance(const FVector& Position, bool bNewSegment, bool bStopped)
+{
+	if (GetNetMode() == NM_Standalone || Flight.Started < 0.) { return; }
+	const auto& Type = *GetHomingType();
+	FHALBallFlightSample Sample;
+	Sample.Position = Position;
+	Sample.GuidanceAge = FMath::Max(0., ServerNow() - Flight.Started);
+	if (!bStopped)
+	{
+		Sample.Velocity = Heading * FMath::Lerp(Type.InitialSpeed, Type.CruiseSpeed, Type.SpeedFraction(Sample.GuidanceAge));
+		if (Flight.Target)
+		{
+			const FVector ToTarget = Flight.Target->GetActorLocation() - Position;
+			if (ToTarget.SizeSquared2D() > UE_SMALL_NUMBER) { Sample.RemainingTurnDegrees = FMath::FindDeltaAngleDegrees(Heading.Rotation().Yaw, ToTarget.Rotation().Yaw); }
+		}
+	}
+	BallPresentation->PublishGuidance(Sample, bNewSegment);
+}
+
+void AHALHomingBall::PlayCue(EHALBallCue Cue, const FVector& Location, float Radius, const FVector& ContactNormal)
+{
+	if (HasAuthority() && GetBallState() == EBasicBallState::Launched && (Cue == EHALBallCue::Impact || Cue == EHALBallCue::Expiration))
+	{
+		PublishGuidance(GetActorLocation(), true, true);
+	}
+	Super::PlayCue(Cue, Location, Radius, ContactNormal);
+}
 bool AHALHomingBall::ApplyContact(AActor*, const FVector& Origin, const FVector& Normal, const FVector& Travel)
 {
 	const auto& Type = *GetHomingType();
@@ -214,7 +278,8 @@ bool AHALHomingBall::ApplyContact(AActor*, const FVector& Origin, const FVector&
 void AHALHomingBall::RefreshFlightVisual()
 {
 	if (GetNetMode() == NM_DedicatedServer) { return; }
-	const bool bFlying = Flight.Started >= 0.;
+	const bool bShowingFlight = !HasAuthority() && BallPresentation->GetVisualMode() == EHALBallVisualMode::Flight;
+	const bool bFlying = bShowingFlight ? !BallPresentation->GetDisplayedVelocity().IsZero() : Flight.Started >= 0.;
 	if (!bFlying) { HALSound::Loop(this,EHALMatchSound::MissileMotorLoop,0.f); }
 	Exhaust->SetVisibility(bFlying);
 	SetActorTickEnabled(bFlying);
@@ -224,8 +289,8 @@ void AHALHomingBall::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	const auto* Type = GetHomingType();
-	if (!Type || Flight.Started < 0.) { return; }
-	const double Age = FMath::Max(0., ServerNow() - Flight.Started);
+	if (!Type) { return; }
+	const double Age = Flight.Started >= 0. ? FMath::Max(0., ServerNow() - Flight.Started) : 0.;
 	const float Gain = Type->SpeedFraction(Age);
 	HALSound::Loop(this,EHALMatchSound::MissileMotorLoop,.62f+.38f*Gain,.78f+.68f*Gain,false,Type);
 	const float Flutter = 1.f + .07f * FMath::Sin(float(Age) * 31.f);

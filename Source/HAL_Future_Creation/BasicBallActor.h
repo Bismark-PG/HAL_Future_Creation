@@ -134,6 +134,7 @@ public:
 	/** Ballistic shots use gravity, the low-speed return to Free, and the common ink trail. */
 	virtual bool UsesStandardFlight() const { return true; }
 	virtual bool SupportsBallisticPresentation() const { return UsesStandardFlight() && AllowsNormalLaunch(); }
+	virtual bool SupportsFlightPresentation() const { return SupportsBallisticPresentation(); }
 	UHALBallPresentationComponent* GetBallPresentation() const { return BallPresentation; }
 	const FCollisionResponseContainer& GetFlightCollisionResponses() const { return AuthoredCollisionResponses; }
 	bool UsesFlightGravity() const { return bAuthoredGravityEnabled; }

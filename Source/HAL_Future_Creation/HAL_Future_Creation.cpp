@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "HAL_Future_Creation.h"
+#include "Misc/NetworkVersion.h"
 #include "Modules/ModuleManager.h"
 #if WITH_EDITOR
 #include "HALVehicleStatusFXSettings.h"
@@ -17,6 +18,10 @@ public:
 	virtual void StartupModule() override
 	{
 		FDefaultGameModuleImpl::StartupModule();
+		// Launch replies and replicated flight samples now carry an optional guidance payload.
+		// Keep room discovery and the native handshake on the same wire-format version.
+		FNetworkVersion::RegisterNetworkCustomVersion(FGuid(0x1A9C6634, 0x46A0402B, 0xAE4CE657, 0x9634C008),
+			1, 1, TEXT("HALBallFlight"));
 #if WITH_EDITOR
 		CookHandle = FGameDelegates::Get().GetModifyCookDelegate().AddLambda(
 			[](TConstArrayView<const ITargetPlatform*>, TArray<FName>& Packages, TArray<FName>& NeverCook)

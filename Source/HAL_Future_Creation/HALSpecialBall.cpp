@@ -363,7 +363,7 @@ void AHALContactSpecialBall::OnAuthorityBallStateChanged(EBasicBallState Previou
 	if (!bConsumed && GetBallState() == EBasicBallState::Launched)
 	{
 		LastFlightCenter = GetActorLocation();
-		GetWorldTimerManager().SetTimer(FlightTimer, this, &ThisClass::CheckFlight, .025f, true);
+		GetWorldTimerManager().SetTimer(FlightTimer, this, &ThisClass::CheckFlight, FlightStepSeconds, true);
 	}
 }
 

@@ -1,6 +1,7 @@
 #include "HALBallPresentationComponent.h"
 #include "BasicBallActor.h"
 #include "HALGameFlowPermissions.h"
+#include "HALHomingBall.h"
 #include "HALPlayerController.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -20,27 +21,39 @@ static TAutoConsoleVariable<int32> CVarBallFlightLog(TEXT("hal.BallFlightLog"),0
 void UHALBallPresentationComponent::PublishLaunch(const FVector& Velocity)
 {
 	if (!Ball.IsValid() || !Ball->HasAuthority() || GetNetMode() == NM_Standalone || !Ball->SupportsBallisticPresentation()) { return; }
-	PublishFlight(Velocity, true);
+	FHALBallFlightSample Sample;
+	Sample.Position = Ball->GetActorLocation();
+	Sample.Velocity = Velocity;
+	PublishFlight(Sample, true);
 }
 
-void UHALBallPresentationComponent::PublishFlight(const FVector& Velocity, bool bNewSegment)
+void UHALBallPresentationComponent::PublishGuidance(const FHALBallFlightSample& Sample, bool bNewSegment)
+{
+	if (!Ball.IsValid() || !Ball->HasAuthority() || GetNetMode() == NM_Standalone) { return; }
+	if (bNewSegment || GetWorld()->GetTimeSeconds() - ReplicatedFlight.ServerSeconds >= 1. / Config.FlightSendRateHz)
+	{
+		PublishFlight(Sample, bNewSegment);
+	}
+}
+
+void UHALBallPresentationComponent::PublishFlight(FHALBallFlightSample Sample, bool bNewSegment)
 {
 	const double Now = GetWorld()->GetTimeSeconds();
+	Sample.Segment = ReplicatedFlight.Segment;
 	if (bNewSegment)
 	{
-		if (++ReplicatedFlight.Segment == 0) { ++ReplicatedFlight.Segment; }
+		if (++Sample.Segment == 0) { ++Sample.Segment; }
 		FlightBurstEnd = Now + Config.FlightExtrapolationSeconds;
 	}
-	ReplicatedFlight.StateSequence = Ball->GetBallStateSequence();
-	ReplicatedFlight.ServerSeconds = Now;
-	ReplicatedFlight.Position = Ball->GetActorLocation();
-	ReplicatedFlight.Velocity = Velocity;
-	PreviousFlightVelocity = Velocity;
+	Sample.StateSequence = Ball->GetBallStateSequence();
+	Sample.ServerSeconds = Now;
+	ReplicatedFlight = Sample;
+	PreviousFlightVelocity = Sample.Velocity;
 	bObserveFastFlight = true;
 	if (CVarBallFlightLog.GetValueOnGameThread() >= (bNewSegment ? 1 : 2))
 	{
 		UE_LOG(LogTemp,Log,TEXT("BallFlight publish %s segment=%u state=%u server=%.3f velocity=%s"),
-			*Ball->GetName(),ReplicatedFlight.Segment,ReplicatedFlight.StateSequence,Now,*Velocity.ToCompactString());
+			*Ball->GetName(),Sample.Segment,Sample.StateSequence,Now,*Sample.Velocity.ToCompactString());
 	}
 	if (bNewSegment)
 	{
@@ -79,7 +92,10 @@ void UHALBallPresentationComponent::SampleAuthorityFlight()
 	if (bNewSegment || (bObserveFastFlight && (bFast || Now < FlightBurstEnd)
 		&& Now - ReplicatedFlight.ServerSeconds >= 1. / Config.FlightSendRateHz))
 	{
-		PublishFlight(Velocity, bNewSegment);
+		FHALBallFlightSample Sample;
+		Sample.Position = Ball->GetActorLocation();
+		Sample.Velocity = Velocity;
+		PublishFlight(Sample, bNewSegment);
 	}
 	else if (!bFast && Now >= FlightBurstEnd) { bObserveFastFlight = false; }
 }
@@ -87,18 +103,27 @@ void UHALBallPresentationComponent::SampleAuthorityFlight()
 bool UHALBallPresentationComponent::PredictLocalShot(const APawn& Holder, uint32 Request, const FVector& Velocity)
 {
 	if (!Ball.IsValid() || !Visual.IsValid() || GetNetMode() != NM_Client || !Holder.IsLocallyControlled()
-		|| !Ball->SupportsBallisticPresentation() || Request == 0 || Velocity.ContainsNaN() || Velocity.IsNearlyZero()
+		|| !Ball->SupportsFlightPresentation() || Request == 0 || Velocity.ContainsNaN() || Velocity.IsNearlyZero()
 		|| !Ball->IsConfigurationValid() || !HALGameFlow::Permissions(GetWorld(),&Holder).bBallControl
 		|| Ball->GetBallState() != EBasicBallState::Controlled || Ball->GetControlledBy() != &Holder
 		|| (PendingShot && PredictedFlight.StateSequence == Ball->GetBallStateSequence())
 		|| (AcceptedFlight.Segment && int32(AcceptedFlight.StateSequence - Ball->GetBallStateSequence()) > 0)
 		|| Visual->IsSimulatingPhysics() || bAuthoredAbsoluteLocation || bAuthoredAbsoluteRotation) { return false; }
+	PredictedFlight = {};
+	PredictedFlight.Velocity = Velocity;
+	if (const auto* Missile = Cast<AHALHomingBall>(Ball.Get()))
+	{
+		const auto* Type = Missile->GetHomingType();
+		if (!Type) { return false; }
+		// Only predict leaving the local nose; the first server sample supplies the actual turn.
+		PredictedFlight.GuidanceAge = 0.f;
+		PredictedFlight.Velocity = FRotator(0., Holder.GetActorRotation().Yaw, 0.).Vector() * Type->InitialSpeed;
+	}
 	PendingShot = Request;
 	PredictedHolder = &Holder;
 	PredictionStart = GetWorld()->GetTimeSeconds();
 	PredictedFlight.StateSequence = Ball->GetBallStateSequence();
 	PredictedFlight.Position = bVisualOverride ? DisplayPose.GetLocation() : Ball->GetActorLocation();
-	PredictedFlight.Velocity = Velocity;
 	FlightOffset = FVector::ZeroVector;
 	bReconcileFlight = false;
 	if (CVarBallFlightLog.GetValueOnGameThread() > 0)
@@ -117,7 +142,8 @@ void UHALBallPresentationComponent::OnRep_Flight() { ReceiveFlight(ReplicatedFli
 
 void UHALBallPresentationComponent::ReceiveFlight(const FHALBallFlightSample& Sample)
 {
-	if (!Ball.IsValid() || !Ball->SupportsBallisticPresentation() || !Sample.IsNewerThan(AcceptedFlight)
+	if (!Ball.IsValid() || !Ball->SupportsFlightPresentation() || !Sample.IsNewerThan(AcceptedFlight)
+		|| Sample.IsGuided() != Ball->IsA<AHALHomingBall>()
 		|| (PortalBarrier && int32(Sample.Segment - PortalBarrier) <= 0)
 		|| int32(Sample.StateSequence - Ball->GetPresentationState().StateSequence) < 0) { return; }
 	// Net dispatch precedes the world's game-time advance. Measuring receipt-to-draw with that
@@ -145,12 +171,13 @@ void UHALBallPresentationComponent::ReceiveFlight(const FHALBallFlightSample& Sa
 		UE_LOG(LogTemp,Log,TEXT("BallFlight receive %s segment=%u state=%u localState=%u server=%.3f clockAge=%.3f lead=%.3f predicted=%d"),
 			*Ball->GetName(),Sample.Segment,Sample.StateSequence,Ball->GetBallStateSequence(),Sample.ServerSeconds,ClockAge,ReceivedFlightAge,bWasPredicting);
 	}
-	bReconcileFlight = bWasPredicting || (Mode == EHALBallVisualMode::Flight && Sample.Segment == AcceptedFlight.Segment);
+	const bool bGuidanceStopped = Sample.IsGuided() && Sample.Velocity.IsZero();
+	bReconcileFlight = !bGuidanceStopped && (bWasPredicting || (Mode == EHALBallVisualMode::Flight && Sample.Segment == AcceptedFlight.Segment));
 	if (bWasPredicting) { PendingShot = 0; }
 	AcceptedFlight = Sample;
 	FlightOffset = FVector::ZeroVector;
 	// An old retained property may arrive when a client first becomes relevant to a stationary ball.
-	FlightReceiveTime = ClockAge > FMath::Max(.5, 2. * Config.FlightExtrapolationSeconds + Transit) ? -1. : Receipt;
+	FlightReceiveTime = !bGuidanceStopped && ClockAge > FMath::Max(.5, 2. * Config.FlightExtrapolationSeconds + Transit) ? -1. : Receipt;
 }
 
 FVector UHALBallPresentationComponent::ProjectFlight(const FHALBallFlightSample& Sample, float Age, const AActor* Ignore, FVector& OutVelocity, bool& bClipped) const
@@ -158,14 +185,24 @@ FVector UHALBallPresentationComponent::ProjectFlight(const FHALBallFlightSample&
 	bClipped = false;
 	const float T = FMath::Clamp(Age, 0.f, Config.FlightExtrapolationSeconds);
 	const auto* Body = Ball->GetPhysicsRoot();
-	const FVector Gravity(0., 0., Ball->UsesFlightGravity() ? GetWorld()->GetGravityZ() : 0.);
-	const double Drag = Body->GetLinearDamping();
-	const double Decay = FMath::Exp(-Drag * T);
-	const double TravelTime = Drag > UE_KINDA_SMALL_NUMBER ? (1. - Decay) / Drag : T;
-	const double FallTimeSquared = Drag > UE_KINDA_SMALL_NUMBER ? (T - TravelTime) / Drag : .5 * T * T;
-	OutVelocity = Sample.Velocity * Decay + Gravity * TravelTime;
 	FVector Position = Sample.Position;
-	FVector Travel = Sample.Velocity * TravelTime + Gravity * FallTimeSquared;
+	FVector Travel;
+	if (Sample.IsGuided())
+	{
+		const auto* Type = CastChecked<AHALHomingBall>(Ball.Get())->GetHomingType();
+		OutVelocity = Sample.Velocity;
+		Travel = Type ? Type->ProjectGuidance(Sample, T, OutVelocity) - Position : FVector::ZeroVector;
+	}
+	else
+	{
+		const FVector Gravity(0., 0., Ball->UsesFlightGravity() ? GetWorld()->GetGravityZ() : 0.);
+		const double Drag = Body->GetLinearDamping();
+		const double Decay = FMath::Exp(-Drag * T);
+		const double TravelTime = Drag > UE_KINDA_SMALL_NUMBER ? (1. - Decay) / Drag : T;
+		const double FallTimeSquared = Drag > UE_KINDA_SMALL_NUMBER ? (T - TravelTime) / Drag : .5 * T * T;
+		OutVelocity = Sample.Velocity * Decay + Gravity * TravelTime;
+		Travel = Sample.Velocity * TravelTime + Gravity * FallTimeSquared;
+	}
 	const auto Shape = FCollisionShape::MakeSphere(FMath::Max(1.f, Body->GetScaledSphereRadius() - 1.f));
 	FCollisionQueryParams Query(SCENE_QUERY_STAT(HALBallFlightDisplay), false, Ball.Get());
 	if (Ignore) { Query.AddIgnoredActor(Ignore); }
@@ -177,6 +214,11 @@ FVector UHALBallPresentationComponent::ProjectFlight(const FHALBallFlightSample&
 		if (!GetWorld()->SweepSingleByChannel(Hit, Position, Position + Travel, FQuat::Identity, Body->GetCollisionObjectType(), Shape, Query, Responses))
 		{ Position += Travel; break; }
 		const FVector Normal = Hit.Normal.GetSafeNormal();
+		if (Sample.IsGuided() && (Cast<ABasicBallActor>(Hit.GetActor()) || Normal.Z > UE_INV_SQRT_2))
+		{
+			Query.AddIgnoredComponent(Hit.GetComponent());
+			continue;
+		}
 		if (Hit.bStartPenetrating && (Travel | Normal) >= 0. && Hit.GetComponent())
 		{
 			// A just-bounced ball may still overlap that face. Keep testing other obstacles on its way out.
@@ -185,6 +227,7 @@ FVector UHALBallPresentationComponent::ProjectFlight(const FHALBallFlightSample&
 		}
 		bClipped = true;
 		Position = Hit.Location + Normal * (Hit.bStartPenetrating ? Hit.PenetrationDepth + .5 : .5);
+		if (Sample.IsGuided()) { break; } // Hold at the surface pending the authoritative impact cue.
 		Travel = FVector::VectorPlaneProject(Travel * (1.f - Hit.Time), Normal);
 		OutVelocity -= FMath::Min(0., OutVelocity | Normal) * Normal;
 	}
@@ -193,7 +236,7 @@ FVector UHALBallPresentationComponent::ProjectFlight(const FHALBallFlightSample&
 
 bool UHALBallPresentationComponent::UpdateFlight(float DeltaTime, const FTransform& PhysicsPose)
 {
-	if (!Ball->SupportsBallisticPresentation() || Visual->IsSimulatingPhysics() || bAuthoredAbsoluteLocation || bAuthoredAbsoluteRotation) { return false; }
+	if (!Ball->SupportsFlightPresentation() || Visual->IsSimulatingPhysics() || bAuthoredAbsoluteLocation || bAuthoredAbsoluteRotation) { return false; }
 	const double Now = GetWorld()->GetTimeSeconds();
 	const auto& View = Ball->GetPresentationState();
 	const uint32 State = View.StateSequence;
@@ -217,11 +260,15 @@ bool UHALBallPresentationComponent::UpdateFlight(float DeltaTime, const FTransfo
 	if (!AcceptedFlight.Segment || FlightReceiveTime < 0.
 		|| int32(AcceptedFlight.StateSequence - State) < 0 || (bHeld && State == AcceptedFlight.StateSequence)) { return false; }
 	const float Elapsed = (FPlatformTime::Seconds() - FlightReceiveTime) * GetWorld()->GetWorldSettings()->GetEffectiveTimeDilation();
-	if (Elapsed > Config.FlightExtrapolationSeconds) { return false; }
+	const bool bGuidanceStopped = AcceptedFlight.IsGuided() && AcceptedFlight.Velocity.IsZero();
+	if (!bGuidanceStopped && Elapsed > Config.FlightExtrapolationSeconds) { return false; }
 	const float Age = ReceivedFlightAge + Elapsed;
-	const FVector Target = ProjectFlight(AcceptedFlight, Age, bHeld ? View.Holder.Get() : nullptr, DisplayVelocity, bClipped);
+	const AActor* Ignore = bHeld ? View.Holder.Get() : (AcceptedFlight.IsGuided() ? View.LastLauncherPawn.Get() : nullptr);
+	const bool bEndExhaust = bGuidanceStopped && Mode == EHALBallVisualMode::Flight && !DisplayVelocity.IsZero();
+	const FVector Target = ProjectFlight(AcceptedFlight, Age, Ignore, DisplayVelocity, bClipped);
+	if (bEndExhaust) { CastChecked<AHALHomingBall>(Ball.Get())->RefreshFlightVisual(); }
 	auto* Body = Ball->GetPhysicsRoot();
-	if (!Ball->HasAuthority() && State == AcceptedFlight.StateSequence && !bHeld && SeededSegment != AcceptedFlight.Segment && Body->IsSimulatingPhysics())
+	if (!AcceptedFlight.IsGuided() && !Ball->HasAuthority() && State == AcceptedFlight.StateSequence && !bHeld && SeededSegment != AcceptedFlight.Segment && Body->IsSimulatingPhysics())
 	{
 		SeededSegment = AcceptedFlight.Segment;
 		// Seed the simulated proxy once per confirmed turn. Periodic samples only steer the mesh.
@@ -251,7 +298,7 @@ bool UHALBallPresentationComponent::UpdateFlight(float DeltaTime, const FTransfo
 	const FVector Correction = FlightOffset * (1.f - FMath::Exp(-DeltaTime * Config.FlightSendRateHz));
 	const double MaxCorrection = FMath::Max(double(Body->GetScaledSphereRadius()), .75 * DisplayVelocity.Size()) * DeltaTime;
 	FlightOffset -= Correction.GetClampedToMaxSize(MaxCorrection);
-	DisplayPose = PhysicsPose;
+	if (!bGuidanceStopped || !bVisualOverride) { DisplayPose = PhysicsPose; }
 	DisplayPose.SetLocation(Target + FlightOffset);
 	SetMode(EHALBallVisualMode::Flight);
 	return true;

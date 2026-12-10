@@ -39,6 +39,7 @@ bool FHALBallFlightSample::IsNewerThan(const FHALBallFlightSample& Other) const
 {
 	return Segment != 0 && FMath::IsFinite(ServerSeconds) && ServerSeconds >= 0.
 		&& !Position.ContainsNaN() && !Velocity.ContainsNaN()
+		&& FMath::IsFinite(GuidanceAge) && (!IsGuided() || FMath::IsWithinInclusive(RemainingTurnDegrees, -180.f, 180.f))
 		&& (Other.Segment == 0 || (Segment == Other.Segment ? ServerSeconds > Other.ServerSeconds : int32(Segment - Other.Segment) > 0));
 }
 
@@ -51,6 +52,18 @@ bool FHALBallFlightSample::NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bO
 	bool bPositionOK = false, bVelocityOK = false;
 	Position.NetSerialize(Ar,Map,bPositionOK);
 	Velocity.NetSerialize(Ar,Map,bVelocityOK);
+	bool bGuided = IsGuided();
+	Ar.SerializeBits(&bGuided, 1);
+	if (bGuided)
+	{
+		Ar << GuidanceAge;
+		Ar << RemainingTurnDegrees;
+	}
+	else if (Ar.IsLoading())
+	{
+		GuidanceAge = -1.f;
+		RemainingTurnDegrees = 0.f;
+	}
 	bOutSuccess = bPositionOK && bVelocityOK && !Ar.IsError();
 	return true;
 }

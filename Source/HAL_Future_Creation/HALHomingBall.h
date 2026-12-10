@@ -35,6 +35,8 @@ public:
 	/** Seconds of travel at the current speed within which the offscreen flash quickens. */
 	UPROPERTY(EditAnywhere, Category="Warning", meta=(ClampMin=".2", ClampMax="5", Units="s")) float WarningApproachSeconds = 1.6f;
 	float SpeedFraction(double Age) const;
+	/** Short visual continuation of the server's steering instruction, in world coordinates. */
+	FVector ProjectGuidance(const FHALBallFlightSample& Sample, float Seconds, FVector& OutVelocity) const;
 	virtual bool Validate(FString& Error) const override;
 };
 
@@ -53,12 +55,14 @@ class HAL_FUTURE_CREATION_API AHALHomingBall : public AHALContactSpecialBall
 public:
 	AHALHomingBall();
 	virtual bool UsesStandardFlight() const override { return false; }
+	virtual bool SupportsFlightPresentation() const override { return true; }
 	virtual FVector GetVisualFacingDirection() const override;
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
 	const ATestVehiclePawn* GetLockedVehicle() const;
 	void DropPortalLock();
+	UFUNCTION() void RefreshFlightVisual();
 	virtual void OnPortalCrossed(const FTransform& Map, const FVector& Exit) override;
 	const UHALHomingBallDefinition* GetHomingType() const { return Cast<UHALHomingBallDefinition>(Definition); }
 protected:
@@ -67,9 +71,10 @@ protected:
 	virtual void OnAuthorityBallStateChanged(EBasicBallState Previous) override;
 	virtual void UpdateFlightMovement() override;
 	virtual bool ApplyContact(AActor* Other, const FVector& Origin, const FVector& Normal, const FVector& Travel) override;
+	virtual void PlayCue(EHALBallCue Cue, const FVector& Location, float Radius, const FVector& ContactNormal = FVector::ZeroVector) override;
 private:
 	friend class FHALHomingBallTest;
-	UFUNCTION() void RefreshFlightVisual();
+	void PublishGuidance(const FVector& Position, bool bNewSegment, bool bStopped = false);
 	UPROPERTY(VisibleAnywhere, Category="Presentation") TObjectPtr<UStaticMeshComponent> Exhaust;
 	UPROPERTY(ReplicatedUsing=RefreshFlightVisual) FHALHomingFlight Flight;
 	FVector Heading = FVector::ForwardVector;

@@ -1,5 +1,6 @@
 #include "HALBallPresentationComponent.h"
 #include "BasicBallActor.h"
+#include "HALHomingBall.h"
 #include "Components/PrimitiveComponent.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -108,6 +109,7 @@ void UHALBallPresentationComponent::GetLifetimeReplicatedProps(TArray<FLifetimeP
 void UHALBallPresentationComponent::NotifyStateChanged()
 {
 	if (!HasBegunPlay() || !Ball.IsValid() || !GetOwner()->HasAuthority()) { return; }
+	if (ReplicatedFlight.IsGuided() && Ball->GetBallState() != EBasicBallState::Launched) { bObserveFastFlight = false; }
 	if (Ball->GetBallState()!=EBasicBallState::Controlled || !Config.bEnabled
 		|| CaptureSequence!=Ball->GetBallStateSequence() || CaptureHolder.Get()!=Ball->GetControlledBy())
 	{ StopCapture(); ReplicatedPose={}; LastPublishSeconds=-1; }
@@ -181,10 +183,16 @@ void UHALBallPresentationComponent::ReceiveRelativePose(const FHALBallRelativePo
 
 void UHALBallPresentationComponent::SetMode(EHALBallVisualMode Next)
 {
-	if (Next!=Mode && CVarBallPresentationLog.GetValueOnGameThread()>0)
+	if (Next == Mode) { return; }
+	if (CVarBallPresentationLog.GetValueOnGameThread()>0)
 	{ UE_LOG(LogTemp,Log,TEXT("Ball presentation: %s Mode=%d->%d Seq=%u Frame=%d Age=%.3f Samples=%u RelativeFrames=%u"),
 		*GetNameSafe(GetOwner()),int32(Mode),int32(Next),AcceptedPose.StateSequence,AcceptedPose.PhysicsFrame,SampleAge,ReceivedCount,RelativeFrames); }
+	const bool bFlightChanged = Next == EHALBallVisualMode::Flight || Mode == EHALBallVisualMode::Flight;
 	Mode=Next;
+	if (bFlightChanged)
+	{
+		if (auto* Missile = Cast<AHALHomingBall>(Ball.Get())) { Missile->RefreshFlightVisual(); }
+	}
 }
 
 void UHALBallPresentationComponent::RestoreVisual()
