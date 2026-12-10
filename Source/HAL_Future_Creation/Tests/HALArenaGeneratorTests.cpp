@@ -3,6 +3,9 @@
 #include "../HALArenaEffectGenerator.h"
 #include "../HALBlackHole.h"
 #include "../HALExpandingSlipperyArea.h"
+#include "../HALExpandingHealingArea.h"
+#include "../HALExpandingEnergyArea.h"
+#include "../HALExpandingBoostArea.h"
 #include "../HALElectricSphereGimmick.h"
 #include "../HALMatchGameState.h"
 #include "../HALMatchFeverDefinition.h"
@@ -13,6 +16,7 @@
 #include "Components/TextRenderComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/Texture2D.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -63,9 +67,9 @@ namespace
 			G->FinishSpawning(Pose); return G;
 		}
 	};
-	int32 SeedFor(EHALArenaEffect Effect)
+	int32 SeedFor(EHALArenaEffect Effect, EHALArenaEffectPool Pool = EHALArenaEffectPool::Traps)
 	{
-		for (int32 Seed=1;Seed<1000;++Seed) { FRandomStream Random(Seed); if(FHALArenaGeneratorConfig::Draw(Random)==Effect) { return Seed; } }
+		for (int32 Seed=1;Seed<1000;++Seed) { FRandomStream Random(Seed); if(FHALArenaGeneratorConfig::Draw(Random,Pool)==Effect) { return Seed; } }
 		return 1;
 	}
 	int32 OwnedEffects(UWorld* World, AActor* Owner)
@@ -137,16 +141,79 @@ bool FHALArenaGeneratorConfigTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("All three effects can be chosen"),Seen.Num(),3); TestTrue(TEXT("Consecutive repeats are allowed"),bRepeat);
 	return true;
 }
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALPositiveGeneratorPoolTest,"HAL.FutureCreation.ArenaGenerator.PositivePoolIsolationAndIcons",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FHALPositiveGeneratorPoolTest::RunTest(const FString&)
+{
+	FHALArenaGeneratorConfig C; FString Error;
+	TestTrue(TEXT("Existing pillars default to traps"), C.EffectPool==EHALArenaEffectPool::Traps);
+	C.EffectPool=EHALArenaEffectPool::PositiveAreas;
+	TestTrue(TEXT("Positive native defaults valid"),C.Validate(Error));
+	for(int32 Slot=0;Slot<3;++Slot)
+	{
+		const auto Effect=C.EffectAtSlot(Slot);
+		TestTrue(TEXT("Positive slots never contain a trap"),Effect>=EHALArenaEffect::HealingArea && Effect<=EHALArenaEffect::BoostArea);
+		TestEqual(TEXT("Slot round trip"),C.EffectSlot(Effect),Slot);
+		TestEqual(TEXT("Positive warning radius follows its class"),C.PreviewRadius(Effect),500.f);
+	}
+	TestEqual(TEXT("Foreign effect has no reel slot"),C.EffectSlot(EHALArenaEffect::BlackHole),INDEX_NONE);
+	TestTrue(TEXT("Out of range slot does not invent an effect"),C.EffectAtSlot(3)==EHALArenaEffect::None);
+	FRandomStream A(451),B(451); TSet<EHALArenaEffect> Seen; bool bRepeat=false; auto Last=EHALArenaEffect::None;
+	for(int32 I=0;I<300;++I)
+	{
+		const auto Choice=FHALArenaGeneratorConfig::Draw(A,C.EffectPool);
+		TestTrue(TEXT("Positive selection uses authority seed"),Choice==FHALArenaGeneratorConfig::Draw(B,C.EffectPool));
+		TestTrue(TEXT("No trap can be selected"),C.EffectSlot(Choice)!=INDEX_NONE);
+		Seen.Add(Choice); bRepeat|=Last==Choice; Last=Choice;
+	}
+	TestEqual(TEXT("All three positive choices occur"),Seen.Num(),3); TestTrue(TEXT("Positive repeats are allowed"),bRepeat);
+	C.BlackHoleClass=nullptr; TestTrue(TEXT("Inactive trap classes do not invalidate positive mode"),C.Validate(Error));
+	C.BoostAreaClass=nullptr; TestFalse(TEXT("Missing boost class never silently shrinks pool"),C.Validate(Error));
+	C={}; C.EnergyAreaClass=nullptr; TestTrue(TEXT("Inactive positive classes do not affect old traps"),C.Validate(Error));
+	C.EffectPool=EHALArenaEffectPool::PositiveAreas; TestFalse(TEXT("Selected positive class required"),C.Validate(Error));
+	C={}; C.EffectPool=EHALArenaEffectPool::PositiveAreas; C.ForecastMaterial=UMaterial::GetDefaultMaterial(MD_Surface);
+	TestFalse(TEXT("Positive mode never shows trap placeholder icons"),C.CanShowForecast());
+	C.HealingAreaIcon=NewObject<UTexture2D>(); C.EnergyAreaIcon=NewObject<UTexture2D>(); C.BoostAreaIcon=NewObject<UTexture2D>();
+	TestTrue(TEXT("Three assigned icons enable positive reel"),C.CanShowForecast());
+	TestTrue(TEXT("Positive slots use correct textures"),C.IconAtSlot(0)==C.HealingAreaIcon && C.IconAtSlot(1)==C.EnergyAreaIcon && C.IconAtSlot(2)==C.BoostAreaIcon);
+	C.EffectPool=static_cast<EHALArenaEffectPool>(255); TestFalse(TEXT("Unknown pool rejected"),C.Validate(Error));
+	return true;
+}
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALPositiveGeneratorGateTest,"HAL.FutureCreation.ArenaGenerator.PositiveMatchGateAndCleanup",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FHALPositiveGeneratorGateTest::RunTest(const FString&)
+{
+	FGeneratorWorld F; auto* Match=F.World->SpawnActor<AHALMatchGameState>(); F.World->SetGameState(Match);
+	for(const auto Choice:{EHALArenaEffect::HealingArea,EHALArenaEffect::EnergyArea,EHALArenaEffect::BoostArea})
+	{
+		Match->SetMatchPhase(EHALMatchPhase::WaitingForPlayers);
+		FHALArenaGeneratorConfig C; C.EffectPool=EHALArenaEffectPool::PositiveAreas; C.RandomSeed=SeedFor(Choice,C.EffectPool);
+		auto* G=F.Spawn(C); if(!TestNotNull(TEXT("Positive generator"),G)) { return false; }
+		TestTrue(TEXT("Positive pool waits for Playing"),G->GetGeneratorState().Stage==EHALArenaGeneratorStage::Waiting);
+		Match->SetMatchPhase(EHALMatchPhase::Playing); FHALArenaGeneratorTestAccess::Pump(G);
+		for(int32 I=0;I<4;++I) { FHALArenaGeneratorTestAccess::Due(G); }
+		auto* Effect=G->GetGeneratorState().ActiveEffect.Get(); if(!TestNotNull(TEXT("Positive effect spawned"),Effect)) { return false; }
+		TestTrue(TEXT("Correct positive choice"),G->GetGeneratorState().Effect==Choice && Effect->IsA(C.EffectClass(Choice)));
+		Match->SetMatchPhase(EHALMatchPhase::Finished); FHALArenaGeneratorTestAccess::Pump(G);
+		TestTrue(TEXT("Round end destroys positive effect and returns to wait"),Effect->IsActorBeingDestroyed() && G->GetGeneratorState().Stage==EHALArenaGeneratorStage::Waiting);
+		G->Destroy();
+	}
+	return true;
+}
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALArenaGeneratorCycleTest,"HAL.FutureCreation.ArenaGenerator.AuthorityPhasesAndOwnedLifetime",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FHALArenaGeneratorCycleTest::RunTest(const FString& Parameters)
 {
 	FGeneratorWorld F;
-	for(const auto Choice : {EHALArenaEffect::SlipperyArea,EHALArenaEffect::BlackHole,EHALArenaEffect::ElectricField})
+	for(const auto Choice : {EHALArenaEffect::SlipperyArea,EHALArenaEffect::BlackHole,EHALArenaEffect::ElectricField,
+		EHALArenaEffect::HealingArea,EHALArenaEffect::EnergyArea,EHALArenaEffect::BoostArea})
 	{
-		FHALArenaGeneratorConfig C; C.RandomSeed=SeedFor(Choice);
+		FHALArenaGeneratorConfig C;
+		C.EffectPool = Choice >= EHALArenaEffect::HealingArea ? EHALArenaEffectPool::PositiveAreas : EHALArenaEffectPool::Traps;
+		C.RandomSeed=SeedFor(Choice,C.EffectPool);
 		C.EffectOffset=FVector(10,20,80); C.SlipperyAreaOffset=FVector(100,0,-20);
 		C.BlackHoleOffset=FVector(0,200,30); C.ElectricFieldOffset=FVector(-150,-90,120);
+		C.HealingAreaOffset=FVector(40,50,60); C.EnergyAreaOffset=FVector(0,70,80); C.BoostAreaOffset=FVector(-10,-20,-30);
 		auto* G=F.Spawn(C); if(!TestNotNull(TEXT("Generator spawns"),G)) { return false; }
 		TestFalse(TEXT("No Actor Tick"),G->PrimaryActorTick.bCanEverTick);
 		TestEqual(TEXT("Visible box geometry has twelve triangles"),FHALArenaGeneratorTestAccess::BoxTriangles(G),12);
@@ -156,7 +223,9 @@ bool FHALArenaGeneratorCycleTest::RunTest(const FString& Parameters)
 		FHALArenaGeneratorTestAccess::Due(G);
 		TestTrue(TEXT("Reveals authority's exact choice"),G->GetGeneratorState().Stage==EHALArenaGeneratorStage::Revealing && G->GetGeneratorState().Effect==Choice);
 		const FVector WarnedCenter=G->GetGeneratorState().EffectCenter;
-		const FVector ExpectedOffset=Choice==EHALArenaEffect::SlipperyArea?FVector(110,20,60):Choice==EHALArenaEffect::BlackHole?FVector(10,220,110):FVector(-140,-70,200);
+		const FVector ExpectedOffset = Choice==EHALArenaEffect::SlipperyArea?FVector(110,20,60)
+			:Choice==EHALArenaEffect::BlackHole?FVector(10,220,110):Choice==EHALArenaEffect::ElectricField?FVector(-140,-70,200)
+			:Choice==EHALArenaEffect::HealingArea?FVector(50,70,140):Choice==EHALArenaEffect::EnergyArea?FVector(10,90,160):FVector(0,0,50);
 		TestTrue(TEXT("Reveal captures the selected effect's independent XYZ offset"),WarnedCenter.Equals(G->GetActorLocation()+ExpectedOffset));
 		TestEqual(TEXT("No effect during reveal"),OwnedEffects(F.World,G),0);
 		FHALArenaGeneratorTestAccess::Due(G);
@@ -177,6 +246,9 @@ bool FHALArenaGeneratorCycleTest::RunTest(const FString& Parameters)
 		if(const auto* Hole=Cast<AHALBlackHole>(Effect)) { TestEqual(TEXT("Keep black hole hold duration"),Hole->GetBlackHoleConfig().DurationSeconds,GetDefault<AHALBlackHole>()->GetBlackHoleConfig().DurationSeconds); }
 		if(const auto* Area=Cast<AHALExpandingSlipperyArea>(Effect)) { TestEqual(TEXT("Keep slippery handling"),Area->GetAreaConfig().Handling.LateralGripMultiplier,GetDefault<AHALExpandingSlipperyArea>()->GetAreaConfig().Handling.LateralGripMultiplier); }
 		if(const auto* Sphere=Cast<AHALElectricSphereGimmick>(Effect)) { TestEqual(TEXT("Keep electric startup stage"),Sphere->GetSphereConfig().BeginSeconds,GetDefault<AHALElectricSphereGimmick>()->GetSphereConfig().BeginSeconds); }
+		if(const auto* Area=Cast<AHALExpandingHealingArea>(Effect)) { TestEqual(TEXT("Keep healing recipe"),Area->GetAreaConfig().Healing.HealPerTick,C.HealingAreaClass->GetDefaultObject<AHALExpandingHealingArea>()->GetAreaConfig().Healing.HealPerTick); }
+		if(const auto* Area=Cast<AHALExpandingEnergyArea>(Effect)) { TestEqual(TEXT("Keep energy recipe"),Area->GetAreaConfig().Energy.EnergyPerTick,C.EnergyAreaClass->GetDefaultObject<AHALExpandingEnergyArea>()->GetAreaConfig().Energy.EnergyPerTick); }
+		if(const auto* Area=Cast<AHALExpandingBoostArea>(Effect)) { TestEqual(TEXT("Keep boost recipe"),Area->GetAreaConfig().Boost.SpeedLimitMultiplier,C.BoostAreaClass->GetDefaultObject<AHALExpandingBoostArea>()->GetAreaConfig().Boost.SpeedLimitMultiplier); }
 		FHALArenaGeneratorTestAccess::Due(G); TestEqual(TEXT("No generator timeout or duplicate while effect lives"),OwnedEffects(F.World,G),1);
 		Effect->Destroy(); TestTrue(TEXT("Effect EndPlay drives finished stage"),G->GetGeneratorState().Stage==EHALArenaGeneratorStage::Finished && !G->GetGeneratorState().ActiveEffect);
 		FHALArenaGeneratorTestAccess::Due(G); TestTrue(TEXT("Finished returns to next rolling cycle"),G->GetGeneratorState().Stage==EHALArenaGeneratorStage::Rolling && G->GetGeneratorState().Cycle==2);
@@ -402,9 +474,11 @@ bool FHALArenaGeneratorForecastTest::RunTest(const FString& Parameters)
 	Bad={}; Bad.ForecastIconSize=5; TestFalse(TEXT("Reject unreadably small icons"),Bad.Validate(Error));
 	// Pure row motion: continuous with the roll, never backwards, and resting exactly on the authority's result.
 	for(const float Speed : {.5f,8.f,30.f}) for(const float Reveal : {0.f,.6f,1.3f,4.f}) for(const float Rolled : {0.f,.07f,1.5f,1.55f,37.3f})
-	for(const auto Effect : {EHALArenaEffect::SlipperyArea,EHALArenaEffect::BlackHole,EHALArenaEffect::ElectricField})
+	for(const auto Effect : {EHALArenaEffect::SlipperyArea,EHALArenaEffect::BlackHole,EHALArenaEffect::ElectricField,
+		EHALArenaEffect::HealingArea,EHALArenaEffect::EnergyArea,EHALArenaEffect::BoostArea})
 	{
 		FHALArenaGeneratorConfig C; C.ForecastRollSpeed=Speed; C.RevealSeconds=Reveal;
+		C.EffectPool=Effect>=EHALArenaEffect::HealingArea ? EHALArenaEffectPool::PositiveAreas : EHALArenaEffectPool::Traps;
 		FHALArenaGeneratorState S; S.Stage=EHALArenaGeneratorStage::Rolling;
 		const double RollEnd=AHALArenaEffectGenerator::ForecastPosition(C,S,Rolled);
 		S.Stage=EHALArenaGeneratorStage::Revealing; S.Effect=Effect; S.RolledSeconds=Rolled;
@@ -418,7 +492,7 @@ bool FHALArenaGeneratorForecastTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("Row never scrolls backwards while decelerating"),bForward);
 		const double Rest=AHALArenaEffectGenerator::ForecastPosition(C,S,Reveal+10);
 		TestTrue(TEXT("Row rests on a whole icon"),FMath::IsNearlyEqual(Rest,FMath::RoundToDouble(Rest),1e-9) && Rest>=RollEnd-1e-4);
-		TestEqual(TEXT("Resting icon is the authority's result"),int32(FMath::RoundToInt64(Rest)%3),int32(Effect)-1);
+		TestEqual(TEXT("Resting icon is the authority's result"),int32(FMath::RoundToInt64(Rest)%3),C.EffectSlot(Effect));
 		TestTrue(TEXT("Stop lands within one extra lap"),Rest-RollEnd>=.75-1e-4 && Rest-RollEnd<=Speed*Reveal/1.6+3.75+1e-4);
 		if(Speed*Reveal>=10.39)
 		{

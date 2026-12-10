@@ -4,6 +4,7 @@
 #include "HALExpandingSlipperyArea.h"
 #include "HALExpandingHealingArea.h"
 #include "HALExpandingEnergyArea.h"
+#include "HALExpandingBoostArea.h"
 
 UHALDebugSettings::UHALDebugSettings()
 {
@@ -12,4 +13,5 @@ UHALDebugSettings::UHALDebugSettings()
 	DefaultSlipperyAreaClass = AHALExpandingSlipperyArea::StaticClass();
 	DefaultHealingAreaClass = AHALExpandingHealingArea::StaticClass();
 	DefaultEnergyAreaClass = AHALExpandingEnergyArea::StaticClass();
+	DefaultBoostAreaClass = AHALExpandingBoostArea::StaticClass();
 }

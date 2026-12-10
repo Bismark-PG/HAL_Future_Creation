@@ -10,6 +10,7 @@ class AHALBombActor;
 class AHALExpandingSlipperyArea;
 class AHALExpandingHealingArea;
 class AHALExpandingEnergyArea;
+class AHALExpandingBoostArea;
 
 /** Development helpers reference authored content; they never replace its tuned values. */
 UCLASS(Config = Game, DefaultConfig, meta = (DisplayName = "HAL Debug"))
@@ -19,6 +20,8 @@ class HAL_FUTURE_CREATION_API UHALDebugSettings : public UDeveloperSettings
 
 public:
 	UHALDebugSettings();
+	UPROPERTY(Config, EditAnywhere, Category="Boost Area") TSoftClassPtr<AHALExpandingBoostArea> DefaultBoostAreaClass;
+	UPROPERTY(Config, EditAnywhere, Category="Boost Area", meta=(ClampMin="0", ClampMax="5000", Units="cm")) float BoostAreaForwardDistance = 350.f;
 	/** Server-selected energy area class; debug clients never submit a class or location. */
 	UPROPERTY(Config, EditAnywhere, Category="Energy Area") TSoftClassPtr<AHALExpandingEnergyArea> DefaultEnergyAreaClass;
 	UPROPERTY(Config, EditAnywhere, Category="Energy Area", meta=(ClampMin="0", ClampMax="5000", Units="cm")) float EnergyAreaForwardDistance = 350.f;
