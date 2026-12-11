@@ -23,6 +23,8 @@ struct FHALWidgetExtensionTestAccess
 	{ return GI->IsMatchTravel(Source,Destination,Seamless); }
 	static UUserWidget* TravelWidget(UHALNetworkGameInstance* GI) { return GI->TravelLoadingWidget; }
 	static void EndTravel(UHALNetworkGameInstance* GI) { GI->EndTravelPresentation(); }
+	static bool FinishTravel(UHALNetworkGameInstance* GI) { return GI->RequestFinishTravelPresentation(); }
+	static void SetResourcesReady(UHALNetworkGameInstance* GI) { GI->bMatchResourcesActive=true; GI->bMatchResourcesReady=true; }
 	static void ResetResources(UHALNetworkGameInstance* GI) { GI->ResetMatchResources(); }
 	static void CollectResources(UHALNetworkGameInstance* GI,const TArray<UObject*>& Roots) { GI->CollectMatchResources(Roots); }
 	static bool ResourcesActive(UHALNetworkGameInstance* GI) { return GI->bMatchResourcesActive; }

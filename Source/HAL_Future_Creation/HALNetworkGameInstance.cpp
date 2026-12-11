@@ -156,7 +156,7 @@ void UHALNetworkGameInstance::ShowMatchLobby(APlayerController* LocalController)
 	if (UHALMatchLobbyWidget* Lobby = CreateWidget<UHALMatchLobbyWidget>(LocalController, MatchLobbyWidgetClass))
 	{
 		BrowserJoinAttempt.Reset();
-		FinishConnection(); EndTravelPresentation();
+		FinishConnection(); RequestFinishTravelPresentation();
 		ReplaceVisibleWidget(Lobby);
 	}
 }

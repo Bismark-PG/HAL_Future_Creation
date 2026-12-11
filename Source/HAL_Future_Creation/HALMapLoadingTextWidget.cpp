@@ -59,11 +59,20 @@ bool UHALMapLoadingTextWidget::PreparePresentation()
 	OriginalMapBrush=MapImage->GetBrush(); OriginalMapOpacity=MapImage->GetRenderOpacity();
 	OriginalRenderOpacity=GetRenderOpacity();
 	LoadingFinalTransform=LoadingText->GetRenderTransform();
+	MapFinalTransform=MapImage->GetRenderTransform();
 	RevealInstance=UMaterialInstanceDynamic::Create(RevealMaterial,this);
 	RevealInstance->SetVectorParameterValue(TEXT("TextColor"),MapReference->GetColorAndOpacity().GetSpecifiedColor());
 	MapImage->SetBrushFromMaterial(RevealInstance); MapImage->SetRenderOpacity(1.f);
 	// Include the final local X offset so the whole text begins to the left of the fixed clipping boundary.
 	ForceLayoutPrepass();
+	// The loading page centers SB_Root. Use its Designer logical units so DPI and
+	// resolution scale the initial MAP center together with the unchanged final layout.
+	const FVector2D RootSize(Root->IsWidthOverride()?Root->GetWidthOverride():Root->GetDesiredSize().X,
+		Root->IsHeightOverride()?Root->GetHeightOverride():Root->GetDesiredSize().Y);
+	const FVector2D FinalCenter=MapSlot->GetAnchors().Minimum*RootSize+MapSlot->GetPosition()
+		+MapSlot->GetSize()*(FVector2D(.5,.5)-MapSlot->GetAlignment())+MapFinalTransform.Translation;
+	MapStartTransform=MapFinalTransform;
+	MapStartTransform.Translation+=RootSize*.5-FinalCenter;
 	const auto* TextSlot=Cast<UCanvasPanelSlot>(LoadingText->Slot);
 	const double Width=FMath::Max(LoadingText->GetDesiredSize().X,ClipSlot->GetSize().X);
 	const double Left=TextSlot?TextSlot->GetPosition().X:0.;
@@ -76,7 +85,8 @@ bool UHALMapLoadingTextWidget::PreparePresentation()
 void UHALMapLoadingTextWidget::BuildPlayback(double SlideDistance)
 {
 	const double Draw=LoadingFinite(MapDrawSeconds,1.8f,.1f,20.f);
-	const double Start=Draw*LoadingFinite(LoadingStartFraction,.85f,0.f,1.f);
+	LoadingStartFraction=ACompletionFraction; // Also normalizes older serialized start values for previews.
+	const double Start=Draw*LoadingStartFraction;
 	const double Slide=LoadingFinite(LoadingSlideSeconds,.45f,.1f,5.f);
 	const double Hold=LoadingFinite(CompletedHoldSeconds,0.f,0.f,20.f);
 	const double Fade=LoadingFinite(FadeOutSeconds,.5f,.1f,5.f);
@@ -115,6 +125,21 @@ void UHALMapLoadingTextWidget::BuildPlayback(double SlideDistance)
 	OpacitySection->GetChannel().AddLinearKey(FadeEndFrame,0.f);
 	OpacityTrack->AddSection(*OpacitySection);
 
+	const FGuid MapId=Scene->AddPossessable(MapImage->GetName(),UImage::StaticClass());
+	FWidgetAnimationBinding MapBinding; MapBinding.AnimationGuid=MapId; MapBinding.WidgetName=MapImage->GetFName();
+	PlaybackAnimation->AnimationBindings.Add(MapBinding);
+	auto* MapMoveTrack=Scene->AddTrack<UMovieScene2DTransformTrack>(MapId);
+	MapMoveTrack->SetPropertyNameAndPath(TEXT("RenderTransform"),TEXT("RenderTransform"));
+	auto* MapMove=CastChecked<UMovieScene2DTransformSection>(MapMoveTrack->CreateNewSection());
+	MapMove->SetMask(FMovieScene2DTransformMask(EMovieScene2DTransformChannel::TranslationX|EMovieScene2DTransformChannel::TranslationY));
+	MapMove->SetRange(Range); MapMove->SetCompletionMode(EMovieSceneCompletionMode::KeepState);
+	for (int32 Axis=0;Axis<2;++Axis)
+	{
+		MapMove->Translation[Axis].AddCubicKey(0,float(MapStartTransform.Translation[Axis]),RCTM_Break,FMovieSceneTangentData());
+		MapMove->Translation[Axis].AddCubicKey(StartFrame,float(MapFinalTransform.Translation[Axis]),RCTM_Break,FMovieSceneTangentData());
+	}
+	MapMoveTrack->AddSection(*MapMove);
+
 	const FGuid TextId=Scene->AddPossessable(LoadingText->GetName(),UTextBlock::StaticClass());
 	FWidgetAnimationBinding TextBinding; TextBinding.AnimationGuid=TextId; TextBinding.WidgetName=LoadingText->GetFName();
 	PlaybackAnimation->AnimationBindings.Add(TextBinding);
@@ -144,20 +169,99 @@ void UHALMapLoadingTextWidget::SetMapLoadingActive(bool bActive)
 	if (IsDesignTime() || bRequestedActive==bActive) { return; }
 	if (!bActive)
 	{
+		FTSTicker::GetCoreTicker().RemoveTicker(LoadingBoundaryTicker); LoadingBoundaryTicker.Reset();
+		FTSTicker::GetCoreTicker().RemoveTicker(LoadingResumeTicker); LoadingResumeTicker.Reset();
+		bLoadingLoop=bFinishRequested=bAtLoadingBoundary=bLoadingFinished=bPlaybackSuspended=false;
 		bRequestedActive=false; bResetting=true;
-		if (PlaybackAnimation) { StopAnimation(PlaybackAnimation); }
+		if (PlaybackAnimation) { StopAnimation(PlaybackAnimation); FlushAnimations(); }
 		SetRevealProgress(0.f);
+		if (bPrepared && MapImage) { MapImage->SetRenderTransform(MapFinalTransform); }
 		if (LoadingText) { LoadingText->SetRenderTransform(LoadingFinalTransform); LoadingText->SetRenderOpacity(0.f); }
 		if (bPrepared) { SetRenderOpacity(OriginalRenderOpacity); }
 		bResetting=false;
 		return;
 	}
 	if (!PreparePresentation()) { return; }
+	CompletedLoadingCycles=0;
 	bRequestedActive=true;
+	StartLoadingRound();
+}
+
+void UHALMapLoadingTextWidget::StartLoadingRound()
+{
+	bAtLoadingBoundary=false;
 	SetRenderOpacity(OriginalRenderOpacity);
 	LoadingText->SetRenderOpacity(1.f);
+	MapImage->SetRenderTransform(MapStartTransform);
 	SetRevealProgress(0.f);
 	PlayAnimation(PlaybackAnimation,0.f,1,EUMGSequencePlayMode::Forward,1.f,false);
+}
+
+void UHALMapLoadingTextWidget::BeginLoadingLoop()
+{
+	if (bLoadingFinished) { SetMapLoadingActive(false); }
+	bLoadingLoop=true; bFinishRequested=false; bLoadingFinished=false;
+	SetMapLoadingActive(true);
+	if (bAtLoadingBoundary && !LoadingBoundaryTicker.IsValid() && !bPlaybackSuspended)
+	{ ScheduleLoadingBoundary(LoadingFinite(LoopGapSeconds,.6f,0.f,5.f)); }
+}
+
+bool UHALMapLoadingTextWidget::RequestLoadingFinish()
+{
+	if (!bRequestedActive || !bLoadingLoop) { return true; }
+	bFinishRequested=true;
+	if (bAtLoadingBoundary && CompletedLoadingCycles>0)
+	{
+		bLoadingFinished=true;
+		FTSTicker::GetCoreTicker().RemoveTicker(LoadingBoundaryTicker); LoadingBoundaryTicker.Reset();
+	}
+	return bLoadingFinished;
+}
+
+void UHALMapLoadingTextWidget::ScheduleLoadingBoundary(float Delay)
+{
+	FTSTicker::GetCoreTicker().RemoveTicker(LoadingBoundaryTicker);
+	LoadingBoundaryTicker=FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this,[this](float)
+	{
+		LoadingBoundaryTicker.Reset(); HandleLoadingBoundary(); return false;
+	}),Delay);
+}
+
+void UHALMapLoadingTextWidget::HandleLoadingBoundary()
+{
+	if (!bRequestedActive || !bLoadingLoop || bPlaybackSuspended) { return; }
+	if (bFinishRequested)
+	{ bLoadingFinished=true; OnLoadingFinished.Broadcast(); }
+	else { StartLoadingRound(); }
+}
+
+void UHALMapLoadingTextWidget::SetLoadingPlaybackSuspended(bool bSuspended)
+{
+	if (!bRequestedActive || !bLoadingLoop || bPlaybackSuspended==bSuspended) { return; }
+	bPlaybackSuspended=bSuspended;
+	FTSTicker::GetCoreTicker().RemoveTicker(LoadingBoundaryTicker); LoadingBoundaryTicker.Reset();
+	FTSTicker::GetCoreTicker().RemoveTicker(LoadingResumeTicker); LoadingResumeTicker.Reset();
+	if (bSuspended)
+	{
+		if (!bAtLoadingBoundary) { SuspendedAnimationTime=PauseAnimation(PlaybackAnimation); }
+	}
+	else if (bAtLoadingBoundary)
+	{ ScheduleLoadingBoundary(bFinishRequested?0.f:LoadingFinite(LoopGapSeconds,.6f,0.f,5.f)); }
+	else
+	{
+		// Resume on the next game-thread tick, after the loading frame's stale delta has passed.
+		LoadingResumeTicker=FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this,[this](float)
+		{
+			LoadingResumeTicker.Reset(); ResumeLoadingRound();
+			return false;
+		}));
+	}
+}
+
+void UHALMapLoadingTextWidget::ResumeLoadingRound()
+{
+	if (bRequestedActive && !bPlaybackSuspended)
+	{ PlayAnimation(PlaybackAnimation,SuspendedAnimationTime,1,EUMGSequencePlayMode::Forward,1.f,false); FlushAnimations(); }
 }
 
 void UHALMapLoadingTextWidget::HandleVisibility(ESlateVisibility InVisibility)
@@ -170,13 +274,21 @@ void UHALMapLoadingTextWidget::OnAnimationFinished_Implementation(const UWidgetA
 {
 	Super::OnAnimationFinished_Implementation(Animation);
 	if (Animation==PlaybackAnimation && bRequestedActive && !bResetting)
-	{ SetRevealProgress(1.f); LoadingText->SetRenderTransform(LoadingFinalTransform); SetRenderOpacity(0.f); }
+	{
+		SetRevealProgress(1.f); MapImage->SetRenderTransform(MapFinalTransform); LoadingText->SetRenderTransform(LoadingFinalTransform); SetRenderOpacity(0.f);
+		if (bLoadingLoop)
+		{
+			++CompletedLoadingCycles; bAtLoadingBoundary=true;
+			// Leave UMG's completion callback before replaying or allowing an owner to remove this widget.
+			ScheduleLoadingBoundary(bFinishRequested?0.f:LoadingFinite(LoopGapSeconds,.6f,0.f,5.f));
+		}
+	}
 }
 
 void UHALMapLoadingTextWidget::RestorePresentation()
 {
 	SetMapLoadingActive(false);
-	if (bPrepared && MapImage) { MapImage->SetBrush(OriginalMapBrush); MapImage->SetRenderOpacity(OriginalMapOpacity); }
+	if (bPrepared && MapImage) { MapImage->SetBrush(OriginalMapBrush); MapImage->SetRenderOpacity(OriginalMapOpacity); MapImage->SetRenderTransform(MapFinalTransform); }
 	if (bPrepared && LoadingText) { LoadingText->SetRenderTransform(LoadingFinalTransform); LoadingText->SetRenderOpacity(1.f); }
 	if (bPrepared) { SetRenderOpacity(OriginalRenderOpacity); }
 	PlaybackAnimation=nullptr; RevealInstance=nullptr; bPrepared=false;

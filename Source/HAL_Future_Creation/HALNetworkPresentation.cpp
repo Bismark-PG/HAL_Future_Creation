@@ -80,6 +80,8 @@ void UHALNetworkGameInstance::RegisterTravelLoadingMovie()
 	// MoviePlayer owns the standalone window. PIE/commandlets keep the existing viewport presentation.
 	if (!IsMoviePlayerEnabled() || !GetMoviePlayer() || !GetMoviePlayer()->IsInitialized()) { return; }
 	GetMoviePlayer()->OnPrepareLoadingScreen().AddUObject(this,&UHALNetworkGameInstance::PrepareTravelLoadingMovie);
+	GetMoviePlayer()->OnMoviePlaybackStarted().AddUObject(this,&UHALNetworkGameInstance::PauseTravelLoadingPlayback);
+	GetMoviePlayer()->OnMoviePlaybackFinished().AddUObject(this,&UHALNetworkGameInstance::ResumeTravelLoadingPlayback);
 	FWorldDelegates::OnSeamlessTravelTransition.AddUObject(this,&UHALNetworkGameInstance::StartSeamlessLoadingMovie);
 	GetMoviePlayer()->SetIsPlayOnBlockingEnabled(true);
 	bRegisteredTravelMovie=true;
@@ -89,9 +91,22 @@ void UHALNetworkGameInstance::UnregisterTravelLoadingMovie()
 {
 	if (!bRegisteredTravelMovie || !GetMoviePlayer()) { return; }
 	GetMoviePlayer()->OnPrepareLoadingScreen().RemoveAll(this);
+	GetMoviePlayer()->OnMoviePlaybackStarted().RemoveAll(this);
+	GetMoviePlayer()->OnMoviePlaybackFinished().RemoveAll(this);
 	FWorldDelegates::OnSeamlessTravelTransition.RemoveAll(this);
 	GetMoviePlayer()->SetIsPlayOnBlockingEnabled(false);
 	bRegisteredTravelMovie=false;
+}
+
+void UHALNetworkGameInstance::PauseTravelLoadingPlayback()
+{
+	if (TravelMovieSlate)
+	{ if (auto* Screen=Cast<UHALGameFlowScreenWidget>(TravelLoadingWidget)) { Screen->SetLoadingPlaybackSuspended(true); } }
+}
+
+void UHALNetworkGameInstance::ResumeTravelLoadingPlayback()
+{
+	if (auto* Screen=Cast<UHALGameFlowScreenWidget>(TravelLoadingWidget)) { Screen->SetLoadingPlaybackSuspended(false); }
 }
 
 void UHALNetworkGameInstance::StartSeamlessLoadingMovie(UWorld* World)
@@ -287,12 +302,25 @@ void UHALNetworkGameInstance::ShowLocalPracticeTransition()
 	BeginTravelPresentationWithClass(RoomToPracticeLoadingClass,false);
 	RequestFinishTravelPresentation();
 }
-void UHALNetworkGameInstance::RequestFinishTravelPresentation()
+bool UHALNetworkGameInstance::RequestFinishTravelPresentation()
 {
-	if (!FApp::CanEverRender() || bMatchResourcesActive || !TravelOverlay)
+	if (!FApp::CanEverRender() || !TravelOverlay)
 	{
 		EndTravelPresentation();
-		return;
+		return true;
+	}
+	if (auto* Screen=Cast<UHALGameFlowScreenWidget>(TravelLoadingWidget))
+	{
+		bTravelFinishRequested=true;
+		Screen->OnLoadingFinished.RemoveAll(this);
+		Screen->OnLoadingFinished.AddUObject(this,&UHALNetworkGameInstance::TravelLoadingFinished);
+		if (!Screen->RequestLoadingFinish()) { return false; }
+	}
+	// Preserve the cloud progress screen's existing match-preload and finish-hold behavior.
+	if (bMatchResourcesActive)
+	{
+		EndTravelPresentation();
+		return true;
 	}
 	if (UHALTravelLoadingWidget* TravelWidget=Cast<UHALTravelLoadingWidget>(TravelLoadingWidget))
 	{
@@ -301,18 +329,26 @@ void UHALNetworkGameInstance::RequestFinishTravelPresentation()
 		{
 			if (WeakThis.IsValid()) { WeakThis->EndTravelPresentation(); }
 		});
-		return;
+		return !TravelOverlay;
 	}
 	EndTravelPresentation();
+	return true;
 }
+
+void UHALNetworkGameInstance::TravelLoadingFinished()
+{ if (bTravelFinishRequested) { EndTravelPresentation(); } }
+
 void UHALNetworkGameInstance::EndTravelPresentation()
 {
+	bTravelFinishRequested=false;
 	if (TravelMovieSlate && GetMoviePlayer())
 	{
 		if (GetMoviePlayer()->IsMovieCurrentlyPlaying())
 		{ GetMoviePlayer()->StopMovie(); GetMoviePlayer()->WaitForMovieToFinish(false); }
 		GetMoviePlayer()->SetupLoadingScreen(FLoadingScreenAttributes());
 	}
+	if (auto* Screen=Cast<UHALGameFlowScreenWidget>(TravelLoadingWidget))
+	{ Screen->OnLoadingFinished.RemoveAll(this); Screen->UpdateActive(false); }
 	TravelMovieSlate.Reset(); TravelLoadingForeground=nullptr;
 	if (UHALTravelLoadingWidget* TravelWidget=Cast<UHALTravelLoadingWidget>(TravelLoadingWidget))
 	{
@@ -453,7 +489,7 @@ bool UHALNetworkGameInstance::UpdateMatchResources(APlayerController* PC)
 {
 	if (!bMatchResourcesActive) { return true; }
 	if (!MatchResourceError.IsEmpty()) { return false; }
-	if (bMatchResourcesReady) { return true; }
+	if (bMatchResourcesReady) { return RequestFinishTravelPresentation(); }
 	const double Waited=FPlatformTime::Seconds()-MatchResourceStartTime;
 	auto Wait=[this,Waited](const FString& Stage)
 	{ UE_LOG(LogTemp,Warning,TEXT("Match preload waiting %.1fs: %s"),Waited,*Stage); return false; };
@@ -566,7 +602,7 @@ bool UHALNetworkGameInstance::UpdateMatchResources(APlayerController* PC)
 	}
 	bMatchResourcesReady=true;
 	UE_LOG(LogTemp,Display,TEXT("Match preload ready: Map=%s Roots=%d Textures=%d RenderChecks=%d Waited=%.1fs"),*MatchResourceMap,MatchResourcePaths.Num(),MatchResidentTextures.Num(),FApp::CanEverRender(),Waited);
-	EndTravelPresentation(); return true;
+	return RequestFinishTravelPresentation();
 }
 
 void UHALNetworkGameInstance::ResetMatchResources()

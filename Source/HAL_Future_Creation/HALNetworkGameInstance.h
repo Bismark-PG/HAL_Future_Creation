@@ -111,7 +111,11 @@ private:
 	void SetConnectionMessage(const FString& Message);
 	void OpenEntryAfterDisconnect();
 	void BeginTravelPresentationWithClass(TSubclassOf<UUserWidget> LoadingClass, bool bFallbackToLegacy);
-	void RequestFinishTravelPresentation();
+	/** Normal handoff: false while the current MAP round is still fading. Forced cleanup remains immediate. */
+	bool RequestFinishTravelPresentation();
+	void TravelLoadingFinished();
+	void PauseTravelLoadingPlayback();
+	void ResumeTravelLoadingPlayback();
 	void EndTravelPresentation();
 	void CaptureTravelRoster();
 	/** Builds immutable Slate content on the game thread before MoviePlayer's loading thread starts. */
@@ -150,6 +154,7 @@ private:
 	/** Transient foreground snapshot only during a blocking section; never a saved texture asset. */
 	UPROPERTY(Transient) TObjectPtr<class UTextureRenderTarget2D> TravelLoadingForeground;
 	bool bRegisteredTravelMovie=false;
+	bool bTravelFinishRequested=false;
 	UPROPERTY(Transient) FHALRoundTravel PendingRoundTravel;
 
 	UPROPERTY(Transient)
