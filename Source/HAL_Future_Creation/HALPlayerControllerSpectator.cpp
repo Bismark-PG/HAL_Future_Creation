@@ -2,7 +2,10 @@
 #include "HALPlayerState.h"
 #include "HALMatchGameState.h"
 #include "HALRoomComponent.h"
+#include "HALCameraConfig.h"
 #include "TestVehiclePawn.h"
+#include "VehicleDefinition.h"
+#include "InputKeyEventArgs.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
@@ -20,7 +23,7 @@ namespace
 		{
 			if (P.Life!=EHALRoundLife::Alive) { continue; }
 			for (const auto& PS:R->GetData().Members)
-			{ if (PS && PS->GetRoomData().PlayerKey==P.PlayerKey && IsValid(PS->GetPawn())) { Result.Add(PS); break; } }
+			{ if (PS && PS->GetRoomData().PlayerKey==P.PlayerKey && IsValid(PS->GetRoomData().ReadyAvatar)) { Result.Add(PS); break; } }
 		}
 		Result.Sort([](const auto& A,const auto& B){ return A.GetRoomData().Number<B.GetRoomData().Number; });
 		return Result;
@@ -34,10 +37,62 @@ bool AHALPlayerController::IsRoundSpectating() const
 	const auto* P=R->GetData().Match.Find(PS->GetRoomData().PlayerKey);
 	return P && (P->Life==EHALRoundLife::Eliminated || P->Life==EHALRoundLife::Forfeited);
 }
+bool AHALPlayerController::CanControlSpectatorCamera() const
+{
+	if (!IsRoundSpectating() || bRoomMenuOpen || LocalDrivingMenu || IsWatchingElimination()) { return false; }
+	const auto& Room = SpectatorRoom(this)->GetData();
+	return Room.Phase == EHALRoomPhase::Playing && !Room.Match.bComplete && FinishCameraRound != Room.RoundId;
+}
+
+float AHALPlayerController::GetSpectatorDistance(const FHALMatchRules& Rules) const
+{
+	return FMath::Clamp(SpectatorZoom.Get(Rules.SpectatorDistance), SpectatorMinimumDistance,
+		FMath::Max(SpectatorMinimumDistance, FHALMatchRules::MaxSpectatorDistance));
+}
+
+bool AHALPlayerController::HandleSpectatorKey(FKey Key, bool bRepeat)
+{
+	const bool bPrevious = Key == EKeys::Left || Key == EKeys::A || Key == EKeys::Gamepad_DPad_Left || Key == EKeys::Gamepad_LeftShoulder;
+	const bool bNext = Key == EKeys::Right || Key == EKeys::D || Key == EKeys::Gamepad_DPad_Right || Key == EKeys::Gamepad_RightShoulder;
+	const bool bCloser = Key == EKeys::MouseScrollUp || Key == EKeys::Gamepad_DPad_Up;
+	const bool bFarther = Key == EKeys::MouseScrollDown || Key == EKeys::Gamepad_DPad_Down;
+	// Gamepads can also send digital key events for the same analog stick motion.
+	const bool bStickKey = Key == EKeys::Gamepad_LeftStick_Left || Key == EKeys::Gamepad_LeftStick_Right;
+	if ((!bPrevious && !bNext && !bCloser && !bFarther && !bStickKey) || !CanControlSpectatorCamera()) { return false; }
+	if (bRepeat || bStickKey) { return true; }
+	if (bPrevious || bNext) { CycleSpectatedPlayer(bPrevious ? -1 : 1); }
+	else
+	{
+		constexpr float ZoomStepCm = 500.f;
+		const auto& Rules = SpectatorRoom(this)->GetData().Match.Rules;
+		SpectatorZoom = FMath::Clamp(GetSpectatorDistance(Rules) + (bCloser ? -ZoomStepCm : ZoomStepCm),
+			SpectatorMinimumDistance, FMath::Max(SpectatorMinimumDistance, FHALMatchRules::MaxSpectatorDistance));
+	}
+	return true;
+}
+
+bool AHALPlayerController::HandleSpectatorStick(float Value)
+{
+	if (FMath::Abs(Value) < .35f) { SpectatorStickDirection = 0; }
+	const int8 Direction = Value < -.65f ? -1 : Value > .65f ? 1 : 0;
+	const bool bStep = Direction && Direction != SpectatorStickDirection;
+	if (bStep) { SpectatorStickDirection = Direction; }
+	if (!CanControlSpectatorCamera()) { return false; }
+	if (bStep) { CycleSpectatedPlayer(Direction); }
+	return true;
+}
+
+bool AHALPlayerController::InputKey(const FInputKeyEventArgs& Params)
+{
+	if (Params.Key == EKeys::Gamepad_LeftX && Params.Event == IE_Axis && HandleSpectatorStick(Params.AmountDepressed)) { return true; }
+	if ((Params.Event == IE_Pressed || Params.Event == IE_Repeat) && HandleSpectatorKey(Params.Key, Params.Event == IE_Repeat)) { return true; }
+	return Super::InputKey(Params);
+}
+
 void AHALPlayerController::CycleSpectatedPlayer(int32 Direction)
 {
-	if (!IsRoundSpectating() || IsWatchingElimination() || !Direction) { return; }
-	const auto* R=SpectatorRoom(this); if (R->GetData().Phase!=EHALRoomPhase::Playing) { return; }
+	if (!Direction || !CanControlSpectatorCamera()) { return; }
+	const auto* R=SpectatorRoom(this);
 	const auto List=Candidates(R); if (List.IsEmpty()) { return; }
 	const int32 I=List.IndexOfByPredicate([this](const auto* P){ return P->GetRoomData().PlayerKey==SpectatedKey; });
 	const auto* Next=List[I==INDEX_NONE?0:(I+(Direction<0?-1:1)+List.Num())%List.Num()];
@@ -62,7 +117,11 @@ bool AHALPlayerController::EnsureRoundCamera(const FVector& Location, const FRot
 		RoundSpectatorCamera=GetWorld()->SpawnActor<ACameraActor>(Location,Rotation,P);
 		if (!RoundSpectatorCamera) { return false; }
 		RoundSpectatorCamera->SetReplicates(false);
-		RoundSpectatorCamera->GetCameraComponent()->SetFieldOfView(FOV);
+		auto* Lens = RoundSpectatorCamera->GetCameraComponent();
+		Lens->SetFieldOfView(FOV);
+		Lens->SetConstraintAspectRatio(false);
+		Lens->bOverrideAspectRatioAxisConstraint = true;
+		Lens->SetAspectRatioAxisConstraint(AspectRatio_MaintainXFOV);
 	}
 	bAutoManageActiveCameraTarget=false;
 	if (GetViewTarget()!=RoundSpectatorCamera) { SetViewTarget(RoundSpectatorCamera); }
@@ -141,6 +200,11 @@ void AHALPlayerController::UpdateRoundSpectator(float Dt)
 		if (RoundSpectatorCamera) { ClearRoundSpectator(); if (GetPawn()) { SetViewTarget(GetPawn()); } }
 		if (auto* Vehicle=Cast<ATestVehiclePawn>(GetPawn()); Vehicle && PlayerCameraManager && Local && Local->Life==EHALRoundLife::Alive)
 		{
+			const auto* Definition = Vehicle->GetVehicleDefinition();
+			if (const auto* Config = Definition ? Definition->LocalConfig.Get() : nullptr)
+			{
+				SpectatorMinimumDistance = Config->CameraProfile ? Config->CameraProfile->BaseCamera.TargetArmLength : Config->Camera.TargetArmLength;
+			}
 			LastSpectatorFocus=Vehicle->GetActorLocation(); bHasSpectatorFocus=true;
 			DrivingEye=PlayerCameraManager->GetCameraLocation(); DrivingViewRotation=PlayerCameraManager->GetCameraRotation();
 			DrivingFOV=PlayerCameraManager->GetFOVAngle(); bHasDrivingView=true;
@@ -161,24 +225,25 @@ void AHALPlayerController::UpdateRoundSpectator(float Dt)
 		{
 			for (const auto& Candidate:List)
 			{
-				if (FVector::DistSquared2D(Candidate->GetPawn()->GetActorLocation(),LastSpectatorFocus)
-					< FVector::DistSquared2D((*Selected)->GetPawn()->GetActorLocation(),LastSpectatorFocus)) { Selected=&Candidate; }
+				if (FVector::DistSquared2D(Candidate->GetRoomData().ReadyAvatar->GetActorLocation(),LastSpectatorFocus)
+					< FVector::DistSquared2D((*Selected)->GetRoomData().ReadyAvatar->GetActorLocation(),LastSpectatorFocus)) { Selected=&Candidate; }
 			}
 		}
 	}
 	if (Selected)
-	{ LastSpectatorFocus=(*Selected)->GetPawn()->GetActorLocation(); bHasSpectatorFocus=true;
+	{ LastSpectatorFocus=(*Selected)->GetRoomData().ReadyAvatar->GetActorLocation(); bHasSpectatorFocus=true;
 		SpectatedKey=(*Selected)->GetRoomData().PlayerKey; SpectatedNumber=(*Selected)->GetRoomData().Number; }
 	else { SpectatedKey.Invalidate(); SpectatedNumber=0; }
 	const auto& Rules=R->GetData().Match.Rules;
 	const FRotator Rotation(Rules.SpectatorPitch,0,0);
-	const FVector Location=(bHasSpectatorFocus?LastSpectatorFocus:GetFocalLocation())-Rotation.Vector()*Rules.SpectatorDistance;
+	const float Distance=GetSpectatorDistance(Rules);
+	const FVector Location=(bHasSpectatorFocus?LastSpectatorFocus:GetFocalLocation())-Rotation.Vector()*Distance;
 	if (!EnsureRoundCamera(Location,Rotation,Rules.SpectatorFOV)) { return; }
 	if (bBlendingFromRecall)
 	{
 		const float Duration=S->GetRecallStyle()?FMath::Clamp(S->GetRecallStyle()->CameraBlendSeconds,.1f,1.f):.32f;
 		const float Alpha=FMath::SmoothStep(0.f,1.f,float((Now-RecallEnd)/Duration));
-		if (!bDistantHandoff && FVector::DistSquared2D(HandoffEye,Location)>FMath::Square(Rules.SpectatorDistance*1.4f)) { bDistantHandoff=true; }
+		if (!bDistantHandoff && FVector::DistSquared2D(HandoffEye,Location)>FMath::Square(Distance*1.4f)) { bDistantHandoff=true; }
 		const float Travel=bDistantHandoff?(Alpha>=.5f?1.f:0.f):Alpha;
 		if (bDistantHandoff && PlayerCameraManager) { PlayerCameraManager->SetManualCameraFade(1.f-FMath::Abs(2.f*Alpha-1.f),FLinearColor::Black,false); }
 		RoundSpectatorCamera->SetActorLocationAndRotation(FMath::Lerp(HandoffEye,Location,Travel),FQuat::Slerp(DrivingViewRotation.Quaternion(),Rotation.Quaternion(),Travel));
@@ -197,4 +262,5 @@ void AHALPlayerController::ClearRoundSpectator()
 	RecallStart=-1.; RecallEnd=-1.; RecallRound=INDEX_NONE; FinishCameraRound=INDEX_NONE; RecallDrift=FVector::ZeroVector;
 	if (RoundSpectatorCamera) { RoundSpectatorCamera->Destroy(); RoundSpectatorCamera=nullptr; }
 	bAutoManageActiveCameraTarget=true; SpectatedKey.Invalidate(); SpectatedNumber=0;
+	SpectatorZoom.Reset(); SpectatorStickDirection=0; bHasSpectatorFocus=false;
 }

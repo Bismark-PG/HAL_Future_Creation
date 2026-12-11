@@ -15,8 +15,11 @@ struct HAL_FUTURE_CREATION_API FHALMatchRules
 	GENERATED_BODY()
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Match", meta=(Units="s",ClampMin="1",ClampMax="3600")) float DurationSeconds=300;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Match", meta=(Units="s",ClampMin="1",ClampMax="60")) float ResultsSeconds=8;
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Spectator", meta=(Units="cm",ClampMin="300",ClampMax="5000")) float SpectatorDistance=1400;
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Spectator", meta=(Units="deg",ClampMin="30",ClampMax="120")) float SpectatorFOV=60;
+	/** Opening spectator boom length. Each viewer can zoom from their driving profile's base distance to 60 m. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Spectator", meta=(Units="cm",ClampMin="300",ClampMax="6000")) float SpectatorDistance=4500;
+	static constexpr float MaxSpectatorDistance = 6000.f;
+	/** Horizontal field of view; the formal driving and spectator cameras both use 90 degrees. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Spectator", meta=(Units="deg",ClampMin="30",ClampMax="120")) float SpectatorFOV=90;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Spectator", meta=(Units="deg",ClampMin="-89",ClampMax="-30")) float SpectatorPitch=-65;
 	bool Validate(FString& Error) const;
 };

@@ -37,7 +37,7 @@ bool FHALMatchRules::Validate(FString& Error) const
 {
 	if (!FMath::IsFinite(DurationSeconds) || DurationSeconds<1 || DurationSeconds>3600
 		|| !FMath::IsFinite(ResultsSeconds) || ResultsSeconds<1 || ResultsSeconds>60
-		|| !FMath::IsFinite(SpectatorDistance) || SpectatorDistance<300 || SpectatorDistance>5000
+		|| !FMath::IsFinite(SpectatorDistance) || SpectatorDistance<300 || SpectatorDistance>MaxSpectatorDistance
 		|| !FMath::IsFinite(SpectatorFOV) || SpectatorFOV<30 || SpectatorFOV>120
 		|| !FMath::IsFinite(SpectatorPitch) || SpectatorPitch<-89 || SpectatorPitch>-30)
 	{ Error=TEXT("Match needs duration 1-3600s, results 1-60s and finite spectator distance/FOV/pitch in the configured ranges."); return false; }

@@ -195,11 +195,13 @@ bool UHALPracticeRoomWidget::ShouldUseMenuInput()
 	auto* PC=GetOwningPlayer<AHALPlayerController>(); auto* Vehicle=PC?Cast<ATestVehiclePawn>(PC->GetPawn()):nullptr;
 	// Evaluate initialization even during Loading/menu; the server's Loading barrier is unchanged.
 	const bool Initialized=Vehicle && Vehicle->IsLocalInputInitialized();
-	return MenuVisible() || !Initialized;
+	return MenuVisible() || (!Initialized && !(PC && PC->IsRoundSpectating()));
 }
 FReply UHALPracticeRoomWidget::NativeOnPreviewKeyDown(const FGeometry& Geometry, const FKeyEvent& Event)
 {
 	if (DrivingModeDialog) { return FReply::Unhandled(); }
+	if (auto* PC=GetOwningPlayer<AHALPlayerController>(); PC && PC->HandleSpectatorKey(Event.GetKey(), Event.IsRepeat()))
+	{ return FReply::Handled(); }
 #if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
 	if (Event.GetKey()==EKeys::F6 && !Event.IsRepeat())
 	{
@@ -213,6 +215,19 @@ FReply UHALPracticeRoomWidget::NativeOnPreviewKeyDown(const FGeometry& Geometry,
 	}
 #endif
 	return Super::NativeOnPreviewKeyDown(Geometry,Event);
+}
+FReply UHALPracticeRoomWidget::NativeOnAnalogValueChanged(const FGeometry& Geometry, const FAnalogInputEvent& Event)
+{
+	auto* PC = GetOwningPlayer<AHALPlayerController>();
+	if (Event.GetKey() == EKeys::Gamepad_LeftX && PC && PC->HandleSpectatorStick(Event.GetAnalogValue())) { return FReply::Handled(); }
+	return Super::NativeOnAnalogValueChanged(Geometry, Event);
+}
+FReply UHALPracticeRoomWidget::NativeOnMouseWheel(const FGeometry& Geometry, const FPointerEvent& Event)
+{
+	auto* PC = GetOwningPlayer<AHALPlayerController>();
+	const float Delta = Event.GetWheelDelta();
+	if (Delta != 0.f && PC && PC->HandleSpectatorKey(Delta > 0 ? EKeys::MouseScrollUp : EKeys::MouseScrollDown, false)) { return FReply::Handled(); }
+	return Super::NativeOnMouseWheel(Geometry, Event);
 }
 void UHALPracticeRoomWidget::RefreshInput()
 {
@@ -250,13 +265,21 @@ void UHALPracticeRoomWidget::RefreshInput()
 	LastInputDiagnostic=Diagnostic;
 	if (bInputModeKnown && bUsingMenu==Menu && InputAvatar.Get()==Vehicle)
 	{ PublishRoomView(); if (bAppActive && Menu && !IsMenuControlFocused() && !(Presentation.Screen==EHALRoomScreen::Selection && GetRoomView().bRequestPending)) { FocusMenu(); } return; }
-	bInputModeKnown=true; bUsingMenu=Menu; InputAvatar=Vehicle; PC->bShowMouseCursor=Menu;
+	const bool bSpectator = PC->IsRoundSpectating();
+	bInputModeKnown=true; bUsingMenu=Menu; InputAvatar=Vehicle; PC->bShowMouseCursor=Menu || bSpectator;
 	if (Vehicle) { Vehicle->SetMenuInputActive(Menu || !bAppActive); }
 	PublishRoomView();
 	if (!bAppActive) { return; }
 	// Enhanced Input's mapping rebuild handles held keys. Do not flush physical key state before that rebuild.
 	if (Menu)
 	{ FInputModeUIOnly Mode; Mode.SetWidgetToFocus(TakeWidget()); PC->SetInputMode(Mode); FocusMenu(); }
+	else if (bSpectator)
+	{
+		// Keep the authored previous/next buttons clickable and let unhandled keys reach the unpossessed controller.
+		FInputModeGameAndUI Mode;
+		Mode.SetHideCursorDuringCapture(false).SetWidgetToFocus(TakeWidget());
+		PC->SetInputMode(Mode);
+	}
 	else { PC->SetInputMode(FInputModeGameOnly()); }
 }
 TSharedRef<SWidget> UHALPracticeRoomWidget::RebuildWidget()

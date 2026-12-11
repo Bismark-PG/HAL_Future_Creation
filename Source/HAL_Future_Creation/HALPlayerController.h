@@ -34,6 +34,7 @@ public:
 	AHALPlayerController();
 	virtual void BeginPlay() override;
 	virtual void SetupInputComponent() override;
+	virtual bool InputKey(const FInputKeyEventArgs& Params) override;
 	virtual bool GetAudioListenerAttenuationOverridePosition(FVector& OutLocation) const override;
 	virtual void PreClientTravel(const FString& URL,ETravelType Type,bool bSeamless) override;
 	virtual void PostSeamlessTravel() override;
@@ -63,6 +64,9 @@ public:
 	bool IsLocalDrivingMenuOpen() const { return LocalDrivingMenu != nullptr; }
 	UFUNCTION(BlueprintPure, Category="Match|Spectator") bool IsRoundSpectating() const;
 	bool IsWatchingElimination() const;
+	bool CanControlSpectatorCamera() const;
+	bool HandleSpectatorKey(FKey Key, bool bRepeat);
+	bool HandleSpectatorStick(float Value);
 	void BeginEliminationView(const struct FHALVehicleRecallCue& Cue);
 	void FrameFinalContact(const struct FHALVehicleRecallCue& Cue);
 	UFUNCTION(BlueprintPure, Category="Match|Spectator") int32 GetSpectatedPlayerNumber() const { return SpectatedNumber; }
@@ -180,6 +184,10 @@ private:
 	UPROPERTY(Transient) TObjectPtr<class ACameraActor> RoundSpectatorCamera;
 	FGuid SpectatedKey;
 	int32 SpectatedNumber=0;
+	float SpectatorMinimumDistance=3000.f;
+	TOptional<float> SpectatorZoom;
+	int8 SpectatorStickDirection=0;
+	float GetSpectatorDistance(const FHALMatchRules& Rules) const;
 	FVector LastSpectatorFocus=FVector::ZeroVector;
 	bool bHasSpectatorFocus=false;
 	bool EnsureRoundCamera(const FVector& Location, const FRotator& Rotation, float FOV);

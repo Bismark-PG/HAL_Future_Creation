@@ -12,6 +12,7 @@ class ABasicBallActor;
 class AHALSpecialBall;
 struct FHALBallComicFXConfig;
 struct FHALRoomData;
+struct FSceneViewProjectionData;
 
 /** One screen edge arrow, in viewport fractions so the widget never depends on DPI scale. */
 struct FHALIncomingBallArrow
@@ -41,7 +42,7 @@ namespace HALIncomingBall
 }
 
 /**
- * Local player-screen HUD for balls, incoming shots and offscreen opponents.
+ * Local player-screen HUD for the driver's car, balls, incoming shots and offscreen opponents.
  */
 UCLASS()
 class HAL_FUTURE_CREATION_API UHALIncomingBallWidget : public UUserWidget
@@ -58,8 +59,13 @@ public:
 	const TArray<FHALSpecialBallIndicator>& GetSpecialIndicators() const { return SpecialIndicators; }
 	const TOptional<FHALSpecialBallIndicator>& GetSupplyIndicator() const { return SupplyIndicator; }
 	const TArray<FHALOpponentIndicator>& GetOpponentIndicators() const { return Opponents; }
+	const TOptional<FVector2D>& GetLocalCarMarker() const { return LocalCarMarker; }
 private:
 	friend class UHALIncomingBallHUDSubsystem;
+	void UpdateLocalCarMarker(const FSceneViewProjectionData& View);
+	void DrawLocalCarMarker(const FGeometry& Geometry, FSlateWindowElementList& Elements, int32 Layer,
+		const FSlateResourceHandle& Resource) const;
+	TOptional<FVector2D> LocalCarMarker;
 	void BeginSupplyNotice(const AHALSpecialBall& Ball, FVector DropCenter, double ServerTime, uint32 DeliverySequence);
 	void UpdateOpponents(const FHALRoomData* Room, const FMatrix& ViewProjection, FIntPoint ViewSize,
 		const FHALBallComicFXConfig& Settings, float DeltaSeconds);

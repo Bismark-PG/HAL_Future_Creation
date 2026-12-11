@@ -16,6 +16,8 @@ public:
 	virtual void NativeDestruct() override;
 	virtual void BackMenu() override;
 	virtual FReply NativeOnPreviewKeyDown(const FGeometry& Geometry, const FKeyEvent& Event) override;
+	virtual FReply NativeOnAnalogValueChanged(const FGeometry& Geometry, const FAnalogInputEvent& Event) override;
+	virtual FReply NativeOnMouseWheel(const FGeometry& Geometry, const FPointerEvent& Event) override;
 	virtual bool HorizontalMenu(int32 Direction) override;
 	/** GameInstance calls this on replicated room changes; the timer still handles late assets/input binding. */
 	void RefreshFromRoomState();

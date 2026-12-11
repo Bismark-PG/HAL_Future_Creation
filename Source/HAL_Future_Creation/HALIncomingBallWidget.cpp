@@ -111,11 +111,14 @@ void UHALIncomingBallWidget::NativeTick(const FGeometry& MyGeometry, float InDel
 	PrimaryIndicator.Reset();
 	SpecialIndicators.Reset();
 	SupplyIndicator.Reset();
+	LocalCarMarker.Reset();
 	const auto* Player = PC ? PC->GetLocalPlayer() : nullptr;
 	FSceneViewProjectionData View;
-	if (!World || (!bLocatePrimary && !bWarn) || !Player || !Player->ViewportClient || !Player->ViewportClient->Viewport
+	if (!World || !Player || !Player->ViewportClient || !Player->ViewportClient->Viewport
 		|| !Player->GetProjectionData(Player->ViewportClient->Viewport, View) || View.GetConstrainedViewRect().IsEmpty())
 	{ Arrows.Reset(); SupplyBall.Reset(); Opponents.Reset(); return; }
+	UpdateLocalCarMarker(View);
+	if (!bLocatePrimary && !bWarn) { Arrows.Reset(); SupplyBall.Reset(); Opponents.Reset(); return; }
 	if (!bWarn) { Arrows.Reset(); }
 	const FIntPoint ViewSize = View.GetConstrainedViewRect().Size();
 	const int32 ViewX = ViewSize.X, ViewY = ViewSize.Y;
@@ -386,8 +389,9 @@ int32 UHALIncomingBallWidget::NativePaint(const FPaintArgs& Args, const FGeometr
 	const FHALBallComicFXConfig& Settings = GetDefault<UHALBallComicFXSettings>()->Comic;
 	const FVector2D LocalSize = AllottedGeometry.GetLocalSize();
 	const FVector2f Size(float(LocalSize.X), float(LocalSize.Y));
-	if ((!PrimaryIndicator && Arrows.IsEmpty() && SpecialIndicators.IsEmpty() && !SupplyIndicator && Opponents.IsEmpty()) || Size.X <= 0 || Size.Y <= 0) { return Base; }
+	if ((!LocalCarMarker && !PrimaryIndicator && Arrows.IsEmpty() && SpecialIndicators.IsEmpty() && !SupplyIndicator && Opponents.IsEmpty()) || Size.X <= 0 || Size.Y <= 0) { return Base; }
 	const FSlateResourceHandle Resource = FSlateApplication::Get().GetRenderer()->GetResourceHandle(*FCoreStyle::Get().GetBrush("WhiteBrush"));
+	if (LocalCarMarker) { DrawLocalCarMarker(AllottedGeometry, OutDrawElements, Base+1, Resource); }
 	const float OpponentHeight = GetDefault<UHALPlayerIdentitySettings>()->OpponentPlateScreenFraction;
 	for (const auto& Mark : Opponents) { Mark.Draw(AllottedGeometry, OutDrawElements, Base+1, Resource, OpponentHeight); }
 	const int32 BallLayer = Base+4;

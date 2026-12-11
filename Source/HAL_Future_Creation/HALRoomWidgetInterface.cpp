@@ -161,7 +161,7 @@ FHALRoomView UHALPracticeRoomWidget::GetRoomView() const
 	{
 		const auto& D=R->GetData(); View.Phase=D.Phase; View.RoundId=D.RoundId; View.MinimumPlayers=D.Rules.MinimumPlayers();
 		View.Match=D.Match; View.bShowResults=D.Phase==EHALRoomPhase::Results;
-		View.bCanCycleSpectator=View.bSpectating && D.Phase==EHALRoomPhase::Playing;
+		View.bCanCycleSpectator=View.bSpectating && PC->CanControlSpectatorCamera();
 		const double Now=GetWorld()->GetGameState<AHALMatchGameState>()->GetServerWorldTimeSeconds();
 		const bool bPracticing = D.Phase == EHALRoomPhase::Open && View.LocalPhase == EHALRoomPlayerPhase::Ready && !View.bMenuVisible;
 		if (bPracticing || D.Phase==EHALRoomPhase::Playing)
