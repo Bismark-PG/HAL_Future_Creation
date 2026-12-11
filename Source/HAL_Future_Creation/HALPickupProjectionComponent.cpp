@@ -23,7 +23,7 @@ UHALPickupProjectionComponent::UHALPickupProjectionComponent()
 
 FVector2D UHALPickupProjectionComponent::PanelSize(float IconSizeCm)
 {
-	const double Icon = FMath::Clamp(FMath::IsFinite(IconSizeCm) ? double(IconSizeCm) : 110., 10., 1000.);
+	const double Icon = FMath::Clamp(FMath::IsFinite(IconSizeCm) ? double(IconSizeCm) : 350., 10., 1000.);
 	return FVector2D(Icon*1.5, Icon*1.5);
 }
 
@@ -40,13 +40,34 @@ void UHALPickupProjectionComponent::SetPreview(bool bNewPreview)
 	for (UMaterialInstanceDynamic* MID : {PanelMID.Get(), GroundMID.Get()}) { if (MID) { MID->SetScalarParameterValue(TEXT("Blink"), bPreview ? 1.f : 0.f); } }
 }
 
+void UHALPickupProjectionComponent::SetIdle(bool bNewIdle)
+{
+	if (bIdle == bNewIdle) { return; }
+	bIdle = bNewIdle;
+	if (GroundMID) { GroundMID->SetScalarParameterValue(TEXT("Idle"), bIdle ? 1.f : 0.f); }
+	if (Panel) { Panel->SetVisibility(bShown && !bIdle); }
+}
+
+float UHALPickupProjectionComponent::GetGroundRadius() const
+{
+	const float Radius = GroundRadiusOverride > 0 && FMath::IsFinite(GroundRadiusOverride) ? GroundRadiusOverride : GetDefault<UHALPickupProjectionSettings>()->GroundRadius;
+	return FMath::Clamp(Radius, 10.f, 1000.f);
+}
+
+void UHALPickupProjectionComponent::SetGroundRadius(float NewRadiusCm)
+{
+	if (GroundRadiusOverride == NewRadiusCm) { return; }
+	GroundRadiusOverride = NewRadiusCm;
+	if (IsRegistered()) { Rebuild(); }
+}
+
 void UHALPickupProjectionComponent::SetProjectionShown(bool bNewShown)
 {
 	bShown = bNewShown;
 	if (const UWorld* World = GetWorld()) { World->GetTimerManager().ClearTimer(BurstTimer); }
 	if (PanelMID) { PanelMID->SetScalarParameterValue(TEXT("BurstStart"), NoBurst); }
 	if (GroundMID) { GroundMID->SetScalarParameterValue(TEXT("BurstStart"), NoBurst); }
-	if (Panel) { Panel->SetVisibility(bShown); }
+	if (Panel) { Panel->SetVisibility(bShown && !bIdle); }
 	if (Ground) { Ground->SetVisibility(bShown); }
 }
 
@@ -158,6 +179,7 @@ void UHALPickupProjectionComponent::Rebuild()
 		Panel->SetElements({Element});
 		Panel->SetRelativeLocation(FVector(0, 0, Lift/Scale.Z));
 		Dress(Panel);
+		Panel->SetVisibility(bShown && !bIdle);
 	}
 
 	UStaticMesh* Mesh = Settings->GroundMesh.LoadSynchronous();
@@ -168,10 +190,11 @@ void UHALPickupProjectionComponent::Rebuild()
 		GroundMID = UMaterialInstanceDynamic::Create(Material, this);
 		bHealingGround = HealingGround != nullptr;
 		Tint(GroundMID);
+		GroundMID->SetScalarParameterValue(TEXT("Idle"), bIdle ? 1.f : 0.f);
 		Ground = NewObject<UStaticMeshComponent>(this, NAME_None, RF_Transient | RF_TextExportTransient);
 		Ground->SetStaticMesh(Mesh);
 		Ground->SetMaterial(0, GroundMID);
-		const double Radius = FMath::Clamp(double(Settings->GroundRadius), 10., 1000.);
+		const double Radius = GetGroundRadius();
 		const double MeshRadius = FMath::Max(1., Mesh->GetBounds().BoxExtent.GetMax());
 		Ground->SetRelativeLocation(FVector(0, 0, Settings->GroundLift/Scale.Z));
 		Ground->SetRelativeScale3D(FVector(Radius/MeshRadius/Scale.X, Radius/MeshRadius/Scale.Y, 1.));

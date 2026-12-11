@@ -66,13 +66,13 @@ public:
 	}
 
 	/** Diameter of the ball or healing frame, world cm. Not multiplied by the owner's scale. */
-	UPROPERTY(Config, EditAnywhere, Category="Pickup Projection|Layout", meta=(ClampMin="10", ClampMax="1000", Units="cm")) float IconSize = 110.f;
+	UPROPERTY(Config, EditAnywhere, Category="Pickup Projection|Layout", meta=(ClampMin="10", ClampMax="1000", Units="cm")) float IconSize = 350.f;
 	/** Radius of the ground ring, world cm. Not multiplied by the owner's scale. */
-	UPROPERTY(Config, EditAnywhere, Category="Pickup Projection|Layout", meta=(ClampMin="10", ClampMax="1000", Units="cm")) float GroundRadius = 95.f;
+	UPROPERTY(Config, EditAnywhere, Category="Pickup Projection|Layout", meta=(ClampMin="10", ClampMax="1000", Units="cm")) float GroundRadius = 350.f;
 	/** Height of the ring above the component, cm: enough to clear the floor without z-fighting. */
 	UPROPERTY(Config, EditAnywhere, Category="Pickup Projection|Layout", meta=(ClampMin="0", ClampMax="200", Units="cm")) float GroundLift = 3.f;
 	/** Height of the ball's centre above the component, world cm. The ball hangs over the pad's centre; higher leans further at the screen's edge. */
-	UPROPERTY(Config, EditAnywhere, Category="Pickup Projection|Layout", meta=(ClampMin="0", ClampMax="500", Units="cm")) float BallLift = 130.f;
+	UPROPERTY(Config, EditAnywhere, Category="Pickup Projection|Layout", meta=(ClampMin="0", ClampMax="500", Units="cm")) float BallLift = 183.f;
 	/** Healing frame centre above the floor, world cm. Leaves room for its projection beam. */
 	UPROPERTY(Config, EditAnywhere, Category="Pickup Projection|Layout", meta=(ClampMin="0", ClampMax="500", Units="cm")) float HealLift = 230.f;
 	/** How long the ball takes to burst once the pickup is taken. */
@@ -103,6 +103,12 @@ public:
 	/** Preview blinks: the pickup is announced here but cannot be taken yet. */
 	UFUNCTION(BlueprintCallable, Category="Pickup Projection") void SetPreview(bool bNewPreview);
 	UFUNCTION(BlueprintPure, Category="Pickup Projection") bool IsPreview() const { return bPreview; }
+	/** Idle keeps only a faint neutral ring on the floor: a pad with nothing on it and nothing announced. */
+	UFUNCTION(BlueprintCallable, Category="Pickup Projection") void SetIdle(bool bNewIdle);
+	UFUNCTION(BlueprintPure, Category="Pickup Projection") bool IsIdle() const { return bIdle; }
+	/** Ring radius in world cm for this instance, so a pickup's ring is its real pickup range. Zero or less uses the project setting. */
+	void SetGroundRadius(float NewRadiusCm);
+	float GetGroundRadius() const;
 
 	/** Heal and energy are recovery; ram guard and speed boost are boosts. */
 	static bool IsRecovery(EHALPickupProjectionKind InKind) { return InKind == EHALPickupProjectionKind::Heal || InKind == EHALPickupProjectionKind::Energy; }
@@ -129,6 +135,8 @@ private:
 	/** Starting visibility; change it at runtime with SetProjectionShown. */
 	UPROPERTY(EditAnywhere, Category="Pickup Projection") bool bShown = true;
 	UPROPERTY(EditAnywhere, Category="Pickup Projection") bool bPreview = false;
+	UPROPERTY(EditAnywhere, Category="Pickup Projection") bool bIdle = false;
+	float GroundRadiusOverride = 0.f;
 
 	UPROPERTY(Transient) TObjectPtr<UMaterialBillboardComponent> Panel;
 	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> Ground;

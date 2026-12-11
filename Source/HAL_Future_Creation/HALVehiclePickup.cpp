@@ -106,11 +106,12 @@ AHALVehiclePickup::AHALVehiclePickup()
 void AHALVehiclePickup::UpdateAppearance()
 {
 	Bounds->SetWorldScale3D(FVector::OneVector);
-	Bounds->SetSphereRadius(FMath::IsFinite(Settings.Radius) ? FMath::Clamp(Settings.Radius, 1.f, 1000.f) : 140.f);
+	Bounds->SetSphereRadius(FMath::IsFinite(Settings.Radius) ? FMath::Clamp(Settings.Radius, 1.f, 1000.f) : 350.f);
 	Bounds->ShapeColor = PickupColor(Settings.Kind);
 	Label->SetText(FText::FromString(PickupName(Settings.Kind))); Label->SetTextRenderColor(PickupColor(Settings.Kind));
-	// The hologram stands on the bottom of the interaction sphere, which the supply places just above the floor.
-	Projection->SetRelativeLocation(FVector(0, 0, -Bounds->GetUnscaledSphereRadius()));
+	// The pickup's origin is on the floor: the hologram stands there and its ground ring marks the real pickup range.
+	Projection->SetRelativeLocation(FVector::ZeroVector);
+	Projection->SetGroundRadius(Bounds->GetUnscaledSphereRadius());
 	Projection->SetKind(ProjectionKind(Settings.Kind)); Projection->SetProjectionShown(!IsCollected());
 	// Nothing is built where nothing renders or no material is configured; the placeholders stay in that case.
 	const bool bPlaceholder = !IsCollected() && !(bProjectionReplacesPlaceholder && Projection->GetPanel());

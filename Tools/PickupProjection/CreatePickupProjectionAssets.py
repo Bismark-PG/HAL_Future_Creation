@@ -4,7 +4,6 @@ Run inside the Unreal Editor (Python). Creates/updates:
   /Game/Assets/FX/PickupProjection/T_PickupProjection_{Heal,Energy,Guard,Boost}  placeholder icons
   /Game/Assets/FX/PickupProjection/M_PickupProjection_Panel                      camera facing holographic ball
   /Game/Assets/FX/PickupProjection/M_PickupProjection_Ground                     flat ring under it
-  /Game/Assets/FX/PickupProjection/M_PickupPad_Orbit                             pad's floating ring, spun in the shader
 UHALPickupProjectionComponent sets Icon / Kind / colours / Phase / Blink / layout once per instance; nothing is animated from C++.
 """
 from pathlib import Path
@@ -110,29 +109,42 @@ float blink=lerp(1.,.3+.7*step(.5,frac(Clock*3.)),Blink);
 return float4(col*Glow*scan*flick,saturate(a)*Opacity*lerp(.86,1.,scan)*blink);
 """
 
-# P is -1..1 across the plane; the ring's outer edge is the configured ground radius.
-# The emitter under the hologram: thin accent rings, a hot core and ripples running outward from it.
+# P is -1..1 across the plane; the ring's outer edge is the configured ground radius, which is the pickup's real range.
+# This is the whole base of a pickup now that the pad has no model: a lit edge with a soft pool of light inside it,
+# two dashed rings turning against each other, ripples running outward and a hot core under the ball.
+# Idle = 1 is a pad with nothing on it: only a faint neutral edge and centre mark, so the spot stays findable.
 GROUND = """
 float2 P=(UV-.5)*2.;
 float r=length(P);
 float px=max(length(ddx(P)),length(ddy(P)));
 float disc=1.-smoothstep(.97-px,.97,r);
-float ring=1.-smoothstep(.025,.025+px*1.5,abs(r-.94));
-float ang=atan2(P.y,P.x)/6.2831853+Clock*.05;
-float dash=smoothstep(.42,.5,abs(frac(ang*8.)-.5)*2.);
-float seg=(1.-smoothstep(.03,.03+px*1.5,abs(r-.66)))*dash;
+float ring=1.-smoothstep(.018,.018+px*1.5,abs(r-.95));
+float pool=smoothstep(.55,.95,r)*disc*.22;
+float ang=atan2(P.y,P.x)/6.2831853;
+float dashA=smoothstep(.42,.5,abs(frac((ang+Clock*.04)*12.)-.5)*2.);
+float dashB=smoothstep(.3,.4,abs(frac((ang-Clock*.07)*6.)-.5)*2.);
+float seg=max((1.-smoothstep(.02,.02+px*1.5,abs(r-.78)))*dashA,(1.-smoothstep(.012,.012+px*1.5,abs(r-.52)))*dashB*.7);
 float pulse=.8+.2*sin(Clock*2.4+Phase);
-float core=1.-smoothstep(.12,.36,r);
-float w=frac(Clock*.45+Phase*.159);
-float wave=(1.-smoothstep(.02,.05+px,abs(r-lerp(.3,.94,w))))*(1.-w)*disc;
+float core=1.-smoothstep(.08,.26,r);
+float wave=0.;
+for(int i=0;i<2;i++)
+{
+float w=frac(Clock*.4+Phase*.159+i*.5);
+wave=max(wave,(1.-smoothstep(.012,.035+px,abs(r-lerp(.2,.95,w))))*(1.-w));
+}
+wave*=disc;
 
-float3 col=AccentColor*.18; float a=disc*.2;
-col=lerp(col,AccentColor,wave*.8); a=max(a,wave*.6);
+float3 col=AccentColor*.18; float a=disc*.16;
+col=lerp(col,AccentColor,saturate(pool*3.)); a=max(a,pool);
+col=lerp(col,AccentColor,wave*.8); a=max(a,wave*.55);
 col=lerp(col,AccentColor,seg*.8); a=max(a,seg*.7);
 col=lerp(col,lerp(AccentColor,FrameColor,core*.5)*pulse*1.3,core); a=max(a,core*.9);
 col=lerp(col,AccentColor*1.25,ring); a=max(a,ring);
+float mark=1.-smoothstep(.03,.03+px*1.5,abs(r-.1));
+float3 icol=FrameColor*.8; float ia=max(ring*.25,mark*.2);
+col=lerp(col,icol,Idle); a=lerp(a,ia,Idle);
 float flick=.96+.04*sin(Clock*41.+Phase);
-float blink=lerp(1.,.3+.7*step(.5,frac(Clock*3.)),Blink);
+float blink=lerp(1.,.3+.7*step(.5,frac(Clock*3.)),Blink*(1.-Idle));
 return float4(col*Glow*flick,saturate(a)*Opacity*blink);
 """
 
@@ -140,10 +152,10 @@ ICONS = ['T_PickupProjection_Heal', 'T_PickupProjection_Energy', 'T_PickupProjec
 COLOURS = [('FrameColor', (.87, .86, .80)), ('AccentColor', (.479, .791, .027))]
 MATERIALS = [
     ('M_PickupProjection_Panel', PANEL,
-     [('IconSize', 110.), ('Kind', 0.), ('Phase', 0.), ('Blink', 0.), ('BurstStart', -1000.), ('BurstSeconds', .4), ('Glow', 1.6), ('Opacity', .92)],
-     COLOURS + [('PanelSize', (165., 165., 0.))], True),
+     [('IconSize', 350.), ('Kind', 0.), ('Phase', 0.), ('Blink', 0.), ('BurstStart', -1000.), ('BurstSeconds', .4), ('Glow', 1.6), ('Opacity', .92)],
+     COLOURS + [('PanelSize', (525., 525., 0.))], True),
     ('M_PickupProjection_Ground', GROUND,
-     [('Phase', 0.), ('Blink', 0.), ('Glow', 1.6), ('Opacity', .92)], COLOURS, False),
+     [('Phase', 0.), ('Blink', 0.), ('Idle', 0.), ('Glow', 1.6), ('Opacity', .92)], COLOURS, False),
 ]
 
 
@@ -244,59 +256,7 @@ def material(name, code, scalars, vectors, texture):
     return mat
 
 
-def orbit():
-    """Opaque unlit ring that turns about world up through its own pivot: the pad's ring spins with no component ticking."""
-    name = 'M_PickupPad_Orbit'
-    mat = existing(FX + '/' + name)
-    if mat:
-        edit.delete_all_material_expressions(mat)
-    else:
-        mat = tools.create_asset(name, FX, u.Material, u.MaterialFactoryNew())
-    mat.set_editor_property('shading_model', u.MaterialShadingModel.MSM_UNLIT)
-    mat.set_editor_property('blend_mode', u.BlendMode.BLEND_OPAQUE)
-    mat.set_editor_property('two_sided', True)
-
-    def scalar(key, value, y):
-        node = edit.create_material_expression(mat, u.MaterialExpressionScalarParameter, -700, y)
-        node.set_editor_property('parameter_name', key)
-        node.set_editor_property('default_value', value)
-        return node
-
-    def link(a, b, pin):
-        if not edit.connect_material_expressions(a, '', b, pin):
-            raise RuntimeError('Missing orbit input ' + pin)
-
-    colour = edit.create_material_expression(mat, u.MaterialExpressionVectorParameter, -700, 0)
-    colour.set_editor_property('parameter_name', 'Color')
-    colour.set_editor_property('default_value', u.LinearColor(.87, .86, .80, 1.))
-    glow = edit.create_material_expression(mat, u.MaterialExpressionMultiply, -420, 0)
-    if not edit.connect_material_expressions(colour, 'RGB', glow, 'A'):
-        raise RuntimeError('Missing orbit colour')
-    link(scalar('Glow', 1., 120), glow, 'B')
-    exposure = edit.create_material_expression(mat, u.MaterialExpressionEyeAdaptationInverse, -200, 0)
-    link(glow, exposure, '')
-    # Turns per second; RotateAboutAxis with period 1 reads its angle in whole turns.
-    angle = edit.create_material_expression(mat, u.MaterialExpressionMultiply, -420, 320)
-    link(edit.create_material_expression(mat, u.MaterialExpressionTime, -700, 320), angle, 'A')
-    link(scalar('TurnsPerSecond', .12, 420), angle, 'B')
-    axis = edit.create_material_expression(mat, u.MaterialExpressionConstant3Vector, -420, 240)
-    axis.set_editor_property('constant', u.LinearColor(0., 0., 1., 0.))
-    spin = edit.create_material_expression(mat, u.MaterialExpressionRotateAboutAxis, -200, 300)
-    spin.set_editor_property('period', 1.)
-    link(axis, spin, 'NormalizedRotationAxis')
-    link(angle, spin, 'RotationAngle')
-    link(edit.create_material_expression(mat, u.MaterialExpressionObjectPositionWS, -420, 440), spin, 'PivotPoint')
-    link(edit.create_material_expression(mat, u.MaterialExpressionWorldPosition, -420, 520), spin, 'Position')
-    if not (edit.connect_material_property(exposure, '', u.MaterialProperty.MP_EMISSIVE_COLOR)
-            and edit.connect_material_property(spin, '', u.MaterialProperty.MP_WORLD_POSITION_OFFSET)):
-        raise RuntimeError('Missing orbit binding')
-    edit.recompile_material(mat)
-    save(mat)
-    return mat
-
-
 assets.make_directory(FX)
 textures = [icon(name) for name in ICONS]
 for name, code, scalars, vectors, textured in MATERIALS:
     print('PickupProjection asset ready:', material(name, code, scalars, vectors, textures[0] if textured else None).get_path_name())
-print('PickupProjection asset ready:', orbit().get_path_name())

@@ -24,9 +24,7 @@ bool UHALPickupSupplyDefinition::IsValid() const
 		&& FMath::IsFinite(BlockedGrace) && BlockedGrace >= 0.f && BlockedGrace <= 10.f
 		&& FMath::IsFinite(SpawnClearance) && SpawnClearance >= 3.f && SpawnClearance <= 50.f
 		&& FMath::IsFinite(PadDiameter) && PadDiameter >= 50.f && PadDiameter <= 800.f
-		&& FMath::IsFinite(PadThickness) && PadThickness >= 1.f && PadThickness <= 10.f
-		&& FMath::IsFinite(OrbitDiameter) && OrbitDiameter >= 50.f && OrbitDiameter <= 800.f
-		&& FMath::IsFinite(OrbitHeight) && OrbitHeight >= 0.f && OrbitHeight <= 500.f;
+		&& FMath::IsFinite(PadThickness) && PadThickness >= 1.f && PadThickness <= 10.f;
 }
 
 AHALPickupPad::AHALPickupPad()
@@ -37,11 +35,8 @@ AHALPickupPad::AHALPickupPad()
 	Surface = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("PadSurface")); Surface->SetupAttachment(Anchor);
 	Surface->SetMobility(EComponentMobility::Movable); Surface->SetCollisionProfileName(TEXT("NoCollision"));
 	Surface->SetGenerateOverlapEvents(false); Surface->SetCanEverAffectNavigation(false); Surface->SetCastShadow(false);
-	Orbit = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("PadOrbit")); Orbit->SetupAttachment(Anchor);
-	Orbit->SetMobility(EComponentMobility::Movable); Orbit->SetCollisionProfileName(TEXT("NoCollision"));
-	Orbit->SetGenerateOverlapEvents(false); Orbit->SetCanEverAffectNavigation(false); Orbit->SetCastShadow(false);
 	Preview = CreateDefaultSubobject<UHALPickupProjectionComponent>(TEXT("PadPreview")); Preview->SetupAttachment(Anchor);
-	Preview->SetPreview(true); Preview->SetProjectionShown(false);
+	Preview->SetPreview(false); Preview->SetIdle(true);
 	SetActorEnableCollision(false);
 }
 bool AHALPickupPad::FitFlat(const FBox& Box, double Diameter, double Thickness, double TopZ, FTransform& OutRelative)
@@ -59,20 +54,19 @@ bool AHALPickupPad::FitFlat(const FBox& Box, double Diameter, double Thickness, 
 void AHALPickupPad::ApplyMesh()
 {
 	const auto* Config = GetDefault<UHALPickupSupplySettings>()->Supply.LoadSynchronous();
-	if (!Config || !Config->IsValid() || !Config->PadMesh) { return; }
-	Surface->SetStaticMesh(Config->PadMesh);
-	// The plate lies on its thinnest axis whatever the mesh's own orientation; its top sits just proud of the deck finish.
-	const double Top = DeckFinishOffset + .2f + Config->PadThickness;
+	UStaticMesh* Plate = Config && Config->IsValid() ? Config->PadMesh.Get() : nullptr;
+	// With no plate the pad is ground effects only, standing on the deck finish.
+	double Top = DeckFinishOffset;
 	FTransform Relative;
-	if (!FitFlat(Config->PadMesh->GetBoundingBox(), Config->PadDiameter, Config->PadThickness, Top, Relative)) { return; }
-	if (!Surface->GetRelativeTransform().Equals(Relative)) { Surface->SetRelativeTransform(Relative); }
-	if (!Preview->GetRelativeLocation().Equals(FVector(0, 0, Top))) { Preview->SetRelativeLocation(FVector(0, 0, Top)); }
-	Orbit->SetStaticMesh(Config->OrbitMesh);
-	if (Config->OrbitMesh && FitFlat(Config->OrbitMesh->GetBoundingBox(), Config->OrbitDiameter, 0., DeckFinishOffset + Config->OrbitHeight, Relative))
+	if (Plate && FitFlat(Plate->GetBoundingBox(), Config->PadDiameter, Config->PadThickness, DeckFinishOffset + .2f + Config->PadThickness, Relative))
 	{
-		if (Config->OrbitMaterial) { for (int32 Slot = 0; Slot < Orbit->GetNumMaterials(); ++Slot) { Orbit->SetMaterial(Slot, Config->OrbitMaterial); } }
-		if (!Orbit->GetRelativeTransform().Equals(Relative)) { Orbit->SetRelativeTransform(Relative); }
+		// The plate lies on its thinnest axis whatever the mesh's own orientation; its top sits just proud of the deck finish.
+		Top = DeckFinishOffset + .2f + Config->PadThickness;
+		if (!Surface->GetRelativeTransform().Equals(Relative)) { Surface->SetRelativeTransform(Relative); }
 	}
+	else { Plate = nullptr; }
+	if (Surface->GetStaticMesh() != Plate) { Surface->SetStaticMesh(Plate); }
+	if (!Preview->GetRelativeLocation().Equals(FVector(0, 0, Top))) { Preview->SetRelativeLocation(FVector(0, 0, Top)); }
 }
 void AHALPickupPad::OnConstruction(const FTransform& Transform) { Super::OnConstruction(Transform); ApplyMesh(); }
 void AHALPickupPad::BeginPlay()
@@ -96,8 +90,8 @@ void AHALPickupPad::OnRep_Warning()
 	const double Age = State ? State->GetServerWorldTimeSeconds()-Warning.StartedAt : 0.;
 	if (Warning.bVisible && Warning.Duration>0)
 	{ HALSound::Phase(this,EHALMatchSound::SupplyIncoming,Warning.StartedAt,GetActorLocation(),GetDefault<UHALPickupSupplySettings>()->Supply.LoadSynchronous()); }
-	// The announced pickup's icon blinks over the pad until the item itself arrives with its own steady projection.
-	Preview->SetKind(AHALVehiclePickup::ProjectionKind(Warning.Kind)); Preview->SetProjectionShown(Warning.bVisible);
+	// Idle shows a faint ring; the announced pickup's hologram blinks there until the item arrives with its own steady one.
+	Preview->SetKind(AHALVehiclePickup::ProjectionKind(Warning.Kind)); Preview->SetPreview(Warning.bVisible); Preview->SetIdle(!Warning.bVisible);
 	// Kept for pad materials that read it: 0 means idle, 1..4 identify item kinds.
 	Surface->SetCustomPrimitiveDataFloat(0, Warning.bVisible ? static_cast<float>(Warning.Kind)+1.f : 0.f);
 	Surface->SetCustomPrimitiveDataFloat(1, GetWorld()->GetTimeSeconds()-FMath::Max(0.,Age));
@@ -110,8 +104,10 @@ bool AHALPickupPad::FindSpawnCenter(float Radius, float Clearance, FVector& Cent
 	const FCollisionQueryParams Query(SCENE_QUERY_STAT(HALPickupSupplyPad),false,this); FHitResult Ground;
 	if (!GetWorld()->LineTraceSingleByObjectType(Ground,Anchor+Probe,Anchor-Probe,FCollisionObjectQueryParams(ECC_WorldStatic),Query)
 		|| Ground.ImpactNormal.Z<.9 || FMath::Abs(Ground.ImpactPoint.Z-Anchor.Z)>8.) { return false; }
-	Center=Ground.ImpactPoint+FVector::UpVector*(Radius+Clearance);
-	if (GetWorld()->OverlapBlockingTestByChannel(Center,FQuat::Identity,ECC_PhysicsBody,FCollisionShape::MakeSphere(Radius+2.f),Query)) { return false; }
+	// The pickup's origin goes on the floor; the free-space check stays a sphere resting just above it.
+	Center=Ground.ImpactPoint+FVector::UpVector*DeckFinishOffset;
+	const FVector Space=Ground.ImpactPoint+FVector::UpVector*(Radius+Clearance);
+	if (GetWorld()->OverlapBlockingTestByChannel(Space,FQuat::Identity,ECC_PhysicsBody,FCollisionShape::MakeSphere(Radius+2.f),Query)) { return false; }
 	// Pickups are query-only, so a blocking query alone cannot reserve their interaction volumes.
 	for (TActorIterator<AHALVehiclePickup> It(GetWorld());It;++It)
 	{
@@ -120,7 +116,7 @@ bool AHALPickupPad::FindSpawnCenter(float Radius, float Clearance, FVector& Cent
 	}
 	for (TActorIterator<ABasicBallActor> It(GetWorld());It;++It)
 	{
-		if (!It->IsActorBeingDestroyed() && FVector::DistSquared(It->GetActorLocation(),Center)
+		if (!It->IsActorBeingDestroyed() && FVector::DistSquared(It->GetActorLocation(),Space)
 			<=FMath::Square(Radius+It->GetPhysicsRoot()->GetScaledSphereRadius()+2.f)) { return false; }
 	}
 	return true;

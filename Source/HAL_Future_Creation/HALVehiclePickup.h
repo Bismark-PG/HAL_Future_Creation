@@ -28,8 +28,9 @@ struct HAL_FUTURE_CREATION_API FHALVehiclePickupConfig
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Pickup", meta=(ClampMin="0.1", ClampMax="120", Units="s")) float DurationSeconds = 8.f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Pickup", meta=(ClampMin="1", ClampMax="3")) float AccelerationMultiplier = 1.5f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Pickup", meta=(ClampMin="1", ClampMax="3")) float SpeedLimitMultiplier = 1.25f;
-	/** World-space cm; unaffected by Actor scale. The visual mesh can be scaled independently. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Pickup", meta=(ClampMin="1", ClampMax="1000", Units="cm")) float Radius = 140.f;
+	/** Pickup range on the floor, world-space cm; unaffected by Actor scale. The pickup's origin sits on the driving floor
+	 * and the range is a sphere around it, so a chassis touching the ground ring is inside. Same footprint as a special-ball pad. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Pickup", meta=(ClampMin="1", ClampMax="1000", Units="cm")) float Radius = 350.f;
 	bool IsValid() const;
 };
 

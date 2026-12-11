@@ -51,7 +51,7 @@ bool FHALPickupProjectionRenderTest::RunTest(const FString&)
 	for (int32 I = 0; I < 4; ++I)
 	{
 		auto* P = NewObject<UHALPickupProjectionComponent>(Owner); P->SetupAttachment(Root);
-		P->SetRelativeLocation(FVector(0,-450.+300.*I,0)); P->RegisterComponent(); P->SetKind(Kinds[I]); Projections.Add(P);
+		P->SetRelativeLocation(FVector(0,-1200.+800.*I,0)); P->RegisterComponent(); P->SetKind(Kinds[I]); Projections.Add(P);
 		if (!TestNotNull(TEXT("Hologram built"),P->GetPanel()) || !TestNotNull(TEXT("Ring built"),P->GetGround())) { return false; }
 	}
 	auto* Capture = W->SpawnActor<ASceneCapture2D>(); auto* Camera = Capture->GetCaptureComponent2D(); Camera->bCaptureEveryFrame = false;
@@ -73,7 +73,7 @@ bool FHALPickupProjectionRenderTest::RunTest(const FString&)
 	const auto Aim = [&](const FVector& From,const FVector& At,float Fov) { Camera->FOVAngle = Fov; Camera->SetWorldLocationAndRotation(From,(At-From).Rotation()); };
 	Aim(FVector(-295,0,1670),FVector::ZeroVector,90);
 	const auto Match = Pixels(TEXT("PickupProjection_MatchCamera.bmp"));
-	Aim(FVector(-900,0,520),FVector(0,0,60),60);
+	Aim(FVector(-2700,0,1500),FVector(0,0,120),60);
 	const auto Close = Pixels(TEXT("PickupProjection_Close.bmp"));
 	int32 Green = 0, Yellow = 0, White = 0, Violet = 0;
 	for (const FColor C : Close)
@@ -100,16 +100,15 @@ bool FHALPickupProjectionRenderTest::RunTest(const FString&)
 	}
 	TestTrue(TEXT("Burst draws once the pickup is taken"),Difference(Pixels(TEXT("PickupProjection_Burst.bmp")),Hidden) > 1500);
 	for (auto* P : Projections) { P->SetProjectionShown(false); }
-	// The pad itself: plate, floating ring and the blinking announcement of the next pickup.
+	// The pad itself has no model: a faint floor ring while idle, then the announced pickup's hologram.
 	auto* Pad = W->SpawnActor<AHALPickupPad>(AHALPickupPad::StaticClass(),FTransform(FVector(0,0,0)));
-	if (TestNotNull(TEXT("Pad spawns"),Pad) && TestNotNull(TEXT("Pad plate has a mesh"),Pad->FindComponentByClass<UStaticMeshComponent>()->GetStaticMesh().Get()))
+	if (TestNotNull(TEXT("Pad spawns"),Pad))
 	{
-		// Without this the ring is captured in the grey default material while its own shader still compiles.
-		if (auto* M = Cast<UMaterial>(Pad->GetOrbit()->GetMaterial(0))) { M->ForceRecompileForRendering(EMaterialShaderPrecompileMode::Synchronous); }
-		FAssetCompilingManager::Get().FinishAllCompilation();
-		Pad->GetPreview()->SetKind(EHALPickupProjectionKind::Energy); Pad->GetPreview()->SetProjectionShown(true);
+		const auto PadIdle = Pixels(TEXT("PickupPad_Idle.bmp"));
+		TestTrue(TEXT("Idle pad stays findable"),Difference(PadIdle,Hidden) > 300);
+		Pad->GetPreview()->SetKind(EHALPickupProjectionKind::Energy); Pad->GetPreview()->SetIdle(false);
 		const auto PadClose = Pixels(TEXT("PickupPad_Close.bmp"));
-		TestTrue(TEXT("Pad draws"),Difference(PadClose,Hidden) > 5000);
+		TestTrue(TEXT("Announced pad draws its hologram"),Difference(PadClose,PadIdle) > 5000);
 		Aim(FVector(-295,0,1670),FVector::ZeroVector,90);
 		Pixels(TEXT("PickupPad_MatchCamera.bmp"));
 		Pad->Destroy();

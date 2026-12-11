@@ -112,9 +112,9 @@ UBT 診斷完整命令（工作目錄 `D:\Unreal Shit\UE_5.8\Engine\Source`，�
 | `BP_Pickup_ImpactImmunity` | Engine Cylinder，Scale 0.7 | ImpactImmunity、8 秒；SupplyIncoming 音效 |
 | `BP_Pickup_Boost` | Engine Cone，Scale 0.7 | Boost、5 秒、1.5／1.25；BoostStart 音效 |
 
-所有新 BP 的拾取半徑為 140 世界 cm，Amount 25、加速度 1.5、上限 1.25；未使用的種類欄位不參與結算。僅設定新 BP 的 Settings、PickupVisual 模型／縮放與 PickupSound；PickupFX 留空，供後續美術配置。成功後會產生 `Saved/VehiclePickups/CreatedAssets.json`；尚未產生該報告。
+所有新 BP 的拾取半徑為 350 世界 cm（2026-12-11 由 140 放大，與特殊球底座同尺寸；BP 未覆寫，跟隨原生預設），Amount 25、加速度 1.5、上限 1.25；未使用的種類欄位不參與結算。僅設定新 BP 的 Settings、PickupVisual 模型／縮放與 PickupSound；PickupFX 留空，供後續美術配置。成功後會產生 `Saved/VehiclePickups/CreatedAssets.json`；尚未產生該報告。
 
-將四個 BP 拖到關卡、讓球形範圍與底盤接觸即可使用。調整 **Pickup → Settings**，選中 Actor 可看到原生 Sphere 的彩色範圍；遊戲中勾 **Pickup → Debug → Debug Draw** 可顯示球形與實際領取數字。半徑不隨 Actor Scale 變化，外觀尺寸請調 PickupVisual 元件。`hal.PickupLog 1` 開啟伺服器成功交易日誌，預設關閉。`ReceiveCollected` 只供輕量 UI／特效連接，不得在 BP 再修改 HP、能量或移動規則。
+將四個 BP 拖到關卡，**Actor 原點放在行車地面上**（2026-12-11 起；範圍是以原點為中心的球，地面圈外緣即實際拾取範圍），底盤碰到範圍即可使用。調整 **Pickup → Settings**，選中 Actor 可看到原生 Sphere 的彩色範圍；遊戲中勾 **Pickup → Debug → Debug Draw** 可顯示球形與實際領取數字。半徑不隨 Actor Scale 變化，外觀尺寸請調 PickupVisual 元件。`hal.PickupLog 1` 開啟伺服器成功交易日誌，預設關閉。`ReceiveCollected` 只供輕量 UI／特效連接，不得在 BP 再修改 HP、能量或移動規則。
 
 ## 待執行驗證
 

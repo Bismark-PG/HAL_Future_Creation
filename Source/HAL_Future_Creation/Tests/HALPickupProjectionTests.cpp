@@ -30,7 +30,7 @@ bool FHALPickupProjectionTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Heal and energy are recovery"),UHALPickupProjectionComponent::IsRecovery(EKind::Heal) && UHALPickupProjectionComponent::IsRecovery(EKind::Energy));
 	TestTrue(TEXT("Guard and boost are boosts"),!UHALPickupProjectionComponent::IsRecovery(EKind::Guard) && !UHALPickupProjectionComponent::IsRecovery(EKind::Boost));
 	TestEqual(TEXT("Panel is sized from the icon"),UHALPickupProjectionComponent::PanelSize(100),FVector2D(150,150));
-	TestEqual(TEXT("Unusable icon size falls back"),UHALPickupProjectionComponent::PanelSize(NAN),FVector2D(165,165));
+	TestEqual(TEXT("Unusable icon size falls back"),UHALPickupProjectionComponent::PanelSize(NAN),FVector2D(525,525));
 
 	// Pad meshes are laid on their thinnest axis, whichever it is, with the +axis face on top at the asked height.
 	const auto Fits = [this](const FBox& Box, double Diameter, double Thickness, double Top, double ExpectedHeight)
@@ -143,15 +143,19 @@ bool FHALPickupProjectionTest::RunTest(const FString& Parameters)
 		TestFalse(TEXT("Original pickup classes retain the shared appearance"),Shown->bUseHealingHologram);
 		TestEqual(TEXT("Projection follows the pickup kind"),Shown->GetKind(),Pair.Value);
 		TestTrue(TEXT("Projection is shown while the pickup waits"),Shown->IsProjectionShown());
-		TestTrue(TEXT("Projection stands under the sphere"),FMath::IsNearlyEqual(Shown->GetComponentLocation().Z,500.-120.,.01));
+		TestTrue(TEXT("Projection stands at the pickup's origin on the floor"),FMath::IsNearlyEqual(Shown->GetComponentLocation().Z,500.,.01));
+		TestEqual(TEXT("Ground ring is the pickup's own range"),Shown->GetGroundRadius(),120.f);
+		if (Shown->GetGround()) { TestTrue(TEXT("Ring is drawn at that range"),FMath::IsNearlyEqual(Shown->GetGround()->Bounds.BoxExtent.X,120.,1.)); }
 		Item->Destroy();
 	}
 	auto* Pad = World->SpawnActor<AHALPickupPad>();
 	if (TestNotNull(TEXT("Pad spawns"),Pad) && TestNotNull(TEXT("Pad has an announcement icon"),Pad->GetPreview()))
 	{
-		TestTrue(TEXT("Announcement blinks"),Pad->GetPreview()->IsPreview());
-		TestFalse(TEXT("Nothing is announced on an idle pad"),Pad->GetPreview()->IsProjectionShown());
-		TestTrue(TEXT("Ring never collides"),Pad->GetOrbit() && Pad->GetOrbit()->GetCollisionEnabled()==ECollisionEnabled::NoCollision);
+		const auto* Idle = Pad->GetPreview();
+		TestTrue(TEXT("Idle pad keeps only its floor ring"),Idle->IsIdle() && Idle->IsProjectionShown() && !Idle->IsPreview());
+		TestEqual(TEXT("Pad ring uses the project radius"),Idle->GetGroundRadius(),FMath::Clamp(Settings->GroundRadius,10.f,1000.f));
+		if (Idle->GetPanel()) { TestTrue(TEXT("No hologram on an idle pad"),!Idle->GetPanel()->IsVisible() && Idle->GetGround()->IsVisible()); }
+		TestNull(TEXT("Pad draws no model"),Pad->FindComponentByClass<UStaticMeshComponent>()->GetStaticMesh().Get());
 	}
 	World->EndPlay(EEndPlayReason::Quit); World->DestroyWorld(false); GEngine->DestroyWorldContext(World);
 	return true;
