@@ -233,19 +233,23 @@ bool FHALHookReachTest::RunTest(const FString&)
 	const auto* Saved=LoadObject<UHALHookThrowConfig>(nullptr,TEXT("/Game/Data/Abilities/DA_Ability_HookThrow"));
 	if (!TestNotNull(TEXT("Production hook tuning"),Saved)) { return false; }
 	F.Config->Rules=Saved->Rules;
+	F.Config->Rules.AimAssistHalfAngle = 0; // Isolate the swept shape, including when the previous target stays nearby.
 	auto* A=F.Car();
 	auto* B=F.Car();
 	const auto* Body=CastChecked<UPrimitiveComponent>(B->GetRootComponent());
-	const FVector Extent=Body->Bounds.BoxExtent;
-	auto CastAt=[&](double Forward, double Side, bool bShouldCatch)
+	auto CastAt=[&](const TCHAR* Description, const FVector& SurfaceOffset, const FVector& FaceDirection, bool bShouldCatch)
 	{
 		auto* H=F.Hook(*A);
 		if (!TestNotNull(TEXT("Cast starts"),H)) { return; }
 		const FVector Start=H->Outlet();
-		B->SetActorLocation(Start+FVector(Forward,Side,0),false,nullptr,ETeleportType::TeleportPhysics);
+		FVector SurfacePoint;
+		// The vehicle pivot and its bounds do not describe the surface of its simple Chaos collider.
+		const float DistanceToFace=Body->GetClosestPointOnCollision(Body->Bounds.Origin+FaceDirection*10000.,SurfacePoint);
+		if (!TestTrue(TEXT("Vehicle collider supplies a surface point"),DistanceToFace>0.f)) { H->Destroy(); return; }
+		B->SetActorLocation(B->GetActorLocation()+(Start+SurfaceOffset-SurfacePoint),false,nullptr,ETeleportType::TeleportPhysics);
 		FHALHookTestAccess::Sweep(*H,H->TipAt(H->ServerTime()+5.));
 		const bool bCaught=H->GetPhase()==EHALHookPhase::Choosing;
-		TestEqual(FString::Printf(TEXT("Forward %.0f cm, clearance from side %.0f cm"),Forward,Side-Extent.Y),bCaught,bShouldCatch);
+		TestEqual(Description,bCaught,bShouldCatch);
 		if (bCaught)
 		{
 			FVector Nearest;
@@ -255,9 +259,94 @@ bool FHALHookReachTest::RunTest(const FString&)
 		H->Destroy();
 	};
 	const double Radius=F.Config->Rules.HitRadius;
-	CastAt(F.Config->Rules.Range*.9,Extent.Y+Radius*.85,true);
-	CastAt(F.Config->Rules.Range*.9,Extent.Y+Radius+8.,false);
-	CastAt(F.Config->Rules.Range+Extent.X+Radius+8.,0.,false);
+	const double RightReach = Radius + F.Config->Rules.RightReachExtension;
+	const double LeftReach = Radius + F.Config->Rules.LeftReachExtension;
+	const double Forward=F.Config->Rules.Range*.9;
+	CastAt(TEXT("Right bend catches just inside its reach"),FVector(Forward,RightReach-5.,0),-FVector::RightVector,true);
+	CastAt(TEXT("Outside the right bend misses"),FVector(Forward,RightReach+8.,0),-FVector::RightVector,false);
+	CastAt(TEXT("Left bend catches just inside its reach"),FVector(Forward,-LeftReach+5.,0),FVector::RightVector,true);
+	CastAt(TEXT("Outside the left bend misses"),FVector(Forward,-LeftReach-8.,0),FVector::RightVector,false);
+	CastAt(TEXT("Beyond the end of the hook misses"),FVector(F.Config->Rules.Range+Radius+8.,0,0),-FVector::ForwardVector,false);
+	CastAt(TEXT("Side extensions do not increase hook height"),FVector(Forward,0,Radius+8.),-FVector::UpVector,false);
+	return true;
+}
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALHookAimTest,"HAL.FutureCreation.HookThrow.CastAssistAndStraightFlight",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FHALHookAimTest::RunTest(const FString&)
+{
+	HALHookTests::FFixture F;
+	const auto* Saved = LoadObject<UHALHookThrowConfig>(nullptr, TEXT("/Game/Data/Abilities/DA_Ability_HookThrow"));
+	if (!TestNotNull(TEXT("Production hook"), Saved)) { return false; }
+	F.Config->Rules = Saved->Rules;
+	auto* Caster = F.Car();
+	auto* Target = F.Car();
+	auto* Body = CastChecked<UPrimitiveComponent>(Target->GetRootComponent());
+	const FVector Outlet = Caster->GetActorTransform().TransformPosition(F.Config->Rules.OutletOffset);
+	auto Place = [&](double Yaw, FVector Velocity = FVector::ZeroVector)
+	{
+		const FVector Center = Outlet + FRotator(0., Yaw, 0.).Vector() * 2000.;
+		Target->SetActorLocation(Target->GetActorLocation() + Center - Body->Bounds.Origin, false, nullptr, ETeleportType::TeleportPhysics);
+		Body->SetPhysicsLinearVelocity(Velocity);
+	};
+	auto CheckYaw = [&](const TCHAR* Label, double Expected)
+	{
+		if (auto* Hook = F.Hook(*Caster))
+		{
+			const double Yaw = (Hook->TipAt(Hook->ServerTime()+.1) - Hook->Outlet()).Rotation().Yaw;
+			TestNearlyEqual(Label, Yaw, Expected, .1);
+			Hook->Destroy();
+		}
+		else { AddError(TEXT("Cast did not start")); }
+	};
+	constexpr double Limit = 10.;
+	F.Config->Rules.AimAssistHalfAngle = Limit;
+	F.Config->Rules.OutboundSpeed = 5000;
+	F.Config->Rules.Range = 4000;
+	Place(Limit); CheckYaw(TEXT("Positive boundary"), Limit);
+	Place(-Limit); CheckYaw(TEXT("Negative boundary"), -Limit);
+	Place(Limit + 1.); CheckYaw(TEXT("Outside cone"), 0.);
+	F.Config->Rules.AimAssistHalfAngle = 3.;
+	Place(-4.); CheckYaw(TEXT("Narrow configured cone"), 0.);
+	F.Config->Rules.AimAssistHalfAngle = 0.;
+	Place(2.); CheckYaw(TEXT("Zero disables assist"), 0.);
+	F.Config->Rules.AimAssistHalfAngle = Limit;
+	auto* Wall = F.W->SpawnActor<AActor>();
+	auto* Box = NewObject<UBoxComponent>(Wall);
+	Wall->SetRootComponent(Box);
+	Box->SetBoxExtent(FVector(15, 75, 200));
+	Box->SetWorldLocation(Outlet + FVector(950, 150, 0));
+	Box->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+	Box->SetCollisionResponseToAllChannels(ECR_Block);
+	Box->RegisterComponent();
+	Place(8.); CheckYaw(TEXT("Occluded target cannot pull the cast off the nose"), 0.);
+	auto* Other = F.Car();
+	const FVector OtherCenter = Outlet + FRotator(0., -9., 0.).Vector()*1800.;
+	auto* OtherBody = CastChecked<UPrimitiveComponent>(Other->GetRootComponent());
+	Other->SetActorLocation(Other->GetActorLocation()+OtherCenter-OtherBody->Bounds.Origin,false,nullptr,ETeleportType::TeleportPhysics);
+	CheckYaw(TEXT("Another visible driver can be selected past a blocked candidate"), -9.);
+	Box->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	CheckYaw(TEXT("Smaller angular correction wins between visible cars"), 8.);
+	Other->SetActorLocation(Outlet-FVector(1800,0,0),false,nullptr,ETeleportType::TeleportPhysics);
+
+	const FVector Crossing(0, 650, 0);
+	Place(0., Crossing);
+	auto* Hook = F.Hook(*Caster);
+	if (!TestNotNull(TEXT("Crossing cast"), Hook)) { return false; }
+	const double Start = Hook->ServerTime();
+	const double Speed = F.Config->Rules.OutboundSpeed;
+	const double ExpectedYaw = FMath::RadiansToDegrees(FMath::Asin(Crossing.Y / Speed));
+	const double Arrival = 2000. / FMath::Sqrt(Speed*Speed - Crossing.Y*Crossing.Y);
+	const FVector FirstDirection = (Hook->TipAt(Start+.1)-Outlet).GetSafeNormal();
+	TestNearlyEqual(TEXT("Lead uses actual lateral speed"), FirstDirection.Rotation().Yaw, ExpectedYaw, .1);
+	Target->SetActorLocation(Target->GetActorLocation() + Crossing * Arrival, false, nullptr, ETeleportType::TeleportPhysics);
+	Body->SetPhysicsLinearVelocity(-Crossing);
+	TestTrue(TEXT("Changing target velocity after casting cannot steer the hook"),
+		(Hook->TipAt(Start+Arrival)-Outlet).GetSafeNormal().Equals(FirstDirection, .001));
+	FHALHookTestAccess::Sweep(*Hook, Hook->TipAt(Start+Arrival));
+	TestEqual(TEXT("Crossing the straight hook at the predicted time latches"), Hook->GetPhase(), EHALHookPhase::Choosing);
+	Hook->Destroy();
+
+	Place(6., FVector(0, 450, 0));
+	CheckYaw(TEXT("Lead correction is still limited to the configured half angle"), Limit);
 	return true;
 }
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALHookAssetsTest,"HAL.FutureCreation.HookThrow.SavedMetalAndSkillAssetContract",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)

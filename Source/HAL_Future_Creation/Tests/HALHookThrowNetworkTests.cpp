@@ -29,14 +29,17 @@ namespace
 			FWorldDelegates::OnPreWorldInitialization.AddLambda([](UWorld* W,const UWorld::InitializationValues&)
 			{
 				if(!W->IsGameWorld()||!FParse::Param(FCommandLine::Get(),TEXT("HALHookFixture"))) { return; }
-				const auto* Saved=LoadObject<UHALHookThrowConfig>(nullptr,TEXT("/Game/Data/Abilities/DA_Ability_HookThrow"));
-				if(!Saved) { return; }
-				auto* C=DuplicateObject<UHALHookThrowConfig>(Saved,GetTransientPackage());
-				GetMutableDefault<UHALHookThrowAbility>()->SkillConfig=C;
 				W->AddOnActorPreSpawnInitialization(FOnActorSpawned::FDelegate::CreateLambda([](AActor* A)
 				{
-					if(auto* M=Cast<AHALMatchGameMode>(A)) { M->DefaultPawnClass=LoadClass<ATestVehiclePawn>(nullptr,TEXT("/Game/Blueprints/Vehicles/BP_VehiclePawn_Car_05.BP_VehiclePawn_Car_05_C")); }
-					if(auto* V=Cast<ATestVehiclePawn>(A);V&&V->GetVehicleDefinition()) { FHALVehicleAbilityTestAccess::Configure(V,UHALHookThrowAbility::StaticClass())->Abilities.FullRechargeSeconds=.8f; }
+					if(auto* M=Cast<AHALMatchGameMode>(A)) { M->DefaultPawnClass=LoadClass<ATestVehiclePawn>(nullptr,TEXT("/Game/Blueprints/Vehicles/BP_VehiclePawn_Car_10.BP_VehiclePawn_Car_10_C")); }
+					if(auto* V=Cast<ATestVehiclePawn>(A);V&&V->GetVehicleDefinition())
+					{
+						auto* Definition = DuplicateObject<UVehicleDefinition>(V->GetVehicleDefinition(), GetTransientPackage());
+						Definition->ClearFlags(RF_Public | RF_Standalone);
+						Definition->SetFlags(RF_Transient);
+						Definition->Abilities.FullRechargeSeconds = .8f;
+						FHALVehicleAbilityTestAccess::UseDefinition(V, Definition);
+					}
 				}));
 			});
 		}
@@ -46,7 +49,8 @@ namespace
 		FAutomationTestBase* Test; double Deadline=FPlatformTime::Seconds()+120,Done=-1,PlacedAt=-1,Attempt=-1,ChoiceAt=-1,ThrowAt=-1,InterruptedAt=-1,Swing2At=-1;
 		bool Named=false,Floor=false,Placed=false,SawHook=false,SawTargetStun=false,SawOwnStun=false,SawThrow=false,Interrupted=false;
 		bool SawSwing=false,SawDetach=false,CheckedContinuity=false,AcknowledgedThrow=false; FVector Attachment=FVector::ZeroVector,LastSwingVelocity=FVector::ZeroVector;
-		bool SawLocalPrompt=false,WaitForReset=false;
+		bool SawLocalPrompt=false,WaitForReset=false,CheckedTurnCast=false;
+		double TurnStart=-1., PressYaw=0.;
 		int32 Stage=0; FGuid Choice,ObservedHook,FollowActivation; float InitialHP=-1,MinimumThrowY=0;
 	public:
 		explicit FHookNetworkRun(FAutomationTestBase* T):Test(T) {}
@@ -75,11 +79,12 @@ namespace
 			auto* SourceASC=Cast<UHALAbilitySystemComponent>(Source->GetAbilitySystemComponent()); auto* TargetASC=Cast<UHALAbilitySystemComponent>(Target->GetAbilitySystemComponent());
 			if(!SourceASC||!TargetASC||!SourceASC->IsHealthInitialized()) { return false; }
 			if(InitialHP<0) { InitialHP=V->FindComponentByClass<UVehicleHealthComponent>()->GetCurrentHP(); }
-			const auto Place=[&]()
+			const auto Place=[&](bool Second=false)
 			{
 				for(auto* P:{Source,Target})
 				{
-					P->SetActorLocationAndRotation(FVector(P==Source?20000:20750,0,155),FRotator::ZeroRotator,false,nullptr,ETeleportType::TeleportPhysics);
+					const double Yaw = P == Source ? (Second ? 6. : -6.) : 0.;
+					P->SetActorLocationAndRotation(FVector(P==Source?20000:22000,0,155),FRotator(0.,Yaw,0.),false,nullptr,ETeleportType::TeleportPhysics);
 					auto* B=CastChecked<UPrimitiveComponent>(P->GetRootComponent()); B->SetPhysicsLinearVelocity(FVector::ZeroVector); B->SetPhysicsAngularVelocityInRadians(FVector::ZeroVector); B->WakeAllRigidBodies(); P->ForceNetUpdate();
 				}
 				PlacedAt=Now; Placed=true;
@@ -127,7 +132,7 @@ namespace
 				{ if(FParse::Param(FCommandLine::Get(),TEXT("HALHookNetTrace"))) { GEngine->Exec(W,TEXT("Log LogNetTraffic VeryVerbose")); } PC->SetName(TEXT("HAL_Hook_Round1")); Stage=1; }
 				if(Stage==1&&SawTargetStun&&!IsValid(H)&&FParse::Param(FCommandLine::Get(),TEXT("HALHookNetTrace"))) { GEngine->Exec(W,TEXT("Log LogNetTraffic Warning")); }
 				if(Stage==1&&SawThrow&&!IsValid(H)&&Now-ThrowAt>1&&Other->GetPlayerState()->GetPlayerName()==TEXT("HAL_Hook_ThrownC"))
-				{ Place(); PC->SetName(TEXT("HAL_Hook_Reset2")); WaitForReset=true; Stage=2; }
+				{ Place(true); PC->SetName(TEXT("HAL_Hook_Reset2")); WaitForReset=true; Stage=2; }
 				// Let both predicted bodies settle at the reset pose before the second cast.
 				if(Stage==2&&WaitForReset&&Other->GetPlayerState()->GetPlayerName()==TEXT("HAL_Hook_Set2")&&Now-PlacedAt>.85)
 				{
@@ -140,8 +145,9 @@ namespace
 					SourceASC->ApplyStun(.6f,Target); Interrupted=H->GetPhase()==EHALHookPhase::Interrupted; InterruptedAt=Now;
 					Test->TestFalse(TEXT("Server interruption releases target immediately"),TargetASC->IsStunned());
 				}
-				if(Stage==2&&Interrupted&&!IsValid(H)&&Now-InterruptedAt>1&&!SourceASC->IsStunned()) { PC->SetName(TEXT("HAL_Hook_DoneH")); Stage=3; }
-				if(Stage==3&&Other->GetPlayerState()->GetPlayerName()==TEXT("HAL_Hook_DoneC"))
+				if(Stage==2&&Interrupted&&!IsValid(H)&&Now-InterruptedAt>1&&!SourceASC->IsStunned()) { PC->SetName(TEXT("HAL_Hook_TurnH")); Stage=3; }
+				if(Stage==3&&Other->GetPlayerState()->GetPlayerName()==TEXT("HAL_Hook_TurnCheckedC")) { PC->SetName(TEXT("HAL_Hook_DoneH")); Stage=4; }
+				if(Stage==4&&Other->GetPlayerState()->GetPlayerName()==TEXT("HAL_Hook_DoneC"))
 				{
 					Test->AddInfo(FString::Printf(TEXT("Hook authority target minimum lateral position=%.2f cm"),MinimumThrowY));
 					Test->TestTrue(TEXT("Client direction RPC produced real authority sideways displacement"),SawHook&&SawTargetStun&&SawThrow);
@@ -158,7 +164,7 @@ namespace
 				// the first detach. Property groups can arrive in different packets.
 				if(Stage==1&&SawThrow&&!AcknowledgedThrow) { PC->SetName(TEXT("HAL_Hook_ThrownC")); AcknowledgedThrow=true; }
 				const FString Name=Other->GetPlayerState()->GetPlayerName();
-				if(Name==TEXT("HAL_Hook_Reset2")&&!WaitForReset) { Place(); PC->SetName(TEXT("HAL_Hook_Set2")); WaitForReset=true; }
+				if(Name==TEXT("HAL_Hook_Reset2")&&!WaitForReset) { Place(true); PC->SetName(TEXT("HAL_Hook_Set2")); WaitForReset=true; }
 				const int32 Round=Name==TEXT("HAL_Hook_Round1")?1:Name==TEXT("HAL_Hook_Round2")?2:0;
 				if(Round>Stage&&FMath::Abs(Source->GetActorLocation().X-20000)<100&&Now-Attempt>.5&&AHALHookThrow::CanStart(*Source))
 				{ const bool Requested=Source->RequestPrimarySkill(); Test->AddInfo(FString::Printf(TEXT("Hook client request Round=%d Requested=%d"),Round,Requested)); if(Requested) { Stage=Round; } Attempt=Now; }
@@ -167,6 +173,37 @@ namespace
 					if(Choice!=H->GetActivation()) { Choice=H->GetActivation(); ChoiceAt=Now; Source->FindComponentByClass<UHALHookComponent>()->ObserveSteering(0); }
 					if(Now-ChoiceAt>.25) { Source->FindComponentByClass<UHALHookComponent>()->ObserveSteering(Stage==1?-1:1); }
 				}
+				if (Name==TEXT("HAL_Hook_TurnH") && Stage==2)
+				{
+					if (TurnStart<0.) { TurnStart=Now; }
+					FVehicleInputCmd Drive;
+					Drive.Throttle=1.f;
+					Drive.Steering=.75f;
+					Source->ApplyVehicleInputCommand(Drive);
+					const auto* Body=CastChecked<UPrimitiveComponent>(Source->GetRootComponent());
+					const FVector Nose=Source->GetActorForwardVector().GetSafeNormal2D();
+					const FVector ToTarget=(Target->GetActorLocation()-Source->GetActorLocation()).GetSafeNormal2D();
+					if (Now-TurnStart>.7 && FMath::Abs(Body->GetPhysicsAngularVelocityInRadians().Z)>.7
+						&& FVector::DotProduct(Nose,ToTarget)<.5 && AHALHookThrow::CanStart(*Source))
+					{
+						PressYaw=Nose.Rotation().Yaw;
+						if (Source->RequestPrimarySkill()) { Stage=3; }
+					}
+				}
+				if (Stage==3 && !CheckedTurnCast && IsValid(H) && H->GetPhase()==EHALHookPhase::Outbound)
+				{
+					const FVector Delta=H->TipAt(Now+.05)-H->TipAt(Now);
+					if (Delta.SizeSquared2D()>100.)
+					{
+						const double Error=FMath::FindDeltaAngleDegrees(PressYaw,Delta.Rotation().Yaw);
+						Test->AddInfo(FString::Printf(TEXT("Client turn press %.2f replicated hook %.2f error %.3f deg"),PressYaw,Delta.Rotation().Yaw,Error));
+						Test->TestTrue(TEXT("Server cast follows the steering client's pressed nose"),FMath::Abs(Error)<.15);
+						Source->ApplyVehicleInputCommand(FVehicleInputCmd{});
+						CheckedTurnCast=true;
+					}
+				}
+				if (CheckedTurnCast && !IsValid(H) && PC->PlayerState->GetPlayerName()!=TEXT("HAL_Hook_TurnCheckedC"))
+				{ PC->SetName(TEXT("HAL_Hook_TurnCheckedC")); }
 				if(Name==TEXT("HAL_Hook_DoneH"))
 				{
 					Test->AddInfo(FString::Printf(TEXT("Hook client minimum lateral position=%.2f cm"),MinimumThrowY));

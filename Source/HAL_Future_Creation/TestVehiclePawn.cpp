@@ -941,6 +941,7 @@ bool ATestVehiclePawn::DispatchAbilityInput(const FVehicleInputCmd& Request)
 	const auto* State=GetPlayerState<AHALPlayerState>();
 	if(!ASC||!State||!State->AreVehicleAbilitiesReady(this)) { return false; }
 	if(SideShift->UsesPrimary()) { return SideShift->Request(SkillSide(Request),Request.bHandbrake); }
+	if (HookThrow->IsPrimaryFor(*ASC)) { return HookThrow->RequestCast(); }
 	if (UHALBatarangAbility::ConfigFor(this))
 	{
 		if (ActiveBatarang && ActiveBatarang->GetState().Phase != EHALDartPhase::Pinned) { return false; }

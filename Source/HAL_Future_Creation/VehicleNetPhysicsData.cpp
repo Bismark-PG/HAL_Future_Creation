@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "VehicleNetPhysicsData.h"
+#include "HALVehiclePressAim.h"
 #include "ArcadeVehicleMovementComponent.h"
 
 #include "Serialization/Archive.h"
@@ -13,18 +14,31 @@ namespace
 
 void FVehicleLaunchRequest::CapturePressYaw(const FVector& Forward)
 {
-	PressedYawCentidegrees = Forward.SizeSquared2D() >= MinAimProjectionSquared
+	PressedYawCentidegrees = HALVehicleAim::EncodeYaw(Forward);
+}
+
+int16 HALVehicleAim::EncodeYaw(const FVector& Forward)
+{
+	return Forward.SizeSquared2D() >= MinAimProjectionSquared
 		? int16(FMath::RoundToInt(Forward.Rotation().Yaw * 100.)) : MIN_int16;
 }
 
 double FVehicleLaunchRequest::ValidatePressYaw(const FVector& Forward, const FVector& AngularVelocityRad,
 	int32 AuthorityFrame, double PhysicsStepSeconds, double PingMilliseconds) const
 {
-	if (FMath::Abs(int32(PressedYawCentidegrees)) > 18000 || ServerPhysicsFrame <= 0 || AuthorityFrame < 0
+	// The ball request names the scheduled recoil, one step after the sampled press.
+	const int32 PressFrame = ServerPhysicsFrame > 0 ? ServerPhysicsFrame - 1 : INDEX_NONE;
+	return HALVehicleAim::ValidateYaw(PressedYawCentidegrees, PressFrame, Forward, AngularVelocityRad, AuthorityFrame,
+		PhysicsStepSeconds, PingMilliseconds);
+}
+
+double HALVehicleAim::ValidateYaw(int16 PressedYawCentidegrees, int32 PressFrame, const FVector& Forward,
+	const FVector& AngularVelocityRad, int32 AuthorityFrame, double PhysicsStepSeconds, double PingMilliseconds)
+{
+	if (FMath::Abs(int32(PressedYawCentidegrees)) > 18000 || PressFrame < 0 || AuthorityFrame < 0
 		|| !(PhysicsStepSeconds > 0.) || Forward.SizeSquared2D() < MinAimProjectionSquared) { return 0.; }
 
-	// The request names the scheduled recoil frame, one physics step after the sampled press.
-	const double FrameTime = (double(ServerPhysicsFrame) - 1. - AuthorityFrame) * PhysicsStepSeconds;
+	const double FrameTime = (double(PressFrame) - AuthorityFrame) * PhysicsStepSeconds;
 	// Allow the ordinary physics prediction lead (8 fixed steps) and measured one-way transit, up to 200 ms.
 	const double MaxSkewSeconds = FMath::Min(.2, 8. * PhysicsStepSeconds + FMath::Max(0., PingMilliseconds) * .0005);
 	if (FMath::Abs(FrameTime) > MaxSkewSeconds) { return 0.; }

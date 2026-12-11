@@ -17,6 +17,11 @@ struct HAL_FUTURE_CREATION_API FHALHookRules
 	UPROPERTY(EditAnywhere,Category="Hook",meta=(ClampMin="200",ClampMax="10000",Units="cm/s")) float OutboundSpeed=2500;
 	UPROPERTY(EditAnywhere,Category="Hook",meta=(ClampMin="500",ClampMax="15000",Units="cm/s")) float ReturnSpeed=5000;
 	UPROPERTY(EditAnywhere,Category="Hook",meta=(ClampMin="5",ClampMax="80",Units="cm")) float HitRadius=28;
+	/** Additional horizontal reach of the hook bend, measured beyond Hit Radius on each side. */
+	UPROPERTY(EditAnywhere,Category="Hook",meta=(ClampMin="0",ClampMax="150",Units="cm")) float LeftReachExtension=0;
+	UPROPERTY(EditAnywhere,Category="Hook",meta=(ClampMin="0",ClampMax="150",Units="cm")) float RightReachExtension=0;
+	/** Maximum correction to either side of the validated press bearing. Zero disables cast assistance. */
+	UPROPERTY(EditAnywhere,Category="Hook",meta=(ClampMin="0",ClampMax="45",Units="Degrees")) float AimAssistHalfAngle=10;
 	/** Collision-root local offset. Keep the start clear of the vehicle's own visual mesh. */
 	UPROPERTY(EditAnywhere,Category="Hook") FVector OutletOffset=FVector(170,0,45);
 	UPROPERTY(EditAnywhere,Category="Input",meta=(ClampMin="0.2",ClampMax="3",Units="s")) float ChoiceSeconds=1.2f;

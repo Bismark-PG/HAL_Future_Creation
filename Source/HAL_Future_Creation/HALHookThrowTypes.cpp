@@ -9,6 +9,7 @@ bool FHALHookRules::IsValid() const
 {
 	return HookFiniteRange(Range,200,4000)&&HookFiniteRange(OutboundSpeed,200,10000)&&HookFiniteRange(ReturnSpeed,500,15000)
 		&&HookFiniteRange(HitRadius,5,80)&&!OutletOffset.ContainsNaN()&&OutletOffset.GetAbsMax()<=1500
+		&&HookFiniteRange(LeftReachExtension,0,150)&&HookFiniteRange(RightReachExtension,0,150)&&HookFiniteRange(AimAssistHalfAngle,0,45)
 		&&HookFiniteRange(ChoiceSeconds,.2,3)&&HookFiniteRange(DirectionThreshold,.1,.9)
 		&&HookFiniteRange(SwingSeconds,.1,1.5)&&HookFiniteRange(SwingAngle,1,80)&&HookFiniteRange(SwingArcLength,20,1500)
 		&&HookFiniteRange(SwingAccelerationPower,1.2,4)&&HookFiniteRange(SwingMaximumAcceleration,1000,50000)

@@ -10,7 +10,6 @@
 #include "HALGameFlowPermissions.h"
 #include "ArcadeVehicleMovementComponent.h"
 #include "TestVehiclePawn.h"
-#include "BasicBallActor.h"
 #include "VehicleRecoveryComponent.h"
 #include "VehicleHealthComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -18,9 +17,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "GameFramework/GameStateBase.h"
 #include "GameFramework/PlayerController.h"
-#include "EngineUtils.h"
 #include "Net/UnrealNetwork.h"
-#include "DrawDebugHelpers.h"
 #include "HAL/IConsoleManager.h"
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
@@ -67,6 +64,10 @@ bool AHALHookThrow::Start(const UHALHookThrowConfig& C)
 	State.Forward=V->GetActorForwardVector().GetSafeNormal2D();
 	if(State.Forward.IsNearlyZero()) { return false; }
 	State.Point=Outlet(); PreviousTip=State.Point;
+	const double PressYaw = V->FindComponentByClass<UHALHookComponent>()->GetPressYawOffset();
+	const FVector Bearing = State.Forward.RotateAngleAxis(PressYaw, FVector::UpVector);
+	State.Forward = ResolveCastDirection(State.Point, Bearing);
+	UE_CLOG(HookLog.GetValueOnGameThread(), LogTemp, Log, TEXT("Hook bearing press=%.2f cast=%.2f"), Bearing.Rotation().Yaw, State.Forward.Rotation().Yaw);
 	auto Context=CasterASC->MakeEffectContext(); Context.AddSourceObject(this);
 	FGameplayEffectSpec Spec(GetDefault<UHALHookCastingEffect>(),Context,1); Spec.SetDuration(Rules.MaximumSeconds(),true);
 	CastingEffect=CasterASC->ApplyGameplayEffectSpecToSelf(Spec);
@@ -118,37 +119,20 @@ bool AHALHookThrow::IsInterrupted() const
 void AHALHookThrow::CasterStun(FGameplayTag,int32 Count) { if(Count>0) { Interrupt(false); } }
 void AHALHookThrow::Sweep(const FVector& From,const FVector& To)
 {
-	FCollisionQueryParams Q(SCENE_QUERY_STAT(HookOutbound),false,GetOwner());
-	for(TActorIterator<ABasicBallActor> It(GetWorld());It;++It) { Q.AddIgnoredActor(*It); }
-	for(TActorIterator<ATestVehiclePawn> It(GetWorld());It;++It) { if(!It->CanReceiveSkillEffects()) { Q.AddIgnoredActor(*It); } }
-	for(int32 Retry=0;Retry<16;++Retry)
+	FHitResult Hit;
+	if (!FirstHeadContact(From, To, State.Forward, Hit)) { return; }
+	auto* Vehicle = Cast<ATestVehiclePawn>(Hit.GetActor());
+	if (Vehicle && Capture(*Vehicle, Hit.ImpactPoint))
 	{
-		TArray<FHitResult> Hits;
-		GetWorld()->SweepMultiByObjectType(Hits,From,To,FQuat::Identity,FCollisionObjectQueryParams::AllObjects,FCollisionShape::MakeSphere(Rules.HitRadius),Q);
-		bool Retried=false;
-		for(const auto& H:Hits)
+		if (FX.bEnabled && FX.CaptureSparks.System && FX.CaptureSparks.Count > 0)
 		{
-			auto* B=H.GetComponent(); if(!B) { continue; }
-			if(auto* V=Cast<ATestVehiclePawn>(H.GetActor()))
-			{
-				if(B!=V->GetRootComponent()) { Q.AddIgnoredComponent(B); Retried=true; break; }
-				if(!Capture(*V,H.ImpactPoint)) { State.Point=H.Location; Return(false); }
-				else if(FX.bEnabled && FX.CaptureSparks.System && FX.CaptureSparks.Count>0)
-				{
-					// Location is the swept sphere centre; ImpactPoint is on the struck surface.
-					const FVector Normal=H.ImpactNormal.GetSafeNormal(UE_SMALL_NUMBER,-State.Forward);
-					MulticastCaptureSparks(H.ImpactPoint,Normal,FX.CaptureSparks);
-				}
-				return;
-			}
-			if(B->IsPhysicsCollisionEnabled()&&(B->GetCollisionResponseToChannel(ECC_Pawn)==ECR_Block||B->GetCollisionResponseToChannel(ECC_PhysicsBody)==ECR_Block))
-			{ State.Point=H.Location; State.PhaseTime=ServerTime(); State.Phase=EHALHookPhase::Returning; PublishState(true); return; }
-			Q.AddIgnoredComponent(B); Retried=true; break;
+			const FVector Normal = Hit.ImpactNormal.GetSafeNormal(UE_SMALL_NUMBER, -State.Forward);
+			MulticastCaptureSparks(Hit.ImpactPoint, Normal, FX.CaptureSparks);
 		}
-		if(!Retried) { return; }
+		return;
 	}
-	// Bound malformed overlapping scene queries; never continue through an unresolved blocker.
-	State.Point=From; State.Phase=EHALHookPhase::Returning; State.PhaseTime=ServerTime(); PublishState(true);
+	State.Point = Hit.Location;
+	Return(false);
 }
 bool AHALHookThrow::Capture(ATestVehiclePawn& V,const FVector& Point)
 {
@@ -291,7 +275,7 @@ void AHALHookThrow::Tick(float Delta)
 			}
 		}
 		if((State.Phase==EHALHookPhase::Returning||State.Phase==EHALHookPhase::Interrupted)&&FVector::Distance(TipAt(Now),Outlet())<1) { Destroy(); return; }
-		if(Rules.bDrawBounds) { DrawDebugSphere(GetWorld(),TipAt(Now),Rules.HitRadius,12,FColor::Cyan,false,0); }
+		if(Rules.bDrawBounds && State.Phase==EHALHookPhase::Outbound) { DrawHeadBounds(TipAt(Now)); }
 	}
 	if(State.Phase==EHALHookPhase::Choosing)
 	{ if(auto* V=Cast<ATestVehiclePawn>(GetOwner())) { V->PollHookSelection(); } }
@@ -409,7 +393,8 @@ void AHALHookThrow::UpdateVisual()
 		Metal->SetScalarParameterValue(TEXT("GlintPower"),FX.GlintPower); Metal->SetScalarParameterValue(TEXT("ContourStrength"),FX.ContourStrength);
 	}
 	const double Now=ServerTime(); const FVector S=Outlet(),E=TipAt(Now); TArray<FTransform> Poses;
-	const FQuat Facing=FRotationMatrix::MakeFromX((E-S).GetSafeNormal()).ToQuat();
+	const FVector HeadForward = State.Phase == EHALHookPhase::Outbound ? State.Forward : (E-S).GetSafeNormal();
+	const FQuat Facing=FRotationMatrix::MakeFromX(HeadForward).ToQuat();
 	const float Enter=FMath::SmoothStep(0.f,FX.EnterSeconds,float(Now-State.StartTime));
 	const float HeadScale=FX.HookScale*Enter;
 	const FTransform Head(Facing,E,FVector(HeadScale));

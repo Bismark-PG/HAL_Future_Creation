@@ -4,22 +4,29 @@
 
 正式车型 Car10 使用 `DA_Ability_HookThrow`。服务器确认钩中后，出钩玩家的车身下方出现转向提示。键盘显示当前绑定的左右键，默认是 A、D。手柄显示带左右箭头的左摇杆。玩家可以在 1.2 秒的选向窗口内切换设备。服务器接受一个方向后，该侧短暂变成琥珀色。超时、受控中断或离开车辆时，提示消失。
 
-| 正式 DA 参数 | 调整前 | 当前值 |
+| 本次出钩调校 | 调整前 | 当前值 |
+|---|---:|---:|
+| 从出钩口起算的射程 Range | 34 m | 40 m |
+| 出钩／收钩速度 | 34／68 m/s | 50／68 m/s |
+| 横向判定追加 Left Reach Extension／Right Reach Extension | 0／0 cm | 11／41 cm |
+| 单侧瞄准修正上限 Aim Assist Half Angle | 0° | 10° |
+
+| 此前已完成的钩头与甩动调校 | 初版 | 当前值 |
 |---|---:|---:|
 | 钩头显示倍率 Hook Scale | 2.12 | 2.90 |
 | 命中半径 Hit Radius | 28 cm | 46 cm |
-| 从出钩口起算的射程 Range | 25 m | 34 m |
-| 出钩／收钩速度 | 25／50 m/s | 34／68 m/s |
 | 带链甩动时间 | 0.30 s | 0.32 s |
 | 最大扫角／弧长 | 30°／2.5 m | 50°／4.5 m |
 | 甩动最大加速度 | 200 m/s² | 280 m/s² |
 | 末段水平速度上限 | 18 m/s | 30 m/s |
 
-满射程出钩用时约 1 秒。近处抓取时，最大扫角限制甩动距离。目标足够远且沿途开阔时可以甩满弧长。实际脱钩速度取决于已经获得的动量与沿途碰撞，最低上抛速度为 2.5 m/s。
+满射程出钩约 0.8 秒。钩头从中心向左可触及 57 cm，向右可触及 87 cm，高度和前后厚度按 46 cm 半径判断。出钩、撞墙与调试轮廓使用同一判定。近处抓取时，最大扫角限制甩动距离。目标足够远且沿途开阔时可以甩满弧长。实际脱钩速度取决于已经获得的动量与沿途碰撞，最低上抛速度为 2.5 m/s。
+
+在正式技能 DA 中搜索 `Aim Assist Half Angle` 即可调整辅助。数值表示车头每侧的角度，范围 0～45°，设为 0 可关闭。Host 校验玩家按键时的车头，使用当时可见、处于角度范围内的车辆及其速度估算交会位置。多人同时符合条件时优先选需要修正角度最小的车，其次选交会距离较短的车。钩头射出后沿确定的直线前进，目标可以变向躲开，先遇到的实体墙会挡钩。
 
 ## 已确认规则
 
-车辆原地制动、向实际车头方向出钩；命中位置开始带链甩动，不把目标先拉近。出钩、选择方向、甩动和正常收钩期间禁止驾驶、漂移、主动击球、再次放技能与自救。驻车用有限制动力，不钉死世界坐标，仍可被普通外力推开。眩晕、自救执行中、腾空或翻覆不能发动。
+车辆原地制动，以按键时的实际车头为瞄准基准出钩。命中后从接触位置开始带链甩动。出钩、选择方向、甩动和正常收钩期间禁止驾驶、漂移、主动击球、再次放技能与自救。驻车用有限制动力，仍可被普通外力推开。眩晕、自救执行中、腾空或翻覆不能发动。
 
 钩子只捕获第一辆有效车辆，普通墙／实体阻挡体阻断；球与触发区域不被抓取，返回途中没有攻击检测。同一目标同时只有一个服务器抓取归属。命中后目标获得本技能独立来源的通用 `State.Stun`，**按用户最终更正，立即掉球**；没有保球特例。抗冲击不自动免疫抓取、眩晕或技能投掷。钩中／投掷本身不扣血。
 
@@ -61,7 +68,7 @@
 
 ## BP／DA 配置
 
-资源由原生编辑器工具创建；BP 仍按 AGENTS.md 第8.3节由团队人工接线。车型未在需求中指定，本轮不擅自替换任何车型主技能。
+正式 Car10 的车辆定义 `DA_Vehicle_Car_10` 已授予 `GA_HookThrow`，该技能读取 `DA_Ability_HookThrow`。日常调参只需打开第 1 步的 DA。第 2～4 步说明其他车辆需要挂载这项技能时的配置。
 
 1. Content Browser 打开 `/Game/Data/Abilities/DA_Ability_HookThrow`，类型应为 **HALHookThrowConfig**；所有玩法和表现调参都在这份 DA。
 2. 在 `/Game/Blueprints/GA` 新建 Blueprint Class，All Classes 搜索父类 **HALHookThrowAbility**，命名 `GA_HookThrow`。Class Defaults → **Hook Throw → Skill Config** 选择上述 DA，Compile／Save。Event Graph 保持空；不用另建 GE。
@@ -80,6 +87,8 @@
 | Gameplay → Hook | Range | 1500 cm | 最大出钩距离 |
 | Gameplay → Hook | Outbound Speed／Return Speed | 2500／5000 cm/s | 出钩和收钩速度 |
 | Gameplay → Hook | Hit Radius | 28 cm | 权威扫掠半径，与视觉尺寸独立 |
+| Gameplay → Hook | Left Reach Extension／Right Reach Extension | 0／0 cm | 各自在基础半径之外追加的横向距离，可调 0～150 cm |
+| Gameplay → Hook | Aim Assist Half Angle | 10° | 单侧搜索和发射修正上限，可调 0～45° |
 | Gameplay → Hook | Outlet Offset | (170,0,45) cm | 物理根局部出钩位置；X前、Y右、Z上 |
 | Gameplay → Input | Choice Seconds／Direction Threshold | 1.2 s／0.35 | 方向窗口与中立阈值 |
 | Gameplay → Swing | Swing Seconds | 0.3 s | 带链甩动时长，0.1～1.5 s |
@@ -108,7 +117,7 @@
 
 **2026-11-18 美术调参。** 当前 DA 的链环与钩头共用 `M_HookThrow_ToonMetal`。生产 DA 的光向为 (0.20, -0.95, 0.25)，暗部／亮部分界为 0.12／0.69。暗钢蓝、中间钢色和冷银高光随曲面朝向分布，反光带随观察方向变化；表中 Metal 一行记录本次保存的调色值。链环交错角与钩头的末端连接由原组件计算。真人调试建议在普通比赛镜头下分别顺着屏幕横向、纵向出钩，重点看环孔、钩尖和目标轮廓能否分开。
 
-火花复用 Car03 的卡通接触 Niagara，钩子通过自己的技能 DA 调参。服务器扫中有效车辆并成功抓取后，将球形扫掠的实际表面接触点、法线和这一次的表现参数发给各端。火花留在命中时的世界位置，车辆甩动或中断后可自行消散。出钩落空、碰墙、收钩和抓取被拒绝都不触发。新 System 要复用本页的调参，应实现 `User.BurstCount`、`User.SizeMin/Max`、`User.LifetimeMin/Max`、`User.VelocityMin/Max`、`User.SparkColor` 和 `User.Gravity`，采用本地空间、沿局部 Z 外喷的单次爆发。
+火花复用 Car03 的卡通接触 Niagara，钩子通过自己的技能 DA 调参。服务器扫中有效车辆并成功抓取后，将钩头扫掠的实际表面接触点、法线和这一次的表现参数发给各端。火花留在命中时的世界位置，车辆甩动或中断后可自行消散。出钩落空、碰墙、收钩和抓取被拒绝都不触发。新 System 要复用本页的调参，应实现 `User.BurstCount`、`User.SizeMin/Max`、`User.LifetimeMin/Max`、`User.VelocityMin/Max`、`User.SparkColor` 和 `User.Gravity`，采用本地空间、沿局部 Z 外喷的单次爆发。
 
 编辑器与运行时范围一致：Range 200～4000 cm；Outbound Speed 200～10000、Return Speed 500～15000 cm/s；Hit Radius 5～80 cm；Choice Seconds 0.2～3 s；Horizontal Speed 100～6000、Upward Speed 0～1500 cm/s；Cooldown 0～120 s。驻车 Damping 1～80、Capture Stiffness 0～300、Maximum Acceleration 100～50000 cm/s²。Link Pitch 8～80 cm，两个 Scale 0.3～4，Maximum Links 16～512；Sag 0～80、Wobble 0～30 cm，Wobble Frequency 0～20 Hz。三档颜色 RGB 0～4；Tone Softness 0.02～0.4，Glint Strength 0～2，Glint Power 2～80。先调投掷速度与方向窗口，再调整粗细／颜色，最后调整链节密度，避免同时改动多项而无法定位原因。
 

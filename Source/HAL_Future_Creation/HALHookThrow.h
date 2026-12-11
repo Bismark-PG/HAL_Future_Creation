@@ -69,6 +69,10 @@ private:
 	void ClearCaster();
 	void Cleanup();
 	void Sweep(const FVector& From,const FVector& To);
+	FVector ResolveCastDirection(const FVector& Origin, const FVector& Bearing) const;
+	bool FirstHeadContact(const FVector& From, const FVector& To, const FVector& Forward, FHitResult& OutHit,
+		const AActor* IgnoredTarget = nullptr) const;
+	void DrawHeadBounds(const FVector& Tip) const;
 	void CasterStun(FGameplayTag Tag,int32 Count);
 	void UpdateVisual();
 	void RefreshDirectionPrompt(double Now);
