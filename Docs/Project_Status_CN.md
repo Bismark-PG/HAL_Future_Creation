@@ -1,5 +1,12 @@
 # HAL Future Creation：项目状态与接续入口
 
+**2026-12-11　选车日语技能说明。** 选车主卡片在技能名下直接显示当前车型的日语说明，打开「スキル詳細」可看到同一条文案。两处读取正式车辆目录中的 `Primary Skill Description`。Car01 和 Car11 的文案可以独立编辑。[编辑位置](Networking/RoomView_Vehicle_Skill_Card_CN.md#编辑选车技能说明)
+
+- 已逐项核对 12 辆车的实际授予技能和已保存的日语说明，正式选车相关的三个蓝图编译通过。
+- UE 5.8.3 Editor 与 Win64 Development Game 构建通过。车辆目录和房间界面的两项回归通过。
+- 练习房 Host 与 Client 各轮选 12 辆车，主卡片直接显示对应说明，快速开关详情后两处文字均正确。
+- 已核对 Car03 主机 1080p、客户端 720p 的选车画面，技能名下方的日语正文完整可见。
+
 **2026-12-10　四车技能平衡。** Car07 横移与漂移换线期间携球随车。Car05 聚风跟随车头，正式龙卷风半径和高度各增 40%，移速提高到 11.2 m/s。Car06 追捕半径 16 m，通缉值每秒增加 45，圈内对手加速与限速降低 15%。Car09 水炮每次命中给一次地面轻冲击，只补足沿水流方向的推速。[Car07 换线](Combat/Car07_Extreme_LaneChange_CN_v0.1.md) · [Car05 龙卷风](Combat/Car05_Tornado_CN_v0.1.md) · [Car06 追捕](Combat/Car06_Police_Pursuit_CN_v0.1.md) · [Car09 水炮](Combat/Car09_Water_Cannon_CN.md)
 
 - UE 5.8.3 Editor 编译及 24 项回归通过。警笛重叠、离圈和结束时的减速清理通过。

@@ -60,14 +60,15 @@ Editor 通过工程统一入口 `BuildAndLaunch.cmd -NoLaunch -NoPopup` 增量�
 & 'D:/Program Files/Epic Games/UE_5.8/Engine/Build/BatchFiles/Build.bat' HAL_Future_Creation Win64 Development '-Project=D:/HAL_Future_Creation/HAL_Future_Creation.uproject' -WaitMutex -NoHotReload -NoLiveCoding '-Log=D:/HAL_Future_Creation/Saved/VehiclePortraitClarity/Release/GameUBT.log'
 ```
 
-## 给每辆车加主技能卡
+## 编辑选车技能说明
 
-车辆目录的 `Icon` 供选车静态预览和参赛者列表使用。技能纹理已可单独使用，按当前选车自动切换技能名、图标和简介仍需独立的展示字段。[目录结构](../../Source/HAL_Future_Creation/HALVehicleCatalog.h) · [车型与技能图标对照](../Presentation/Vehicle_Skill_Icons_CN.md)
+打开 `/Game/Data/Gameflow/DA_VehicleCatalog_Default`，展开 `Vehicles`，按 `Vehicle Id` 找到车型，在 `Display → Skill → Primary Skill Description` 填写玩家能读懂的一到两句短日语。Car01 和 Car11 各有独立条目，即使技能同名也可以分别改文案。[目录结构](../../Source/HAL_Future_Creation/HALVehicleCatalog.h)
 
-| 谁来做 | 操作 |
+| 字段 | 玩家在哪里看到 |
 |---|---|
-| 程序 · 待开发 | 新增可拆分的 `FHALPrimarySkillDisplay`，含 `Name`（文本）、`Icon`（Texture2D 软引用）、`Summary`（多行文本）。在目录条目 `FHALVehicleCatalogEntry` 加可选的 `PrimarySkill`，在 `FHALVehicleDisplayView` 暴露同名只读字段，并在 `GetRoomView()` 组装每辆车时复制该字段。原生回退和自定义 WBP 都从同一份视图取值。 |
-| 策划／美术 · 字段上线后 | 打开同一目录，找到对应 `VehicleId → Primary Skill`，填入技能名、图标、一句话简介。例如 `Car_03` 可填「战斗陀螺」和「旋转时撞开接触的车辆，碰到球时把球高速甩出。」这里管理展示资料，实际授予哪个技能仍由玩法配置决定。 |
-| UI · 接在现有 `ApplyView` | 新增两个 Text 和一个 Image。遍历 `Vehicles`，用 Name 相等节点比对条目的 `Vehicle Id` 与 `Selected Vehicle Id`。命中后拆开 `Primary Skill`，两个文本接 `Set Text`，图标接 `Set Brush from Soft Texture`，随后结束遍历。 |
+| `Primary Skill Name` | 选车界面的技能名称和详情弹窗的标题 |
+| `Skill Icon` | 选车界面的技能图标 |
+| `Primary Skill Description` | 选车主卡片上技能名下方的正文，以及「スキル詳細」弹窗正文 |
+| `Primary Skill Input Hint` | 选定车型后在练习房显示的补充操作提示 |
 
-**验收**　连续切换两辆车，车名、3D 模型和技能卡应对应同一个 ID。切到未填资料的车时清空旧文案并隐藏技能卡，单独缺图时显示占位图。若自写异步加载回调，回填图标前再核对当前 ID，避免慢一拍的旧图覆盖新车。
+详情弹窗 `WBP_GF_SkillDetails` 的父类从 `UserWidget` 改为 `HALVehicleSkillDetailsWidget`。主卡片和弹窗都按本机选中的车型读取简介，正文自动换行。改完目录后，切换车型即可在技能名下看到新文案，也可以打开「スキル詳細」对照。技能的实际行为与调参由车型授予的技能及其配置决定。[车型与技能图标对照](../Presentation/Vehicle_Skill_Icons_CN.md)

@@ -45,7 +45,8 @@ private:
 	bool IsRoomChild(const UUserWidget* Child) const;
 	void ApplyRoomPresentation(const FHALRoomView& View);
 	void DeliverRoomView(const FHALRoomView& View);
-	void UpdateSelectionPreviewDetail(const FHALRoomView& View);
+	void UpdateSelectionPresentation(const FHALRoomView& View);
+	void OnSkillDetailsVisibilityChanged(ESlateVisibility NewVisibility);
 	void SetFullDetailPreviewMesh(class USkeletalMeshComponent* Mesh);
 	void HideResultsSiblings();
 	void RestoreResultsSiblings();
@@ -68,6 +69,8 @@ private:
 	UPROPERTY(Transient) TMap<EHALRoomScreen, TObjectPtr<UUserWidget>> RoomScreens;
 	UPROPERTY(Transient) TObjectPtr<UUserWidget> LocalMenuScreen;
 	UPROPERTY(Transient) TObjectPtr<UUserWidget> ActiveRoomScreen;
+	UPROPERTY(Transient) TObjectPtr<class UTextBlock> SelectionSkillSummary;
+	UPROPERTY(Transient) TObjectPtr<class UHALVehicleSkillDetailsWidget> SkillDetailsPopup;
 	TWeakObjectPtr<class USkeletalMeshComponent> FullDetailPreviewMesh;
 	UPROPERTY(Transient) TObjectPtr<class UHALGameFlowScreenWidget> MatchFlowScreen;
 	UPROPERTY(Transient) TMap<TObjectPtr<UWidget>,ESlateVisibility> ResultsHiddenSiblings;

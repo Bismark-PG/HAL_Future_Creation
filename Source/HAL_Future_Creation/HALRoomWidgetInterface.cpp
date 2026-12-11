@@ -10,6 +10,7 @@
 #include "HALMatchGameState.h"
 #include "HALRoomComponent.h"
 #include "HALVehicleCatalog.h"
+#include "HALVehicleSkillDetailsWidget.h"
 #include "HALPracticeRoomGameMode.h"
 #include "HALAbilitySystemComponent.h"
 #include "HALHealthAttributeSet.h"
@@ -21,6 +22,7 @@
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/TextBlock.h"
 #include "Components/WidgetSwitcher.h"
 #include "ContentStreaming.h"
 #include "UObject/UnrealType.h"
@@ -29,6 +31,13 @@ namespace
 {
 	const UHALRoomComponent* ScreenRoom(const UUserWidget* W)
 	{ const auto* S=W->GetWorld()?W->GetWorld()->GetGameState<AHALMatchGameState>():nullptr; return S?S->GetRoom():nullptr; }
+
+	const FHALVehicleCatalogEntry* FindSelectedCatalogEntry(const FHALRoomView& View)
+	{
+		if (!View.LoadedCatalog || UHALPracticeRoomWidget::ResolvePresentation(View).Screen != EHALRoomScreen::Selection) { return nullptr; }
+		return View.LoadedCatalog->Vehicles.FindByPredicate(
+			[&View](const FHALVehicleCatalogEntry& Vehicle){ return Vehicle.VehicleId == View.SelectedVehicleId; });
+	}
 }
 bool UHALPracticeRoomWidget::CanCancel() const
 {
@@ -230,26 +239,36 @@ void UHALPracticeRoomWidget::DeliverRoomView(const FHALRoomView& View)
 		DrivingOptionMenu->SetVisibility(View.bMenuVisible ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
 		if (View.bMenuVisible) { SetMenuFocusTarget(DrivingMenuResumeButton); }
 	}
-	UpdateSelectionPreviewDetail(View);
+	UpdateSelectionPresentation(View);
 }
-void UHALPracticeRoomWidget::UpdateSelectionPreviewDetail(const FHALRoomView& View)
+void UHALPracticeRoomWidget::UpdateSelectionPresentation(const FHALRoomView& View)
 {
-	USkeletalMeshComponent* Mesh=nullptr;
-	if (View.LoadedCatalog && ResolvePresentation(View).Screen==EHALRoomScreen::Selection)
+	const FHALVehicleCatalogEntry* Entry = FindSelectedCatalogEntry(View);
+	const FText& Summary = Entry ? Entry->PrimarySkillDescription : FText::GetEmpty();
+	if (SelectionSkillSummary && !SelectionSkillSummary->GetText().IdenticalTo(Summary))
 	{
-		const auto* Entry=View.LoadedCatalog->Vehicles.FindByPredicate(
-			[&View](const FHALVehicleCatalogEntry& Vehicle){ return Vehicle.VehicleId==View.SelectedVehicleId; });
-		if (Entry && Entry->bFullDetailSelectionPreview)
-		{
-			// The designer room owns its preview in the selection child and applies the mesh in ReceiveRoomView.
-			UWidget* Selection=RoomScreens.FindRef(EHALRoomScreen::Selection).Get();
-			if (!Selection) { Selection=GetWidgetFromName(TEXT("VehicleSelectionWidget")); }
-			const auto* Property=Selection ? FindFProperty<FObjectPropertyBase>(Selection->GetClass(),TEXT("PreviewActor")) : nullptr;
-			const auto* Preview=Property ? Cast<AActor>(Property->GetObjectPropertyValue_InContainer(Selection)) : nullptr;
-			if (IsValid(Preview)) { Mesh=Preview->FindComponentByClass<USkeletalMeshComponent>(); }
-		}
+		SelectionSkillSummary->SetText(Summary);
+	}
+	if (SkillDetailsPopup) { SkillDetailsPopup->SetSelectedVehicle(Entry); }
+	USkeletalMeshComponent* Mesh=nullptr;
+	if (Entry && Entry->bFullDetailSelectionPreview)
+	{
+		// The designer room owns its preview in the selection child and applies the mesh in ReceiveRoomView.
+		UWidget* Selection=RoomScreens.FindRef(EHALRoomScreen::Selection).Get();
+		if (!Selection) { Selection=GetWidgetFromName(TEXT("VehicleSelectionWidget")); }
+		const auto* Property=Selection ? FindFProperty<FObjectPropertyBase>(Selection->GetClass(),TEXT("PreviewActor")) : nullptr;
+		const auto* Preview=Property ? Cast<AActor>(Property->GetObjectPropertyValue_InContainer(Selection)) : nullptr;
+		if (IsValid(Preview)) { Mesh=Preview->FindComponentByClass<USkeletalMeshComponent>(); }
 	}
 	SetFullDetailPreviewMesh(Mesh);
+}
+void UHALPracticeRoomWidget::OnSkillDetailsVisibilityChanged(ESlateVisibility NewVisibility)
+{
+	if (SkillDetailsPopup && NewVisibility != ESlateVisibility::Hidden && NewVisibility != ESlateVisibility::Collapsed)
+	{
+		// The popup can open between replication and the next published update of the main card.
+		SkillDetailsPopup->SetSelectedVehicle(FindSelectedCatalogEntry(GetRoomView()));
+	}
 }
 void UHALPracticeRoomWidget::SetFullDetailPreviewMesh(USkeletalMeshComponent* Mesh)
 {
@@ -401,6 +420,12 @@ void UHALPracticeRoomWidget::ApplyRoomPresentation(const FHALRoomView& View)
 }
 void UHALPracticeRoomWidget::ClearRoomScreens()
 {
+	SelectionSkillSummary = nullptr;
+	if (SkillDetailsPopup)
+	{
+		SkillDetailsPopup->OnNativeVisibilityChanged.RemoveAll(this);
+		SkillDetailsPopup = nullptr;
+	}
 	SetFullDetailPreviewMesh(nullptr);
 	RestoreResultsSiblings();
 	if (ActiveRoomScreen)
@@ -412,8 +437,21 @@ void UHALPracticeRoomWidget::ClearRoomScreens()
 void UHALPracticeRoomWidget::RegisterDesignerScreens()
 {
 	if (!WidgetTree) { return; }
+	if (const auto* Selection = Cast<UUserWidget>(GetWidgetFromName(TEXT("VehicleSelectionWidget"))))
+	{
+		SelectionSkillSummary = Cast<UTextBlock>(Selection->GetWidgetFromName(TEXT("SkillSummaryText")));
+	}
 	WidgetTree->ForEachWidget([&](UWidget* Widget)
 	{
+		if (auto* Details = Cast<UHALVehicleSkillDetailsWidget>(Widget))
+		{
+			if (!SkillDetailsPopup)
+			{
+				SkillDetailsPopup = Details;
+				Details->OnNativeVisibilityChanged.AddUObject(this, &ThisClass::OnSkillDetailsVisibilityChanged);
+			}
+			return;
+		}
 		if (auto* HUD=Cast<UHALMatchHUDWidget>(Widget)) { RegisterRoomScreen(EHALRoomScreen::Match,HUD); return; }
 		auto* Child=Cast<UHALGameFlowScreenWidget>(Widget); if (!Child) { return; }
 		if (Child->bMatchFlowContainer)
