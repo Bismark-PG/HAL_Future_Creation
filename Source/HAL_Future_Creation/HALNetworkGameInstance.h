@@ -27,6 +27,7 @@ class HAL_FUTURE_CREATION_API UHALNetworkGameInstance : public UGameInstance
 
 public:
 	virtual void Init() override;
+	virtual void OnStart() override;
 	virtual void Shutdown() override;
 	virtual void LoadComplete(float LoadTime, const FString& MapName) override;
 
@@ -111,6 +112,8 @@ private:
 	void SetConnectionMessage(const FString& Message);
 	void OpenEntryAfterDisconnect();
 	void BeginTravelPresentationWithClass(TSubclassOf<UUserWidget> LoadingClass, bool bFallbackToLegacy);
+	/** Startup only: pin the configured MAP page and prepare its loading-thread frames before gameplay. */
+	bool WarmupTravelLoadingPresentation();
 	/** Normal handoff: false while the current MAP round is still fading. Forced cleanup remains immediate. */
 	bool RequestFinishTravelPresentation();
 	void TravelLoadingFinished();
@@ -153,6 +156,11 @@ private:
 	TSharedPtr<struct FHALTravelLoadingSlate> TravelMovieSlate;
 	/** Transient foreground snapshot only during a blocking section; never a saved texture asset. */
 	UPROPERTY(Transient) TObjectPtr<class UTextureRenderTarget2D> TravelLoadingForeground;
+	UPROPERTY(Transient) TObjectPtr<UUserWidget> PreparedLoadingWidget;
+	UPROPERTY(Transient) TObjectPtr<class UTextureRenderTarget2D> LoadingTextAtlasTexture;
+	TSharedPtr<SWidget> PreparedLoadingSlate;
+	TSharedPtr<struct FHALLoadingTextAtlas> LoadingTextAtlas;
+	FTSTicker::FDelegateHandle LoadingStartupTicker;
 	bool bRegisteredTravelMovie=false;
 	bool bTravelFinishRequested=false;
 	UPROPERTY(Transient) FHALRoundTravel PendingRoundTravel;

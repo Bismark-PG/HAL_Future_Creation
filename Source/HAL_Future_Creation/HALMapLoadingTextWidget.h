@@ -21,8 +21,16 @@ public:
 	float GetRevealProgress() const { return RevealProgress; }
 	/** Protected loading presentation: repeat until a normal exit has been requested. */
 	void BeginLoadingLoop();
+	/** Draw the complete word once offscreen, then reset to the unchanged entrance. Not a completed round. */
+	bool WarmupPresentation(TFunctionRef<void()> Draw);
+	/** Sample the existing animation offscreen at startup, without crediting displayed loading rounds. */
+	bool CachePlaybackFrames(TFunctionRef<void(int32,float)> DrawFrame, float FramesPerSecond=60.f);
+	float GetLoadingBodySeconds() const;
+	float GetLoadingLoopSeconds() const;
+	double GetLoadingLoopPhase() const;
+	bool IsLoadingFinishRequested() const { return bFinishRequested; }
 	bool RequestLoadingFinish();
-	void SetLoadingPlaybackSuspended(bool bSuspended);
+	void SetLoadingPlaybackSuspended(bool bSuspended, double PresentedSeconds=0.);
 	bool HasLoadingFinished() const { return !bRequestedActive || bLoadingFinished; }
 	FSimpleMulticastDelegate OnLoadingFinished;
 
@@ -83,6 +91,7 @@ private:
 	bool bResetting=false;
 	bool bLoadingLoop=false, bFinishRequested=false, bAtLoadingBoundary=false, bLoadingFinished=false, bPlaybackSuspended=false;
 	float SuspendedAnimationTime=0.f;
+	double LoadingBoundaryDeadline=0., SuspendedLoopPhase=0.;
 	FTSTicker::FDelegateHandle LoadingBoundaryTicker, LoadingResumeTicker;
 	UPROPERTY(Transient, VisibleAnywhere, Category="Map Loading") int32 CompletedLoadingCycles=0;
 };

@@ -79,6 +79,9 @@ bool UHALGameFlowScreenWidget::RequestLoadingFinish()
 	return true;
 }
 
+bool UHALGameFlowScreenWidget::WarmupLoadingPresentation(TFunctionRef<void()> Draw)
+{ auto* Text=FindLoadingText(); return Text && Text->WarmupPresentation(Draw); }
+
 void UHALGameFlowScreenWidget::SetLoadingPlaybackSuspended(bool bSuspended)
 { if (auto* Text=FindLoadingText()) { Text->SetLoadingPlaybackSuspended(bSuspended); } }
 

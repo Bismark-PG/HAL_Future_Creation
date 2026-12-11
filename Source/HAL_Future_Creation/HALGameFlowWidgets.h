@@ -36,7 +36,9 @@ public:
 	void UpdateActive(bool bActive);
 	/** Normal loading handoff. Force deactivation/destruction still cancels immediately. */
 	bool RequestLoadingFinish();
+	bool WarmupLoadingPresentation(TFunctionRef<void()> Draw);
 	void SetLoadingPlaybackSuspended(bool bSuspended);
+	UHALMapLoadingTextWidget* FindLoadingText() const;
 	FSimpleMulticastDelegate OnLoadingFinished;
 	virtual void ApplyView_Implementation(const FHALRoomView& View) override;
 	virtual void SetScreenActive_Implementation(bool bActive) override;
@@ -57,7 +59,6 @@ private:
 	void UpdateFlowScreenActive(bool bActive);
 	void BindActions();
 	void Request(EHALGameFlowUIAction Action);
-	UHALMapLoadingTextWidget* FindLoadingText() const;
 	void RefreshLoadingParts(bool bActive);
 	void LoadingLoopFinished();
 	void CommitPendingFlowScreen();

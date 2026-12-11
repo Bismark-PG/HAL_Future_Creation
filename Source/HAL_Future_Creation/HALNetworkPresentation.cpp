@@ -2,6 +2,7 @@
 #include "HALFrontEndConfig.h"
 #include "HALArcadeStyle.h"
 #include "HALGameFlowWidgets.h"
+#include "HALMapLoadingTextWidget.h"
 #include "HALMatchGameState.h"
 #include "HALRoomComponent.h"
 #include "HALPlayerState.h"
@@ -45,18 +46,42 @@
 #include "Widgets/Images/SImage.h"
 #include "Widgets/SOverlay.h"
 #include "Components/Image.h"
+#include "Components/CanvasPanelSlot.h"
+#include "Components/SizeBox.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Materials/MaterialInterface.h"
+#include "Materials/Material.h"
+#include "MaterialShared.h"
 #include "MoviePlayer.h"
 #include "RenderingThread.h"
+#include "RHICommandList.h"
+#include "UObject/StrongObjectPtr.h"
 #include "Slate/WidgetRenderer.h"
+
+/** Runtime-only samples of the saved UMG animation. Owned/pinned by the GameInstance. */
+struct FHALLoadingTextAtlas
+{
+	FSlateBrush Brush;
+	FIntPoint FrameSize,TextureSize;
+	FVector2D Anchor,Alignment,Position,LogicalSize,Scale=FVector2D(1,1);
+	int32 Columns=1,Count=0;
+	float FramesPerSecond=60.f;
+};
 
 /** Only immutable brushes cross to the loading thread; no UMG tick, bindings or UObject callbacks. */
 struct FHALTravelLoadingSlate : SCompoundWidget
 {
-	SLATE_BEGIN_ARGS(FHALTravelLoadingSlate) {} SLATE_END_ARGS()
+	SLATE_BEGIN_ARGS(FHALTravelLoadingSlate) : _Phase(0.),_Body(0.),_Period(0.),_Finish(false) {}
+		SLATE_ARGUMENT(double,Phase)
+		SLATE_ARGUMENT(double,Body)
+		SLATE_ARGUMENT(double,Period)
+		SLATE_ARGUMENT(bool,Finish)
+	SLATE_END_ARGS()
 	FSlateBrush Background, Foreground;
+	TSharedPtr<const FHALLoadingTextAtlas> Atlas;
+	double Started=0.,Phase=0.,Body=0.,Period=0.;
+	bool bFinish=false;
 	void Construct(const FArguments&,const FSlateBrush& InBackground,UTextureRenderTarget2D* InForeground)
 	{
 		Background=InBackground;
@@ -64,10 +89,32 @@ struct FHALTravelLoadingSlate : SCompoundWidget
 		Foreground.ImageSize=FVector2D(InForeground->SizeX,InForeground->SizeY);
 		ChildSlot[SNew(SImage).Image(&Background)];
 	}
+	void Construct(const FArguments& Args,const FSlateBrush& InBackground,TSharedRef<const FHALLoadingTextAtlas> InAtlas)
+	{
+		Background=InBackground; Atlas=InAtlas; Foreground=Atlas->Brush;
+		Phase=Args._Phase; Body=Args._Body; Period=Args._Period; bFinish=Args._Finish; Started=FPlatformTime::Seconds();
+		ForceVolatile(true);
+		ChildSlot[SNew(SImage).Image(&Background)];
+	}
+	double Elapsed() const { return FMath::Max(0.,FPlatformTime::Seconds()-Started); }
 	int32 OnPaint(const FPaintArgs& Args,const FGeometry& Geometry,const FSlateRect& Clip,
 		FSlateWindowElementList& Elements,int32 Layer,const FWidgetStyle& Style,bool bEnabled) const override
 	{
 		const int32 BackgroundLayer=SCompoundWidget::OnPaint(Args,Geometry,Clip,Elements,Layer,Style,bEnabled);
+		if (Atlas)
+		{
+			const double Time=Phase+Elapsed();
+			const double Cursor=FMath::Fmod(Time,Period);
+			if (Cursor>=Body || (bFinish && (Phase>=Body || Time>=Body))) { return BackgroundLayer; }
+			const int32 Frame=FMath::Clamp(FMath::RoundToInt(Cursor*Atlas->FramesPerSecond),0,Atlas->Count-1);
+			const FVector2D Origin((Frame%Atlas->Columns)*(Atlas->FrameSize.X+2)+1,(Frame/Atlas->Columns)*(Atlas->FrameSize.Y+2)+1);
+			FSlateBrush FrameBrush=Foreground;
+			FrameBrush.SetUVRegion(FBox2d(Origin/FVector2D(Atlas->TextureSize),(Origin+FVector2D(Atlas->FrameSize))/FVector2D(Atlas->TextureSize)));
+			const FVector2D Offset=Geometry.GetLocalSize()*Atlas->Anchor+Atlas->Position-Atlas->LogicalSize*Atlas->Scale*Atlas->Alignment;
+			FSlateDrawElement::MakeBox(Elements,BackgroundLayer+1,Geometry.ToPaintGeometry(FVector2f(FVector2D(Atlas->FrameSize)*Atlas->Scale),FSlateLayoutTransform(FVector2f(Offset))),
+				&FrameBrush,ESlateDrawEffect::PreMultipliedAlpha|ESlateDrawEffect::NoGamma);
+			return BackgroundLayer+1;
+		}
 		// Same composition as a Retainer: the snapshot is already gamma encoded and premultiplied.
 		FSlateDrawElement::MakeBox(Elements,BackgroundLayer+1,Geometry.ToPaintGeometry(),&Foreground,
 			ESlateDrawEffect::PreMultipliedAlpha|ESlateDrawEffect::NoGamma);
@@ -106,7 +153,11 @@ void UHALNetworkGameInstance::PauseTravelLoadingPlayback()
 
 void UHALNetworkGameInstance::ResumeTravelLoadingPlayback()
 {
-	if (auto* Screen=Cast<UHALGameFlowScreenWidget>(TravelLoadingWidget)) { Screen->SetLoadingPlaybackSuspended(false); }
+	if (auto* Screen=Cast<UHALGameFlowScreenWidget>(TravelLoadingWidget))
+	{
+		if (auto* Text=Screen->FindLoadingText())
+		{ Text->SetLoadingPlaybackSuspended(false,TravelMovieSlate && TravelMovieSlate->Atlas?TravelMovieSlate->Elapsed():0.); }
+	}
 }
 
 void UHALNetworkGameInstance::StartSeamlessLoadingMovie(UWorld* World)
@@ -128,19 +179,31 @@ void UHALNetworkGameInstance::PrepareTravelLoadingMovie()
 	if (!Material || !Material->IsUIMaterial()) { return; }
 	FVector2D Size; GetGameViewportClient()->GetViewportSize(Size);
 	if (Size.X<=0 || Size.Y<=0) { return; }
-	// Keep the existing text at its current frame while the game thread is unavailable.
-	// Capturing happens here, on the game thread; the original UMG animation is never advanced off-thread.
+	FSlateBrush Brush=Image->GetBrush(); Brush.TintColor=FSlateColor(Image->GetColorAndOpacity());
+	auto* Screen=Cast<UHALGameFlowScreenWidget>(TravelLoadingWidget);
+	auto* Text=Screen?Screen->FindLoadingText():nullptr;
+	if (LoadingTextAtlas && TravelLoadingWidget==PreparedLoadingWidget && Text && !Text->HasLoadingFinished())
+	{
+		// All resources were drawn/resolved at startup. No render-target allocation, capture or GPU wait here.
+		TravelMovieSlate=SNew(FHALTravelLoadingSlate,Brush,LoadingTextAtlas.ToSharedRef()).Phase(Text->GetLoadingLoopPhase())
+			.Body(Text->GetLoadingBodySeconds()).Period(Text->GetLoadingLoopSeconds()).Finish(Text->IsLoadingFinishRequested());
+	}
+	else
+	{
+	// Other, configurable progress pages retain their foreground snapshot.
 	const auto Visibility=Image->GetVisibility(); Image->SetVisibility(ESlateVisibility::Hidden);
 	FWidgetRenderer Renderer(true,true);
-	TravelLoadingForeground=Renderer.DrawWidget(TravelLoadingWidget->TakeWidget(),Size);
+	if (TravelLoadingForeground && TravelLoadingForeground->SizeX==FMath::RoundToInt(Size.X) && TravelLoadingForeground->SizeY==FMath::RoundToInt(Size.Y))
+	{ Renderer.DrawWidget(TravelLoadingForeground.Get(),TravelLoadingWidget->TakeWidget(),Size,0.f); }
+	else { TravelLoadingForeground=Renderer.DrawWidget(TravelLoadingWidget->TakeWidget(),Size); }
 	Image->SetVisibility(Visibility);
 	if (!TravelLoadingForeground) { return; }
-	FSlateBrush Brush=Image->GetBrush(); Brush.TintColor=FSlateColor(Image->GetColorAndOpacity());
 	TravelMovieSlate=SNew(FHALTravelLoadingSlate,Brush,TravelLoadingForeground.Get());
 	// Cache both resources on the game thread, before the loading thread reads them.
 	FSlateApplication::Get().GetRenderer()->GetResourceHandle(TravelMovieSlate->Background,FVector2f(Size),1.f);
 	FSlateApplication::Get().GetRenderer()->GetResourceHandle(TravelMovieSlate->Foreground,FVector2f(Size),1.f);
 	FlushRenderingCommands();
+	}
 	FLoadingScreenAttributes Attributes;
 	Attributes.WidgetLoadingScreen=TravelMovieSlate;
 	Attributes.bMoviesAreSkippable=false;
@@ -214,8 +277,9 @@ void UHALNetworkGameInstance::HideTravelWidgets(const FString& DestinationURL,bo
 	else if (!EntryMapPath.IsEmpty() && Target==EntryMapPath) { SelectedClass=RoomToEntryLoadingClass; }
 	if (SelectedClass==RoomToPracticeLoadingClass || SelectedClass==MatchTravelLoadingClass) { CaptureTravelRoster(); }
 	ResetMatchResources();
-	if (bMatchTravel) { BeginMatchResources(DestinationURL); }
 	EndTravelPresentation(); ReplaceVisibleWidget(nullptr); BeginTravelPresentationWithClass(SelectedClass,true);
+	// Prepare the first UI draw before this round's high-priority match request is queued.
+	if (bMatchTravel) { BeginMatchResources(DestinationURL); }
 }
 void UHALNetworkGameInstance::CaptureTravelRoster()
 {
@@ -261,13 +325,16 @@ void UHALNetworkGameInstance::BeginTravelPresentationWithClass(TSubclassOf<UUser
 	if (TravelOverlay || !GetGameViewportClient()) { return; }
 	if (LoadingClass && !LoadingClass->HasAnyClassFlags(CLASS_Abstract|CLASS_Deprecated|CLASS_NewerVersionExists))
 	{
-		// A fresh loading view belongs to the GameInstance, never to the departing Room/PlayerController.
-		TravelLoadingWidget=CreateWidget<UUserWidget>(this,LoadingClass);
+		// The startup-prepared MAP page belongs to the GameInstance and survives world travel.
+		TravelLoadingWidget=PreparedLoadingWidget && PreparedLoadingWidget->GetClass()==LoadingClass?PreparedLoadingWidget.Get():CreateWidget<UUserWidget>(this,LoadingClass);
 		if (TravelLoadingWidget)
 		{
 			UHALTravelLoadingWidget* TravelWidget=Cast<UHALTravelLoadingWidget>(TravelLoadingWidget);
 			TravelLoadingWidget->SetPlayerContext(FLocalPlayerContext());
 			TravelLoadingWidget->SetVisibility(TravelWidget?ESlateVisibility::Visible:ESlateVisibility::HitTestInvisible);
+			TravelLoadingWidget->TakeWidget();
+			if (TravelLoadingWidget==PreparedLoadingWidget)
+			{ if (auto* Screen=Cast<UHALGameFlowScreenWidget>(TravelLoadingWidget)) { Screen->UpdateActive(true); } }
 			TravelOverlay=SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
 				.Padding(0).BorderBackgroundColor(HALArcade::Ink())[TravelLoadingWidget->TakeWidget()];
 			GetGameViewportClient()->AddViewportWidgetContent(TravelOverlay.ToSharedRef(),1000);
@@ -285,6 +352,116 @@ void UHALNetworkGameInstance::BeginTravelPresentationWithClass(TSubclassOf<UUser
 		+SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)[HALArcade::Text(TEXT("Your vehicle will be ready shortly."),17,HALArcade::Muted())]];
 	GetGameViewportClient()->AddViewportWidgetContent(TravelOverlay.ToSharedRef(),1000);
 }
+void UHALNetworkGameInstance::OnStart()
+{
+	Super::OnStart();
+	if (!WarmupTravelLoadingPresentation())
+	{
+		// Some startup/PIE paths create the viewport after OnStart. This ticker exists only until that first draw.
+		LoadingStartupTicker=FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this,[this](float)
+		{ if (!WarmupTravelLoadingPresentation()) { return true; } LoadingStartupTicker.Reset(); return false; }));
+	}
+}
+
+bool UHALNetworkGameInstance::WarmupTravelLoadingPresentation()
+{
+	if (PreparedLoadingWidget || !FApp::CanEverRender() || IsRunningDedicatedServer() || !MatchTravelLoadingClass
+		|| MatchTravelLoadingClass->HasAnyClassFlags(CLASS_Abstract|CLASS_Deprecated|CLASS_NewerVersionExists)
+		|| !MatchTravelLoadingClass->IsChildOf(UHALGameFlowScreenWidget::StaticClass())) { return true; }
+	if (!FSlateApplication::IsInitialized() || !GetGameViewportClient()) { return false; }
+	FVector2D Size; GetGameViewportClient()->GetViewportSize(Size);
+	if (Size.X<=0 || Size.Y<=0) { return false; }
+	const double Started=FPlatformTime::Seconds();
+	PreparedLoadingWidget=CreateWidget<UUserWidget>(this,MatchTravelLoadingClass);
+	if (!PreparedLoadingWidget) { return true; }
+	PreparedLoadingWidget->SetPlayerContext(FLocalPlayerContext());
+	PreparedLoadingSlate=PreparedLoadingWidget->TakeWidget();
+	auto* Screen=CastChecked<UHALGameFlowScreenWidget>(PreparedLoadingWidget);
+	auto* Text=Screen->FindLoadingText();
+	if (!Text) { PreparedLoadingSlate.Reset(); PreparedLoadingWidget=nullptr; return true; }
+	Screen->UpdateActive(true);
+	Screen->WarmupLoadingPresentation([&]()
+	{
+#if WITH_EDITOR
+		// Standalone can still be compiling UI shaders. Finish only this page's UI materials, never the map's jobs.
+		TSet<UMaterialInterface*> Materials;
+		Screen->WidgetTree->ForEachWidgetAndDescendants([&](UWidget* Widget)
+		{ if (auto* Image=Cast<UImage>(Widget)) { if (auto* Material=Cast<UMaterialInterface>(Image->GetBrush().GetResourceObject()); Material && Material->IsUIMaterial()) { Materials.Add(Material); } } });
+		for (auto* Material:Materials)
+		{
+			auto* Resource=Material->GetMaterialResource(GMaxRHIShaderPlatform);
+			if (!Resource && Material->GetMaterial()) { Resource=Material->GetMaterial()->GetMaterialResource(GMaxRHIShaderPlatform); }
+			if (Resource) { Resource->FinishCompilation(); }
+		}
+#endif
+		// Full text is unclipped here, so this draw also prepares the LOADING font glyphs and UI draw state.
+		FWidgetRenderer Renderer(true,true);
+		TStrongObjectPtr<UTextureRenderTarget2D> Target(Renderer.DrawWidget(PreparedLoadingSlate.ToSharedRef(),Size));
+		FlushRenderingCommands();
+	});
+	auto* Slot=Cast<UCanvasPanelSlot>(Text->Slot);
+	auto* Root=Cast<USizeBox>(Text->GetRootWidget());
+	if (Root && Text->GetLoadingBodySeconds()>0.)
+	{
+		LoadingTextAtlas=MakeShared<FHALLoadingTextAtlas>();
+		auto& Atlas=*LoadingTextAtlas;
+		Atlas.LogicalSize=FVector2D(Root->IsWidthOverride()?Root->GetWidthOverride():Root->GetDesiredSize().X,
+			Root->IsHeightOverride()?Root->GetHeightOverride():Root->GetDesiredSize().Y);
+		// Use the actual saved layout, including Overlay/SizeBox slots. The current page centers the text.
+		const auto& ScreenGeometry=Screen->GetCachedGeometry(); const auto& TextGeometry=Text->GetCachedGeometry();
+		const FVector2D Origin=ScreenGeometry.AbsoluteToLocal(TextGeometry.LocalToAbsolute(FVector2D::ZeroVector));
+		Atlas.Scale=ScreenGeometry.AbsoluteToLocal(TextGeometry.LocalToAbsolute(FVector2D(1,1)))-Origin;
+		Atlas.Alignment=FVector2D(.5,.5); Atlas.Position=FVector2D::ZeroVector;
+		Atlas.Anchor=(Origin+Atlas.LogicalSize*Atlas.Scale*.5)/Size;
+		if (Slot && Slot->GetAnchors().Minimum==Slot->GetAnchors().Maximum)
+		{ Atlas.Anchor=Slot->GetAnchors().Minimum; Atlas.Alignment=Slot->GetAlignment(); Atlas.Position=Slot->GetPosition(); }
+		Atlas.FrameSize=FIntPoint(FMath::CeilToInt(Atlas.LogicalSize.X),FMath::CeilToInt(Atlas.LogicalSize.Y));
+		Atlas.Count=FMath::CeilToInt(Text->GetLoadingBodySeconds()*Atlas.FramesPerSecond)+1;
+		Atlas.Columns=FMath::Max(1,FMath::CeilToInt(FMath::Sqrt(float(Atlas.Count*Atlas.FrameSize.Y)/Atlas.FrameSize.X)));
+		Atlas.TextureSize=FIntPoint(Atlas.Columns*(Atlas.FrameSize.X+2),FMath::DivideAndRoundUp(Atlas.Count,Atlas.Columns)*(Atlas.FrameSize.Y+2));
+		LoadingTextAtlasTexture=Atlas.TextureSize.GetMax()<=int32(GMaxTextureDimensions)?FWidgetRenderer::CreateTargetFor(FVector2D(Atlas.TextureSize),TF_Bilinear,true):nullptr;
+		TStrongObjectPtr<UTextureRenderTarget2D> FrameTarget(FWidgetRenderer::CreateTargetFor(FVector2D(Atlas.FrameSize),TF_Bilinear,true));
+		FWidgetRenderer Renderer(true,true);
+		if (LoadingTextAtlasTexture && FrameTarget.IsValid())
+		{
+			auto* Source=FrameTarget->GameThread_GetRenderTargetResource();
+			auto* Destination=LoadingTextAtlasTexture->GameThread_GetRenderTargetResource();
+			Text->CachePlaybackFrames([&](int32 Frame,float)
+			{
+				Renderer.DrawWidget(FrameTarget.Get(),Text->TakeWidget(),Atlas.LogicalSize,0.f);
+				FRHICopyTextureInfo Copy;
+				Copy.Size=FIntVector(Atlas.FrameSize.X,Atlas.FrameSize.Y,1);
+				Copy.DestPosition=FIntVector((Frame%Atlas.Columns)*(Atlas.FrameSize.X+2)+1,(Frame/Atlas.Columns)*(Atlas.FrameSize.Y+2)+1,0);
+				ENQUEUE_RENDER_COMMAND(HALCacheLoadingText)([Source,Destination,Copy](FRHICommandListImmediate& Commands)
+				{
+					FRHITexture* Src=Source->GetRenderTargetTexture(); FRHITexture* Dst=Destination->GetRenderTargetTexture();
+					Commands.Transition(FRHITransitionInfo(Src,ERHIAccess::SRVMask,ERHIAccess::CopySrc));
+					Commands.Transition(FRHITransitionInfo(Dst,ERHIAccess::SRVMask,ERHIAccess::CopyDest));
+					Commands.CopyTexture(Src,Dst,Copy);
+					Commands.Transition(FRHITransitionInfo(Src,ERHIAccess::CopySrc,ERHIAccess::SRVMask));
+					Commands.Transition(FRHITransitionInfo(Dst,ERHIAccess::CopyDest,ERHIAccess::SRVMask));
+				});
+			});
+			Atlas.Brush.SetResourceObject(LoadingTextAtlasTexture); Atlas.Brush.DrawAs=ESlateBrushDrawType::Image;
+			Atlas.Brush.ImageSize=FVector2D(Atlas.TextureSize);
+			FSlateApplication::Get().GetRenderer()->GetResourceHandle(Atlas.Brush,FVector2f(Atlas.TextureSize),1.f);
+			FlushRenderingCommands();
+		}
+		else
+		{
+			UE_LOG(LogTemp,Warning,TEXT("Loading text frame cache could not be allocated; using the snapshot fallback."));
+			LoadingTextAtlas.Reset(); LoadingTextAtlasTexture=nullptr;
+		}
+	}
+	Screen->UpdateActive(false);
+	PreparedLoadingWidget->SetPlayerContext(FLocalPlayerContext());
+	UE_LOG(LogTemp,Display,TEXT("Loading UI startup ready: %.1fms Frames=%d Atlas=%dx%d %.1fMiB MatchPreloadActive=%d"),
+		(FPlatformTime::Seconds()-Started)*1000.,LoadingTextAtlas?LoadingTextAtlas->Count:0,
+		LoadingTextAtlasTexture?LoadingTextAtlasTexture->SizeX:0,LoadingTextAtlasTexture?LoadingTextAtlasTexture->SizeY:0,
+		LoadingTextAtlasTexture?double(LoadingTextAtlasTexture->SizeX)*LoadingTextAtlasTexture->SizeY*4./1048576.:0.,int32(bMatchResourcesActive));
+	return true;
+}
+
 void UHALNetworkGameInstance::BeginReturnToEntryPresentation()
 {
 	if (!FApp::CanEverRender() || bReturningToEntry || bReturnToEntryLoadingPending || !GetWorld()) { return; }

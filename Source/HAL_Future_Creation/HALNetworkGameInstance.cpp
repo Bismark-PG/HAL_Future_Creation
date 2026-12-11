@@ -39,6 +39,7 @@ void UHALNetworkGameInstance::Init()
 
 void UHALNetworkGameInstance::Shutdown()
 {
+	FTSTicker::GetCoreTicker().RemoveTicker(LoadingStartupTicker); LoadingStartupTicker.Reset();
 	ResetMatchResources();
 	bReturnToEntryLoadingPending = false;
 	FinishConnection(); EndTravelPresentation();
@@ -49,6 +50,8 @@ void UHALNetworkGameInstance::Shutdown()
 		GEngine->OnTravelFailure().RemoveAll(this);
 	}
 	ReplaceVisibleWidget(nullptr);
+	PreparedLoadingSlate.Reset(); PreparedLoadingWidget=nullptr;
+	LoadingTextAtlas.Reset(); LoadingTextAtlasTexture=nullptr;
 	Super::Shutdown();
 }
 

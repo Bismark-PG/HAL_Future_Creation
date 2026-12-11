@@ -12,6 +12,7 @@
 #include "Components/TextBlock.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "MovieScene.h"
+#include "HAL/PlatformTime.h"
 #include "Sections/MovieSceneFloatSection.h"
 #include "Tracks/MovieSceneFloatTrack.h"
 
@@ -195,6 +196,7 @@ void UHALMapLoadingTextWidget::StartLoadingRound()
 	MapImage->SetRenderTransform(MapStartTransform);
 	SetRevealProgress(0.f);
 	PlayAnimation(PlaybackAnimation,0.f,1,EUMGSequencePlayMode::Forward,1.f,false);
+	FlushAnimations();
 }
 
 void UHALMapLoadingTextWidget::BeginLoadingLoop()
@@ -204,6 +206,20 @@ void UHALMapLoadingTextWidget::BeginLoadingLoop()
 	SetMapLoadingActive(true);
 	if (bAtLoadingBoundary && !LoadingBoundaryTicker.IsValid() && !bPlaybackSuspended)
 	{ ScheduleLoadingBoundary(LoadingFinite(LoopGapSeconds,.6f,0.f,5.f)); }
+}
+
+bool UHALMapLoadingTextWidget::WarmupPresentation(TFunctionRef<void()> Draw)
+{
+	if (!bRequestedActive || !bPrepared || bPlaybackSuspended || bAtLoadingBoundary) { return false; }
+	// Only the first, still-hidden presentation is warmed. Keep UMG's stop callback out of the loop barrier.
+	TGuardValue<bool> ResetGuard(bResetting,true);
+	StopAnimation(PlaybackAnimation); FlushAnimations();
+	MapImage->SetRenderTransform(MapFinalTransform);
+	LoadingText->SetRenderTransform(LoadingFinalTransform); LoadingText->SetRenderOpacity(1.f);
+	SetRevealProgress(1.f); SetRenderOpacity(OriginalRenderOpacity);
+	Draw();
+	StartLoadingRound(); FlushAnimations();
+	return true;
 }
 
 bool UHALMapLoadingTextWidget::RequestLoadingFinish()
@@ -220,6 +236,7 @@ bool UHALMapLoadingTextWidget::RequestLoadingFinish()
 
 void UHALMapLoadingTextWidget::ScheduleLoadingBoundary(float Delay)
 {
+	LoadingBoundaryDeadline=FPlatformTime::Seconds()+Delay;
 	FTSTicker::GetCoreTicker().RemoveTicker(LoadingBoundaryTicker);
 	LoadingBoundaryTicker=FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this,[this](float)
 	{
@@ -235,9 +252,43 @@ void UHALMapLoadingTextWidget::HandleLoadingBoundary()
 	else { StartLoadingRound(); }
 }
 
-void UHALMapLoadingTextWidget::SetLoadingPlaybackSuspended(bool bSuspended)
+float UHALMapLoadingTextWidget::GetLoadingBodySeconds() const
+{ return PlaybackAnimation?PlaybackAnimation->GetEndTime():0.f; }
+
+float UHALMapLoadingTextWidget::GetLoadingLoopSeconds() const
+{ return GetLoadingBodySeconds()+LoadingFinite(LoopGapSeconds,.6f,0.f,5.f); }
+
+double UHALMapLoadingTextWidget::GetLoadingLoopPhase() const
+{
+	if (bPlaybackSuspended) { return SuspendedLoopPhase; }
+	if (bAtLoadingBoundary)
+	{ return GetLoadingLoopSeconds()-FMath::Clamp(LoadingBoundaryDeadline-FPlatformTime::Seconds(),0.,double(GetLoadingLoopSeconds()-GetLoadingBodySeconds())); }
+	return PlaybackAnimation?GetAnimationCurrentTime(PlaybackAnimation):0.;
+}
+
+bool UHALMapLoadingTextWidget::CachePlaybackFrames(TFunctionRef<void(int32,float)> DrawFrame,float FramesPerSecond)
+{
+	if (!bPrepared || !bRequestedActive || bPlaybackSuspended || FramesPerSecond<=0.f) { return false; }
+	TGuardValue<bool> ResetGuard(bResetting,true);
+	const float Duration=GetLoadingBodySeconds();
+	const int32 Count=FMath::CeilToInt(Duration*FramesPerSecond)+1;
+	for (int32 Frame=0;Frame<Count;++Frame)
+	{
+		StopAnimation(PlaybackAnimation); FlushAnimations();
+		const float Time=FMath::Min(Frame/FramesPerSecond,Duration-.0001f);
+		PlayAnimation(PlaybackAnimation,Time,1,EUMGSequencePlayMode::Forward,1.f,false); FlushAnimations();
+		PauseAnimation(PlaybackAnimation); FlushAnimations();
+		DrawFrame(Frame,Time);
+	}
+	StopAnimation(PlaybackAnimation); FlushAnimations();
+	StartLoadingRound();
+	return true;
+}
+
+void UHALMapLoadingTextWidget::SetLoadingPlaybackSuspended(bool bSuspended,double PresentedSeconds)
 {
 	if (!bRequestedActive || !bLoadingLoop || bPlaybackSuspended==bSuspended) { return; }
+	if (bSuspended) { SuspendedLoopPhase=GetLoadingLoopPhase(); }
 	bPlaybackSuspended=bSuspended;
 	FTSTicker::GetCoreTicker().RemoveTicker(LoadingBoundaryTicker); LoadingBoundaryTicker.Reset();
 	FTSTicker::GetCoreTicker().RemoveTicker(LoadingResumeTicker); LoadingResumeTicker.Reset();
@@ -245,10 +296,26 @@ void UHALMapLoadingTextWidget::SetLoadingPlaybackSuspended(bool bSuspended)
 	{
 		if (!bAtLoadingBoundary) { SuspendedAnimationTime=PauseAnimation(PlaybackAnimation); }
 	}
-	else if (bAtLoadingBoundary)
-	{ ScheduleLoadingBoundary(bFinishRequested?0.f:LoadingFinite(LoopGapSeconds,.6f,0.f,5.f)); }
 	else
 	{
+		const double Body=GetLoadingBodySeconds(),Period=GetLoadingLoopSeconds(),Gap=Period-Body;
+		if (PresentedSeconds>0. && Period>0.)
+		{
+			double End=SuspendedLoopPhase+PresentedSeconds;
+			// A ready presentation stops at this round's fade. It never starts an extra round off-thread.
+			if (bFinishRequested) { End=FMath::Min(End,SuspendedLoopPhase>=Body?SuspendedLoopPhase:Body); }
+			CompletedLoadingCycles+=FMath::FloorToInt((End+Gap)/Period+1.e-7)-FMath::FloorToInt((SuspendedLoopPhase+Gap)/Period+1.e-7);
+			SuspendedLoopPhase=FMath::Fmod(End,Period);
+			bAtLoadingBoundary=SuspendedLoopPhase>=Body-1.e-6;
+			SuspendedAnimationTime=float(FMath::Min(SuspendedLoopPhase,Body-.0001));
+			// Evaluate the handoff pose now, then leave the stale loading delta behind before resuming UMG.
+			TGuardValue<bool> ResetGuard(bResetting,true);
+			StopAnimation(PlaybackAnimation); FlushAnimations();
+			PlayAnimation(PlaybackAnimation,SuspendedAnimationTime,1,EUMGSequencePlayMode::Forward,1.f,false); FlushAnimations();
+			PauseAnimation(PlaybackAnimation); FlushAnimations();
+		}
+		if (bAtLoadingBoundary)
+		{ SetRenderOpacity(0.f); ScheduleLoadingBoundary(bFinishRequested?0.f:float(Period-SuspendedLoopPhase)); return; }
 		// Resume on the next game-thread tick, after the loading frame's stale delta has passed.
 		LoadingResumeTicker=FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this,[this](float)
 		{
