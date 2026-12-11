@@ -1,5 +1,6 @@
 #pragma once
 #include "CoreMinimal.h"
+#include "Engine/NetSerialization.h"
 #include "HALVehicleFXMount.h"
 #include "HALArrestChainTypes.h"
 #include "HALPolicePursuitTypes.generated.h"
@@ -88,7 +89,12 @@ struct FHALPursuitState
 	UPROPERTY() FHALPursuitRules Rules;
 	UPROPERTY() FHALPursuitFX FX;
 	UPROPERTY() double Start=-1;
+	/** Last driving surface sampled by the server. A zero normal means there is no ground below the caster. */
+	UPROPERTY() FVector_NetQuantize10 GroundPoint = FVector::ZeroVector;
+	UPROPERTY() FVector_NetQuantizeNormal GroundNormal = FVector::ZeroVector;
 	UPROPERTY() TArray<FHALPursuitRecord> Records;
+
+	bool ProjectRangeCenter(const FVector& Caster, FVector& OutCenter) const;
 };
 USTRUCT(BlueprintType)
 struct HAL_FUTURE_CREATION_API FHALPursuitView

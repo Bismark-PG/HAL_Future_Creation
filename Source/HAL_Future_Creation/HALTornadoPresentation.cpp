@@ -6,10 +6,9 @@
 #include "Misc/App.h"
 #include "Engine/World.h"
 
-void AHALTornado::UpdatePresentation(float)
+void AHALTornado::UpdatePresentation(double Age)
 {
-	const double SoundAge = ServerTime()-State.StartServerTime;
-	const auto SoundPhase = State.Rules.Phase(SoundAge);
+	const auto SoundPhase = State.Rules.Phase(Age);
 	if (SoundPhase==EHALTornadoPhase::Gathering) { HALSound::Phase(this,EHALMatchSound::TornadoGather,State.StartServerTime,GetActorLocation()); }
 	HALSound::Loop(this,EHALMatchSound::TornadoLoop,SoundPhase==EHALTornadoPhase::Active ? 1.f : 0.f);
 	if (!FApp::CanEverRender() || GetNetMode() == NM_DedicatedServer || !GetWorld()->FXSystem.IsValid()
@@ -35,7 +34,6 @@ void AHALTornado::UpdatePresentation(float)
 		for (const auto& M : Materials) { if (M) { M->SetScalarParameterValue(TEXT("Envelope"),0); } }
 		Particles->Activate(true);
 	}
-	const double Age = FMath::Max(0.,ServerTime()-State.StartServerTime);
 	const auto Phase = R.Phase(Age); const float P = FMath::Clamp(R.PhaseProgress(Age),0.f,1.f);
 	const float Smooth = P*P*(3-2*P);
 	const float Fade = Phase == EHALTornadoPhase::Gathering ? Smooth

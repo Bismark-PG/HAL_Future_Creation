@@ -1,5 +1,6 @@
 #pragma once
 #include "CoreMinimal.h"
+#include "Engine/NetSerialization.h"
 #include "HALImpactTypes.h"
 #include "HALTornadoTypes.generated.h"
 class UNiagaraSystem;
@@ -83,11 +84,14 @@ struct HAL_FUTURE_CREATION_API FHALTornadoState
 	UPROPERTY() FHALTornadoFX FX;
 	UPROPERTY() FVector Ground = FVector::ZeroVector;
 	UPROPERTY() FVector Direction = FVector::ForwardVector;
+	/** Horizontal velocity of the car's accepted wind-up point, including turning (cm/s). */
+	UPROPERTY() FVector_NetQuantize10 GatherVelocity = FVector::ZeroVector;
 	UPROPERTY() double StartServerTime = -1;
 	UPROPERTY() double SampleServerTime = -1;
+	UPROPERTY() bool bGatherBlocked = false;
 	UPROPERTY() bool bStopped = false;
 	UPROPERTY() bool bExitOccupied = false;
 
-	/** Cosmetic ground position on the straight active leg, relative to this authority sample. */
+	/** Cosmetic ground position across wind-up and straight travel, relative to this authority sample. */
 	FVector PresentationGroundAt(double ServerSeconds) const;
 };

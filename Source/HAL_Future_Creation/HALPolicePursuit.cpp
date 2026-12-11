@@ -41,7 +41,8 @@ AHALPolicePursuit::AHALPolicePursuit()
 {
 	bReplicates=true; bAlwaysRelevant=true; SetReplicateMovement(false); SetNetUpdateFrequency(20);
 	SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("PursuitRoot")));
-	PrimaryActorTick.bCanEverTick=true; PrimaryActorTick.bStartWithTickEnabled=false;
+	// A cast lives only for the siren. Tick retries until the replicated owner, assets and ground arrive.
+	PrimaryActorTick.bCanEverTick=true;
 }
 bool AHALPolicePursuit::VehicleReady(const ATestVehiclePawn* V)
 {
@@ -57,9 +58,49 @@ bool AHALPolicePursuit::Start(const UHALPolicePursuitConfig& Config)
 	FString Error;
 	if(!HasAuthority()||State.Activation.IsValid()||!OwnerReady()||!Config.Validate(Error)) { return false; }
 	State.Activation=FGuid::NewGuid(); State.Start=LastScan=ServerTime(); State.Rules=Config.Rules; State.FX=Config.FX;
-	SetActorLocation(GetOwner()->GetActorLocation()); SetActorTickEnabled(true); ForceNetUpdate();
+	UpdateRangeGround();
+	SetActorLocation(GetOwner()->GetActorLocation()); ForceNetUpdate();
 	GetWorldTimerManager().SetTimer(ScanTimer,this,&ThisClass::Scan,State.Rules.ScanInterval,true);
 	UE_CLOG(LogPursuit.GetValueOnGameThread(),LogTemp,Log,TEXT("Pursuit start %s owner=%s"),*GetName(),*GetNameSafe(GetOwner())); return true;
+}
+bool FHALPursuitState::ProjectRangeCenter(const FVector& Caster, FVector& OutCenter) const
+{
+	if (GroundNormal.Z <= UE_SMALL_NUMBER) { return false; }
+	const double Drop = FVector::DotProduct(Caster - GroundPoint, GroundNormal) / GroundNormal.Z;
+	OutCenter = Caster - FVector::UpVector * Drop;
+	return true;
+}
+
+void AHALPolicePursuit::UpdateRangeGround()
+{
+	const AActor* Caster = GetOwner();
+	const FVector At = Caster->GetActorLocation();
+	FCollisionObjectQueryParams Objects;
+	Objects.AddObjectTypesToQuery(ECC_WorldStatic);
+	Objects.AddObjectTypesToQuery(ECC_WorldDynamic);
+	TArray<FHitResult> Hits;
+	GetWorld()->LineTraceMultiByObjectType(Hits, At + FVector(0,0,100), At - FVector(0,0,1800), Objects,
+		FCollisionQueryParams(SCENE_QUERY_STAT(PursuitGroundFX), false, Caster));
+	for (const FHitResult& Hit : Hits)
+	{
+		const auto* Component = Hit.GetComponent();
+		if (!Component || !Component->IsPhysicsCollisionEnabled() || Hit.ImpactNormal.Z <= .55f) { continue; }
+		// Moving across a level floor needs no new network data. Slopes and height changes replace the plane.
+		FVector Previous;
+		if (!State.ProjectRangeCenter(At, Previous) || FMath::Abs(Previous.Z - Hit.ImpactPoint.Z) > .5
+			|| !State.GroundNormal.Equals(Hit.ImpactNormal, .001))
+		{
+			State.GroundPoint = Hit.ImpactPoint;
+			State.GroundNormal = Hit.ImpactNormal;
+			ForceNetUpdate();
+		}
+		return;
+	}
+	if (!State.GroundNormal.IsZero())
+	{
+		State.GroundNormal = FVector::ZeroVector;
+		ForceNetUpdate();
+	}
 }
 bool AHALPolicePursuit::InRange(ATestVehiclePawn& Target,bool WasInside) const
 {
@@ -89,6 +130,7 @@ void AHALPolicePursuit::SetTargetSlow(ATestVehiclePawn* Target, bool bInside)
 void AHALPolicePursuit::Scan()
 {
 	if(!HasAuthority()) { return; } if(!OwnerReady()) { Destroy(); return; }
+	UpdateRangeGround();
 	const double Now=ServerTime(),End=State.Start+State.Rules.Duration;
 	const float Dt=float(FMath::Max(0.,FMath::Min(Now,End)-LastScan)); LastScan=FMath::Min(Now,End);
 	State.Records.RemoveAll([this](const FHALPursuitRecord& R)
@@ -134,7 +176,6 @@ void AHALPolicePursuit::Tick(float Dt)
 	if(State.Rules.bDrawBounds&&GetOwner()) { DrawDebugCircle(GetWorld(),GetActorLocation(),State.Rules.Radius,48,FColor::Red,false,0,0,2,FVector::ForwardVector,FVector::RightVector,false); }
 #endif
 }
-void AHALPolicePursuit::OnRep_State() { SetActorTickEnabled(State.Activation.IsValid()); }
 void AHALPolicePursuit::EndPlay(EEndPlayReason::Type Reason)
 {
 	GetWorldTimerManager().ClearTimer(ScanTimer);

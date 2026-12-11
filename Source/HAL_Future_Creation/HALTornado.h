@@ -26,8 +26,11 @@ public:
 	uint32 GetVehicleHitCount() const { return VehicleHitCount; }
 	uint32 GetBallHitCount() const { return BallHitCount; }
 	FHALTornadoGameplayEnded OnGameplayEnded;
+	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void EndPlay(EEndPlayReason::Type Reason) override;
+	virtual float GetNetPriority(const FVector& ViewPos, const FVector& ViewDir, AActor* Viewer,
+		AActor* ViewTarget, UActorChannel* Channel, float Time, bool bLowBandwidth) override;
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
 	/** Relative swept cylinder, including initial overlap; returns earliest contact in [0,1]. */
 	static bool SweptContact(const FVector& RelativeFrom, const FVector& RelativeTo, float Radius, float Height, float& Time);
@@ -39,11 +42,12 @@ private:
 	friend class FHALTornadoRenderTest;
 #endif
 	bool OwnerReady() const;
+	static bool FindClearMuzzle(const ATestVehiclePawn& Vehicle, const FHALTornadoRules& Rules, FVector& Ground);
 	double ServerTime() const;
 	void Simulate(float DeltaSeconds);
 	void Contacts(const FVector& From, const FVector& To, float Horizon);
 	void FinishGameplay();
-	void UpdatePresentation(float DeltaSeconds);
+	void UpdatePresentation(double Age);
 	UFUNCTION() void OnRep_State();
 	uint32 DisplayPortalSequence = 0;
 	UPROPERTY(ReplicatedUsing=OnRep_State) FHALTornadoState State;
@@ -55,6 +59,8 @@ private:
 	TSet<TWeakObjectPtr<ABasicBallActor>> BallContacts;
 	double LastAge = 0;
 	double ClientTravelTime = -1;
+	double ClientSampleTime = -1;
+	double ClientClockOffset = 0;
 	bool bGameplayEnded = false;
 	uint32 VehicleHitCount = 0, BallHitCount = 0;
 	float LastAcceptedUpwardSpeed = 0;

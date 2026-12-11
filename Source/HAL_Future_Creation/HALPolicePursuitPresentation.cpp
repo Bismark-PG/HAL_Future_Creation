@@ -20,8 +20,8 @@ namespace
 void AHALPolicePursuit::UpdatePresentation()
 {
 	if(!FApp::CanEverRender()||GetNetMode()==NM_DedicatedServer||!GetOwner()||!State.FX.IsValid()) { return; }
-	const auto& FX=State.FX; const float Age=float(ServerTime()-State.Start);
-	if(Age>=State.Rules.Duration) { StopPresentation(); return; }
+	// Each cast has its own replicated actor. Its destruction ends the display for every observer.
+	const auto& FX=State.FX; const float Age=float(FMath::Max(0.,ServerTime()-State.Start));
 	UHALPursuitHUDSubsystem::EnsureForWorld(GetWorld(),FX.WidgetClass);
 	if(!Range&&FX.RangeMesh&&FX.RangeMaterial)
 	{
@@ -63,13 +63,14 @@ void AHALPolicePursuit::UpdatePresentation()
 		if(Materials[I+1]) { Materials[I+1]->SetVectorParameterValue(TEXT("Color"),Color); Materials[I+1]->SetScalarParameterValue(TEXT("Glow"),FX.SignalGlow*(.05f+.95f*Power)); }
 	}
 	if(Audio) { Audio->SetWorldLocation(Roof); }
-	FCollisionObjectQueryParams Objects; Objects.AddObjectTypesToQuery(ECC_WorldStatic); Objects.AddObjectTypesToQuery(ECC_WorldDynamic);
-	FHitResult Hit; const FVector At=GetOwner()->GetActorLocation(); FCollisionQueryParams Q(SCENE_QUERY_STAT(PursuitGroundFX),false,GetOwner());
-	TArray<FHitResult> Hits; GetWorld()->LineTraceMultiByObjectType(Hits,At+FVector(0,0,100),At-FVector(0,0,1800),Objects,Q);
-	bool Ground=false;
-	for(const auto& H:Hits) if(const auto* C=H.GetComponent();C&&C->IsPhysicsCollisionEnabled()&&H.ImpactNormal.Z>.55f)
-	{ Hit=H; Ground=true; break; }
-	Range->SetVisibility(Ground); if(Ground) { Range->SetWorldLocation(Hit.ImpactPoint+Hit.ImpactNormal*FX.GroundLift); Range->SetWorldRotation(FQuat::FindBetweenNormals(FVector::UpVector,Hit.ImpactNormal)); }
+	FVector Ground;
+	const bool bHasGround = State.ProjectRangeCenter(GetOwner()->GetActorLocation(), Ground);
+	Range->SetVisibility(bHasGround);
+	if (bHasGround)
+	{
+		const FVector Normal = State.GroundNormal.GetSafeNormal();
+		Range->SetWorldLocationAndRotation(Ground + Normal * FX.GroundLift, FQuat::FindBetweenNormals(FVector::UpVector, Normal));
+	}
 	Range->SetWorldScale3D(FVector(State.Rules.Radius/100,State.Rules.Radius/100,1));
 	if(auto* M=Materials[0].Get())
 	{

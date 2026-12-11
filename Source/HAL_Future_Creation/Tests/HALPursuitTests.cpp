@@ -36,6 +36,13 @@ bool FHALPursuitMathTest::RunTest(const FString&)
 	TestEqual(TEXT("Stunned target in range holds"),R.Integrate(65,1,true,true,false),65.f);
 	TestEqual(TEXT("Protected target decays even inside"),R.Integrate(65,1,true,true,true),45.f);
 	FHALPursuitView View; View.Fraction=.25f;
+	FHALPursuitState Surface;
+	FVector Center;
+	TestFalse(TEXT("No range before there is an authoritative ground plane"),Surface.ProjectRangeCenter(FVector::ZeroVector,Center));
+	Surface.GroundPoint = FVector(20, 30, 100);
+	Surface.GroundNormal = FVector(-.5, 0, 1).GetSafeNormal();
+	TestTrue(TEXT("Range follows the displayed car along a slope"),
+		Surface.ProjectRangeCenter(FVector(120,50,200),Center) && Center.Equals(FVector(120,50,150),.01));
 	TestEqual(TEXT("First star full, left to right"),View.StarFill(0),1.f); TestEqual(TEXT("Second star partially filled"),View.StarFill(1),.5f); TestEqual(TEXT("Third still empty"),View.StarFill(2),0.f);
 	return true;
 }

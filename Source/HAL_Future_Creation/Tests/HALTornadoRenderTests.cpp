@@ -55,7 +55,7 @@ bool FHALTornadoRenderTest::RunTest(const FString&)
 	bool BodyOnly=false;
 	const auto Sample=[&](float Age,const TCHAR* Name)
 	{
-		T->State.StartServerTime=W->GetTimeSeconds()-Age; T->UpdatePresentation(1.f/60);
+		T->UpdatePresentation(Age);
 		if(BodyOnly && T->Materials.Num()>1 && T->Materials[1]) { T->Materials[1]->SetScalarParameterValue(TEXT("Envelope"),0); }
 		if (T->Particles) { T->Particles->AdvanceSimulation(3,1.f/60); }
 		Camera->CaptureScene(); TArray<FColor> P; Target->GameThread_GetRenderTargetResource()->ReadPixels(P);

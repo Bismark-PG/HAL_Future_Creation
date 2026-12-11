@@ -26,12 +26,12 @@ private:
 	friend struct FHALPursuitNetworkAccess;
 #endif
 	void Scan();
+	void UpdateRangeGround();
 	void SetTargetSlow(ATestVehiclePawn* Target, bool bInside);
 	bool InRange(ATestVehiclePawn& Target,bool WasInside) const;
 	void UpdatePresentation();
 	void StopPresentation();
-	UFUNCTION() void OnRep_State();
-	UPROPERTY(ReplicatedUsing=OnRep_State) FHALPursuitState State;
+	UPROPERTY(Replicated) FHALPursuitState State;
 	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> Range;
 	UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> Beacons;
 	UPROPERTY(Transient) TArray<TObjectPtr<UPointLightComponent>> Lights;

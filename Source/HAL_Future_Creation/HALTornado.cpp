@@ -22,6 +22,15 @@
 namespace
 {
 	constexpr double TornadoMaxUnconfirmedSeconds = .35;
+	// Leave headroom for prediction between packets even if the shared game clock jumps ahead.
+	constexpr double MaxSampleTransitSeconds = .1;
+	constexpr double MaxReleaseCorrectionSpeedFraction = .35;
+	FVector MuzzleVelocity(const AActor& Car, const FVector& Ground)
+	{
+		const auto* Body = CastChecked<UPrimitiveComponent>(Car.GetRootComponent());
+		const FVector Velocity = Body->GetPhysicsLinearVelocityAtPoint(Ground);
+		return FVector(Velocity.X, Velocity.Y, 0.);
+	}
 	TAutoConsoleVariable<int32> LogTornado(TEXT("hal.TornadoLog"), 0, TEXT("Car05 authority phases, wall stops, vehicle hits and ball disarms."));
 	bool IsTornadoValueInRange(float V, float Min, float Max) { return FMath::IsFinite(V) && V >= Min && V <= Max; }
 	FCollisionObjectQueryParams WorldObjects()
@@ -83,7 +92,13 @@ FVector FHALTornadoState::PresentationGroundAt(double ServerSeconds) const
 	// A delayed packet can already be ahead of the client's clock. Evaluate both on the same leg.
 	// Bound unconfirmed motion during an outage; gathering time never consumes this allowance.
 	const double Travel = FMath::Clamp(ServerSeconds - ActiveStart, 0., FMath::Min(Duration, SampleTravel + TornadoMaxUnconfirmedSeconds));
-	return Ground + Direction * (Rules.Speed * (Travel - SampleTravel));
+	double GatherTravel = 0.;
+	if (SampleServerTime < ActiveStart)
+	{
+		const double GatherTime = FMath::Clamp(ServerSeconds, StartServerTime, ActiveStart);
+		GatherTravel = FMath::Clamp(GatherTime - SampleServerTime, -TornadoMaxUnconfirmedSeconds, TornadoMaxUnconfirmedSeconds);
+	}
+	return Ground + GatherVelocity * GatherTravel + Direction * (Rules.Speed * (Travel - SampleTravel));
 }
 bool FHALTornadoFX::IsValid() const
 {
@@ -103,6 +118,11 @@ AHALTornado::AHALTornado()
 	PrimaryActorTick.bCanEverTick = true; PrimaryActorTick.bStartWithTickEnabled = false;
 	PrimaryActorTick.TickGroup = TG_PrePhysics;
 }
+void AHALTornado::BeginPlay()
+{
+	if (!HasAuthority()) { PrimaryActorTick.TickGroup = TG_PostPhysics; }
+	Super::BeginPlay();
+}
 bool AHALTornado::OwnerReady() const
 {
 	const auto* V = Cast<ATestVehiclePawn>(GetOwner());
@@ -112,7 +132,10 @@ bool AHALTornado::OwnerReady() const
 }
 bool AHALTornado::FindStart(const ATestVehiclePawn& V, const FHALTornadoRules& R, FVector& Ground)
 {
-	if (!R.IsValid() || !AHALSlipperyTrail::CanLay(V)) { return false; }
+	return R.IsValid() && AHALSlipperyTrail::CanLay(V) && FindClearMuzzle(V, R, Ground);
+}
+bool AHALTornado::FindClearMuzzle(const ATestVehiclePawn& V, const FHALTornadoRules& R, FVector& Ground)
+{
 	const auto* Body = Cast<UPrimitiveComponent>(V.GetRootComponent()); if (!Body) { return false; }
 	const auto Forward = Body->GetForwardVector().GetSafeNormal2D(); if (Forward.IsNearlyZero()) { return false; }
 	const auto LocalBounds = Body->CalcBounds(FTransform::Identity);
@@ -133,6 +156,7 @@ bool AHALTornado::Start(const UHALTornadoConfig& Config, const FVector& Ground)
 	if (!HasAuthority() || !OwnerReady() || State.Activation.IsValid() || !Config.Validate(Error) || Ground.ContainsNaN()
 		|| !FCombatResolver::CaptureVehicleAttack(*this,*GetOwner(),0,0,Attack)) { return false; }
 	State.Rules = Config.Rules; State.FX = Config.FX; State.Ground = Ground;
+	State.GatherVelocity = MuzzleVelocity(*GetOwner(), Ground);
 	State.Direction = GetOwner()->GetActorForwardVector().GetSafeNormal2D(); if (State.Direction.IsNearlyZero()) { return false; }
 	State.Activation = FGuid::NewGuid(); State.StartServerTime = State.SampleServerTime = ServerTime();
 	Attack.SourceTag = HALGameplayTags::Combat_Source_Tornado; Attack.bCanHitInstigator = false;
@@ -263,13 +287,17 @@ void AHALTornado::Simulate(float DeltaSeconds)
 		// leaves it at the last clear muzzle position. Only the released wind deals hits.
 		const auto* Caster = CastChecked<ATestVehiclePawn>(GetOwner());
 		FVector Muzzle;
-		if (FindStart(*Caster, R, Muzzle))
+		State.SampleServerTime = State.StartServerTime + FMath::Min(Age, double(R.GatherSeconds));
+		State.GatherVelocity = FVector::ZeroVector;
+		State.bGatherBlocked = !FindStart(*Caster, R, Muzzle);
+		if (!State.bGatherBlocked)
 		{
 			State.Ground = Muzzle;
 			State.Direction = Caster->GetActorForwardVector().GetSafeNormal2D();
-			State.SampleServerTime = State.StartServerTime + FMath::Min(Age, double(R.GatherSeconds));
+			if (Age < R.GatherSeconds) { State.GatherVelocity = MuzzleVelocity(*Caster, Muzzle); }
 			SetActorLocation(Muzzle);
 		}
+		if (Age >= R.GatherSeconds) { ForceNetUpdate(); }
 	}
 	if (Age < R.GatherSeconds) { LastAge = Age; return; }
 	FVector From = State.Ground;
@@ -344,16 +372,34 @@ void AHALTornado::Tick(float DeltaSeconds)
 		// The shared server-clock estimate can shift on a network update. Absorb clock error
 		// at up to 10% of real time so a late observer never runs backwards toward the spawn.
 		const double MaxClockCorrection = .1 * DeltaSeconds;
-		const double ClockError = FMath::Max(ServerTime(), State.SampleServerTime) - FrameEnd;
+		const double ClockError = GetWorld()->GetTimeSeconds() + ClientClockOffset - FrameEnd;
 		ClientTravelTime = FrameEnd + FMath::Clamp(ClockError, -MaxClockCorrection, MaxClockCorrection);
-		const FVector Target = State.PresentationGroundAt(ClientTravelTime);
-		// Move at skill speed every display frame. Smooth only the residual (terrain, clock and stop corrections).
-		const FVector FrameTravel = Target - State.PresentationGroundAt(Previous);
-		const FVector Advanced = GetActorLocation() + FrameTravel;
+		const auto& R = State.Rules;
+		const double Release = State.StartServerTime + R.GatherSeconds;
+		const auto* Caster = Cast<ATestVehiclePawn>(GetOwner());
 		const double CorrectionAlpha = 1. - FMath::Exp(-18. * DeltaSeconds);
-		SetActorLocation(FMath::Lerp(Advanced, Target, CorrectionAlpha));
+		if (ClientTravelTime < Release && State.SampleServerTime < Release && !State.bGatherBlocked && Caster && Caster->IsConfigurationValid())
+		{
+			// Both the driver and observers see this post-physics pose. Fall back to confirmed ground if a local trace misses.
+			FVector Muzzle;
+			if (FindClearMuzzle(*Caster, R, Muzzle)) { SetActorLocation(Muzzle); }
+			else { SetActorLocation(FMath::Lerp(GetActorLocation(), State.Ground, CorrectionAlpha)); }
+		}
+		else
+		{
+			const FVector Target = State.PresentationGroundAt(ClientTravelTime);
+			const FVector FrameTravel = Target - State.PresentationGroundAt(Previous);
+			const FVector Advanced = GetActorLocation() + FrameTravel;
+			FVector Correction = (Target - Advanced) * CorrectionAlpha;
+			// A moving caster's predicted muzzle may lead the release sample. Converge without reversing the wind.
+			if (!State.bStopped && !State.bExitOccupied && R.Speed > 0.f && R.Phase(ClientTravelTime-State.StartServerTime)==EHALTornadoPhase::Active)
+			{
+				Correction = Correction.GetClampedToMaxSize(MaxReleaseCorrectionSpeedFraction * R.Speed * DeltaSeconds);
+			}
+			SetActorLocation(Advanced + Correction);
+		}
 	}
-	if (!IsActorBeingDestroyed()) { UpdatePresentation(DeltaSeconds); }
+	if (!IsActorBeingDestroyed()) { UpdatePresentation(FMath::Max(0., (HasAuthority() ? ServerTime() : ClientTravelTime) - State.StartServerTime)); }
 #if !UE_BUILD_SHIPPING
 	if (State.Rules.bDrawBounds) { DrawDebugCylinder(GetWorld(),GetActorLocation(),GetActorLocation()+FVector::UpVector*State.Rules.Height,State.Rules.Radius,24,FColor::Cyan,false,0); }
 #endif
@@ -361,14 +407,32 @@ void AHALTornado::Tick(float DeltaSeconds)
 void AHALTornado::OnRep_State()
 {
 	SetActorTickEnabled(State.Activation.IsValid());
-	if ((ClientTravelTime < 0. || DisplayPortalSequence != State.PortalSequence) && State.Activation.IsValid())
+	if (!State.Activation.IsValid()) { return; }
+	const bool bReset = ClientTravelTime < 0. || DisplayPortalSequence != State.PortalSequence;
+	if (bReset || ClientSampleTime != State.SampleServerTime)
 	{
-		DisplayPortalSequence = State.PortalSequence;
-		ClientTravelTime = FMath::Clamp(ServerTime(), State.SampleServerTime, State.SampleServerTime + TornadoMaxUnconfirmedSeconds);
-		SetActorLocation(State.PresentationGroundAt(ClientTravelTime));
+		ClientSampleTime = State.SampleServerTime;
+		const double SharedNow = ServerTime();
+		// A stopped tornado may first become visible long after the last movement sample.
+		const double Lead = State.bStopped ? State.Rules.TotalSeconds() : MaxSampleTransitSeconds;
+		const double Observed = FMath::Clamp(SharedNow, ClientSampleTime, ClientSampleTime + Lead);
+		ClientClockOffset = Observed - GetWorld()->GetTimeSeconds();
+		if (bReset)
+		{
+			DisplayPortalSequence = State.PortalSequence;
+			ClientTravelTime = Observed;
+			SetActorLocation(State.PresentationGroundAt(ClientTravelTime));
+		}
 	}
 }
 void AHALTornado::EndPlay(EEndPlayReason::Type Reason)
 { FinishGameplay(); Super::EndPlay(Reason); }
+float AHALTornado::GetNetPriority(const FVector& ViewPos, const FVector& ViewDir, AActor* Viewer,
+	AActor* ViewTarget, UActorChannel* Channel, float Time, bool bLowBandwidth)
+{
+	const float Priority = Super::GetNetPriority(ViewPos, ViewDir, Viewer, ViewTarget, Channel, Time, bLowBandwidth);
+	// A released hazard still needs to reach drivers whose network view points away from it.
+	return bGameplayEnded ? Priority : FMath::Max(Priority, 4.f * NetPriority * Time);
+}
 void AHALTornado::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 { Super::GetLifetimeReplicatedProps(OutLifetimeProps); DOREPLIFETIME(AHALTornado,State); }

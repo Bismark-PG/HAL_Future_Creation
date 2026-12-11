@@ -69,6 +69,12 @@ bool FHALTornadoTravelClockTest::RunTest(const FString&)
 	const auto At = [&](double Seconds) { return Start + State.Direction * (State.Rules.Speed * Seconds); };
 	TestTrue(TEXT("Gathering is stationary"), State.PresentationGroundAt(10.48).Equals(Start,.001));
 	TestTrue(TEXT("First active frame only travels its active fraction"), State.PresentationGroundAt(10.51).Equals(At(.01),.001));
+	State.SampleServerTime = 10.35;
+	State.GatherVelocity = FVector(600, -100, 0);
+	TestTrue(TEXT("A turning muzzle moves between wind-up samples"), State.PresentationGroundAt(10.45).Equals(Start+State.GatherVelocity*.1,.001));
+	TestTrue(TEXT("Muzzle travel ends exactly at release"), State.PresentationGroundAt(10.55).Equals(At(.05)+State.GatherVelocity*.15,.001));
+	State.GatherVelocity = FVector::ZeroVector;
+	TestTrue(TEXT("A blocked muzzle holds its last valid ground"), State.PresentationGroundAt(10.49).Equals(Start,.001));
 	State.SampleServerTime = 11; State.Ground = At(.5);
 	const FVector BeforePacket = State.PresentationGroundAt(11.18);
 	TestTrue(TEXT("Travel continues across a 180 ms gap"), BeforePacket.Equals(At(.68),.001));
@@ -170,6 +176,9 @@ bool FHALTornadoAuthorityTest::RunTest(const FString&)
 	// A second source is a scoped wall-motion fixture, not another accepted GAS activation.
 	auto* Moving = W->SpawnActor<AHALTornado>(); Moving->SetOwner(A); auto* Motion = NewObject<UHALTornadoConfig>();
 	const FVector Origin = Ground+FVector(0,700,0); TestTrue(TEXT("Wall fixture starts"),Moving->Start(*Motion,Origin));
+	const FVector ObserverBehind = Origin + FVector(12000,0,0);
+	TestTrue(TEXT("Turning away keeps an active hazard eligible for timely replication"),
+		Moving->GetNetPriority(ObserverBehind,FVector::ForwardVector,nullptr,nullptr,nullptr,.1f,true) >= 4.f*Moving->NetPriority*.1f);
 	Box(Origin+FVector(Motion->Rules.Radius+20,0,150),FVector(10,400,150));
 	FHALTornadoTestAccess::Age(*Moving,.7); FHALTornadoTestAccess::Step(*Moving,.05f);
 	TestTrue(TEXT("Wall stops motion without retiring gameplay"),Moving->GetState().bStopped && !Moving->IsActorBeingDestroyed());

@@ -66,9 +66,9 @@ Editor 通过工程统一入口 `BuildAndLaunch.cmd -NoLaunch -NoPopup` 增量�
 
 | 字段 | 玩家在哪里看到 |
 |---|---|
-| `Primary Skill Name` | 选车界面的技能名称和详情弹窗的标题 |
+| `Primary Skill Name` | 选车主卡片的技能名称 |
 | `Skill Icon` | 选车界面的技能图标 |
-| `Primary Skill Description` | 选车主卡片上技能名下方的正文，以及「スキル詳細」弹窗正文 |
+| `Primary Skill Description` | 选车主卡片上技能名下方的正文 |
 | `Primary Skill Input Hint` | 选定车型后在练习房显示的补充操作提示 |
 
-详情弹窗 `WBP_GF_SkillDetails` 的父类从 `UserWidget` 改为 `HALVehicleSkillDetailsWidget`。主卡片和弹窗都按本机选中的车型读取简介，正文自动换行。改完目录后，切换车型即可在技能名下看到新文案，也可以打开「スキル詳細」对照。技能的实际行为与调参由车型授予的技能及其配置决定。[车型与技能图标对照](../Presentation/Vehicle_Skill_Icons_CN.md)
+选车主卡片按本机选中的车型读取简介，正文自动换行。改完目录后，切换车型即可在技能名下核对新文案。技能的实际行为与调参由车型授予的技能及其配置决定。[车型与技能图标对照](../Presentation/Vehicle_Skill_Icons_CN.md)
