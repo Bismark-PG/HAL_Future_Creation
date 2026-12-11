@@ -2,7 +2,7 @@
 
 `AHALArenaEffectGenerator` 新增 `Settings → Effects → Effect Pool`：`Traps` 為原有陷阱池，`Positive Areas` 為回血、回能、加速區域池。原有陷阱枚舉值、預設模式與 BP 引用保持相容，兩個池共用伺服器狀態機、轉盤減速、預告圈、倒數、柱子下沉／升起與聯機同步。
 
-**目前 C++ 已接入；本輪編譯受引擎前置檢查阻擋，新 BP 尚未建立與驗證。** 既有 `BP_HALExpandingBoostArea` 已由 Editor 讀取確認，不在本次修改範圍。
+**C++ 已接入，`BP_PositiveAreaGenerator` 已建立並保存於 `Content/Blueprints/MapMechanic`。** 新 BP 使用正面池及下表三個區域 BP，已指定回血、回能、加速圖示，並包含兩個僅供外觀的柱子 Mesh；既有陷阱 BP 與三個區域 BP 保持原設定。2026-12-11 UE 5.8.2 Editor 編譯、保存 BP 編譯與 12 項相關回歸通過；雙人 PIE 已通過三種區域的生成、設定同步及完整復位循環。延遲模擬、獨立進程、實體四機及打包尚未驗收。
 
 ## 生成規則
 
@@ -16,13 +16,15 @@
 
 生成保留被選中 BP 自己的半徑、擴張時間、持續時間與效果配方；不以生成器的預設數值覆寫。每根柱子同時只擁有一個區域，區域結束後才開始下一輪。兩根柱子各自獨立；區域重疊依原有各接收器的規則處理。
 
+目前回血區 BP 的持續時間為 50 秒，回能與加速區域為 5 秒，三者各有 2 秒擴張。回血柱因此會比另外兩種效果更晚復位；調整所選區域 BP 的 Duration Seconds 才會改變該區域壽命。
+
 預告範圍讀取該 BP 的 Maximum Radius。生成位置為柱子世界座標＋Base Effect Offset＋所選區域 Offset；不受柱子 Scale 影響。三個正面區域各自的 Offset 預設為世界 Z +110 cm，實際應讓區域圓柱涵蓋車輛中心，可依場地與柱子擺放高度調整。
 
 預設等待比賽進入 Playing。比賽停止互動、結束、地圖退出或柱子被刪除時，停止生成並清除自己擁有的區域。生成器與區域照常透過自己的 EndPlay 清理車輛效果。
 
 ## BP 設定與擺放
 
-完成完整 C++ 編譯並重開 Editor 後，以既有 `BP_HALArenaEffectGenerator` 複製建立獨立的 `BP_PositiveAreaGenerator`，把 Effect Pool 設為 Positive Areas，再指定上表的三個區域 BP。新 BP 可獨立設定時序、材質、三張圖示與各區域的位置偏移；既有陷阱 BP 繼續使用 Traps。
+現有 `BP_PositiveAreaGenerator` 由 `BP_HALArenaEffectGenerator` 複製而來，Effect Pool 已設為 Positive Areas，並指定上表的三個區域 BP。新 BP 可獨立設定時序、材質、三張圖示與各區域的位置偏移；既有陷阱 BP 繼續使用 Traps。轉盤時序沿用原 BP：輪播 0.8 秒、減速 1.3 秒、提示 0.5 秒、反應倒數 2 秒、復位 0.5 秒。
 
 全息面板沿用原有三格材質，正面池的格位依序為回血、回能、加速。可使用現有的 `T_PickupProjection_Heal`、`T_PickupProjection_Energy`、`T_PickupProjection_Boost` 作為辨識圖示。正面池未指定完整三張圖示時顯示 HEALING／ENERGY／BOOST 文字，不顯示陷阱佔位圖。未指定 Forecast Material 時同樣採用文字。
 

@@ -109,12 +109,12 @@ bool FHALBoostAreaOverlapTest::RunTest(const FString&)
     FHALBoostAreaRecipe Push; Push.AccelerationMultiplier=1.8f; Push.SpeedLimitMultiplier=1.1f;
     FHALBoostAreaRecipe Speed; Speed.AccelerationMultiplier=1.2f; Speed.SpeedLimitMultiplier=1.5f;
     F.Receiver->RegisterArea(A,Push); F.Receiver->RegisterArea(B,Speed);
-    TestTrue(TEXT("Maximum acceleration across sources"), FMath::IsNearlyEqual(F.Acceleration(),.8f));
+    TestNearlyEqual(TEXT("Maximum acceleration across sources"), F.Acceleration(),.8f);
     TestEqual(TEXT("Maximum speed across sources"), F.Speed(),.5f);
-    A->Destroy(); TestTrue(TEXT("Source destruction falls back"), FMath::IsNearlyEqual(F.Acceleration(),.2f));
+    A->Destroy(); TestNearlyEqual(TEXT("Source destruction falls back"), F.Acceleration(),.2f);
     const auto Spec=F.ASC->MakeOutgoingSpec(UHALMovementBoostEffect::StaticClass(),1,F.ASC->MakeEffectContext());
     const auto Item=F.ASC->ApplyGameplayEffectSpecToSelf(*Spec.Data);
-    TestTrue(TEXT("Area coexists with item"), FMath::IsNearlyEqual(F.Acceleration(),.7f));
+    TestNearlyEqual(TEXT("Area coexists with item"), F.Acceleration(),.7f);
     F.Receiver->UnregisterArea(B);
     TestEqual(TEXT("Final exit removes area marker"), F.Markers(),0);
     TestEqual(TEXT("Item acceleration survives exit"), F.Acceleration(),.5f);
