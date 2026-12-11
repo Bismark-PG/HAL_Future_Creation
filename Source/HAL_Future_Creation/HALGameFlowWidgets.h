@@ -7,6 +7,7 @@
 class UHALPracticeRoomWidget;
 class UHALVehicleCatalog;
 class UWidget;
+class UHALMapLoadingTextWidget;
 
 UENUM()
 enum class EHALGameFlowPanel : uint8 { Selection, Practice, LocalMenu, Loading, Countdown, Spectator, Results, Transition };
@@ -33,6 +34,10 @@ public:
 	void PresentView(const FHALRoomView& View);
 	void FinishView();
 	void UpdateActive(bool bActive);
+	/** Normal loading handoff. Force deactivation/destruction still cancels immediately. */
+	bool RequestLoadingFinish();
+	void SetLoadingPlaybackSuspended(bool bSuspended);
+	FSimpleMulticastDelegate OnLoadingFinished;
 	virtual void ApplyView_Implementation(const FHALRoomView& View) override;
 	virtual void SetScreenActive_Implementation(bool bActive) override;
 	virtual UWidget* GetDefaultFocusTarget_Implementation() const override;
@@ -52,12 +57,18 @@ private:
 	void UpdateFlowScreenActive(bool bActive);
 	void BindActions();
 	void Request(EHALGameFlowUIAction Action);
+	UHALMapLoadingTextWidget* FindLoadingText() const;
+	void RefreshLoadingParts(bool bActive);
+	void LoadingLoopFinished();
+	void CommitPendingFlowScreen();
 	UPROPERTY(Transient) TObjectPtr<UHALPracticeRoomWidget> RoomRoot;
 	UPROPERTY(Transient) FHALRoomView LatestView;
 	UPROPERTY(Transient) TObjectPtr<AActor> OwnedPreview;
 	UPROPERTY(Transient) TObjectPtr<UHALGameFlowScreenWidget> ActiveFlowScreen;
 	UPROPERTY(Transient) TObjectPtr<UHALMatchFinishWidget> FinishScreen;
+	UPROPERTY(Transient) TObjectPtr<UHALGameFlowScreenWidget> PendingFlowScreen;
 	bool bUsesRoomView=false, bScreenActive=false;
+	bool bLoadingFinishRequested=false, bHasPendingFlowScreen=false;
 	UFUNCTION() void Previous() { Request(EHALGameFlowUIAction::Previous); }
 	UFUNCTION() void Next() { Request(EHALGameFlowUIAction::Next); }
 	UFUNCTION() void Confirm() { Request(EHALGameFlowUIAction::Confirm); }

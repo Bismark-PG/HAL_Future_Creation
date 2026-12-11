@@ -19,9 +19,11 @@
 #include "Components/Image.h"
 #include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
+#include "Components/WidgetSwitcher.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "Engine/Engine.h"
+#include "Engine/GameViewportClient.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Engine/Texture2D.h"
 #include "Framework/Application/SlateApplication.h"
@@ -47,6 +49,7 @@
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UnrealType.h"
 #include "Widgets/Images/SImage.h"
+#include "Widgets/SOverlay.h"
 #include <limits>
 #include <atomic>
 
@@ -85,6 +88,11 @@ struct FHALMapLoadingTextTestAccess
 	static void Finish(UHALMapLoadingTextWidget* W)
 	{ W->bRequestedActive=true; W->OnAnimationFinished_Implementation(W->PlaybackAnimation); }
 	static void Restore(UHALMapLoadingTextWidget* W) { W->RestorePresentation(); }
+	static int32 Cycles(UHALMapLoadingTextWidget* W) { return W->CompletedLoadingCycles; }
+	static void Boundary(UHALMapLoadingTextWidget* W)
+	{ FTSTicker::GetCoreTicker().RemoveTicker(W->LoadingBoundaryTicker); W->LoadingBoundaryTicker.Reset(); W->HandleLoadingBoundary(); }
+	static void Resume(UHALMapLoadingTextWidget* W)
+	{ FTSTicker::GetCoreTicker().RemoveTicker(W->LoadingResumeTicker); W->LoadingResumeTicker.Reset(); W->ResumeLoadingRound(); }
 };
 
 namespace
@@ -96,11 +104,14 @@ namespace
 		Material->GetExpressionCollection().AddExpression(Parameter); Material->GetEditorOnlyData()->Opacity.Connect(0,Parameter); Material->PostEditChange();
 		return Material;
 	}
-	UMovieScene2DTransformSection* MapSlideSection(UHALMapLoadingTextWidget* Widget)
+	UMovieScene2DTransformSection* MapSlideSection(UHALMapLoadingTextWidget* Widget,FName WidgetName=TEXT("TXT_LOADING"))
 	{
-		const UMovieScene* Scene=FHALMapLoadingTextTestAccess::Animation(Widget)->MovieScene;
+		const auto* Animation=FHALMapLoadingTextTestAccess::Animation(Widget);
+		const auto* Target=Animation->AnimationBindings.FindByPredicate([WidgetName](const FWidgetAnimationBinding& Binding){ return Binding.WidgetName==WidgetName; });
+		if (!Target) { return nullptr; }
+		const UMovieScene* Scene=Animation->MovieScene;
 		for (const auto& Binding:Scene->GetBindings())
-		{ for (auto* Track:Binding.GetTracks()) if (auto* Slide=Cast<UMovieScene2DTransformTrack>(Track)) { return Cast<UMovieScene2DTransformSection>(Slide->GetAllSections()[0]); } }
+		{ if (Binding.GetObjectGuid()==Target->AnimationGuid) { for (auto* Track:Binding.GetTracks()) if (auto* Slide=Cast<UMovieScene2DTransformTrack>(Track)) { return Cast<UMovieScene2DTransformSection>(Slide->GetAllSections()[0]); } } }
 		return nullptr;
 	}
 	UMovieSceneFloatSection* MapOpacitySection(UHALMapLoadingTextWidget* Widget)
@@ -128,24 +139,33 @@ bool FHALMapLoadingCurvesTest::RunTest(const FString&)
 	TestEqual(TEXT("Only horizontal translation is animated"),Slide->GetMask().GetChannels(),EMovieScene2DTransformChannel::TranslationX);
 	float Start=0,Before=0,Middle=0,End=0;
 	Slide->Translation[0].Evaluate(FFrameTime(0),Start);
-	Slide->Translation[0].Evaluate(FFrameTime(1500),Before);
-	Slide->Translation[0].Evaluate(FFrameTime(1755),Middle);
-	Slide->Translation[0].Evaluate(FFrameTime(1980),End);
+	Slide->Translation[0].Evaluate(FFrameTime(1399),Before);
+	Slide->Translation[0].Evaluate(FFrameTime(1625),Middle);
+	Slide->Translation[0].Evaluate(FFrameTime(1850),End);
 	TestTrue(TEXT("The entire word starts outside the left clipping edge"),Start<=-400.f);
-	TestEqual(TEXT("LOADING waits until MAP is near completion"),Before,Start);
+	TestEqual(TEXT("LOADING waits until A is complete"),Before,Start);
 	TestTrue(TEXT("The cubic entrance decelerates toward its destination"),Middle>FMath::Lerp(Start,0.f,.5f) && Middle<0.f);
 	TestEqual(TEXT("The final X matches the Designer"),End,float(Transform.Translation.X));
+	auto* MapMove=MapSlideSection(Widget.Get(),TEXT("IMG_MAP"));
+	if (!TestNotNull(TEXT("MAP has its own translation track in the same sequence"),MapMove)) { return false; }
+	TestEqual(TEXT("MAP animates translation only"),MapMove->GetMask().GetChannels(),EMovieScene2DTransformChannel::TranslationX|EMovieScene2DTransformChannel::TranslationY);
+	MapMove->Translation[0].Evaluate(FFrameTime(0),Start);
+	MapMove->Translation[0].Evaluate(FFrameTime(700),Middle);
+	MapMove->Translation[0].Evaluate(FFrameTime(1400),End);
+	TestTrue(TEXT("MAP starts at the centered root's midpoint"),FMath::IsNearlyEqual(Start,203.125f));
+	TestTrue(TEXT("MAP moves smoothly while its strokes are drawn"),FMath::IsNearlyEqual(Middle,101.5625f));
+	TestEqual(TEXT("MAP reaches its original position when A completes"),End,0.f);
 	auto* Opacity=MapOpacitySection(Widget.Get());
 	if (!TestNotNull(TEXT("The whole text widget has one opacity section"),Opacity)) { return false; }
 	float BeforeFade=0,HalfFade=0,Faded=1;
-	Opacity->GetChannel().Evaluate(FFrameTime(1980),BeforeFade);
-	Opacity->GetChannel().Evaluate(FFrameTime(2230),HalfFade);
-	Opacity->GetChannel().Evaluate(FFrameTime(2480),Faded);
+	Opacity->GetChannel().Evaluate(FFrameTime(1850),BeforeFade);
+	Opacity->GetChannel().Evaluate(FFrameTime(2100),HalfFade);
+	Opacity->GetChannel().Evaluate(FFrameTime(2350),Faded);
 	TestEqual(TEXT("All text remains opaque until the entrance completes"),BeforeFade,1.f);
 	TestTrue(TEXT("The default fade takes half a second"),FMath::IsNearlyEqual(HalfFade,.5f));
 	TestEqual(TEXT("The opacity section ends fully transparent"),Faded,0.f);
 	const UMovieScene* Scene=FHALMapLoadingTextTestAccess::Animation(Widget.Get())->MovieScene;
-	TestTrue(TEXT("MAP and LOADING share one UMG sequence"),Scene->GetBindings().Num()==2);
+	TestTrue(TEXT("MAP, LOADING and root opacity share one UMG sequence"),Scene->GetBindings().Num()==3);
 	FHALMapLoadingTextTestAccess::Restore(Widget.Get());
 	TestTrue(TEXT("Cleanup restores the Designer transform"),OriginalText->GetRenderTransform()==Transform);
 	TestEqual(TEXT("Cleanup restores the placeholder's opacity"),CastChecked<UImage>(Widget->GetWidgetFromName(TEXT("IMG_MAP")))->GetRenderOpacity(),0.f);
@@ -155,14 +175,134 @@ bool FHALMapLoadingCurvesTest::RunTest(const FString&)
 	if (!TestTrue(TEXT("Custom hold/fade timing can prepare"),FHALMapLoadingTextTestAccess::Prepare(Held.Get()))) { return false; }
 	auto* HeldOpacity=MapOpacitySection(Held.Get());
 	if (!TestNotNull(TEXT("Custom timing keeps the opacity section"),HeldOpacity)) { return false; }
-	HeldOpacity->GetChannel().Evaluate(FFrameTime(2200),BeforeFade);
-	HeldOpacity->GetChannel().Evaluate(FFrameTime(2605),HalfFade);
-	HeldOpacity->GetChannel().Evaluate(FFrameTime(2980),Faded);
+	HeldOpacity->GetChannel().Evaluate(FFrameTime(2100),BeforeFade);
+	HeldOpacity->GetChannel().Evaluate(FFrameTime(2475),HalfFade);
+	HeldOpacity->GetChannel().Evaluate(FFrameTime(2850),Faded);
 	TestEqual(TEXT("Configured hold preserves the original widget opacity"),BeforeFade,.8f);
 	TestTrue(TEXT("Configured fade duration preserves the original opacity scale"),FMath::IsNearlyEqual(HalfFade,.4f));
 	TestEqual(TEXT("Configured fade still ends fully transparent"),Faded,0.f);
 	FHALMapLoadingTextTestAccess::Restore(Held.Get());
 	TestEqual(TEXT("Cleanup preserves a non-default Designer opacity"),Held->GetRenderOpacity(),.8f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALMapLoadingLoopTest,"HAL.FutureCreation.GameFlow.MapLoadingText.CompleteLoopAndCancellation",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FHALMapLoadingLoopTest::RunTest(const FString&)
+{
+	TStrongObjectPtr<UGameInstance> GI(NewObject<UGameInstance>(GEngine)); GI->InitializeStandalone();
+	auto* World=GI->GetWorld();
+	{
+		TStrongObjectPtr<UMaterial> Material(MapTestMaterial());
+		TStrongObjectPtr<UHALMapLoadingTextWidget> W(CreateWidget<UHALMapLoadingTextWidget>(GI.Get(),UHALMapLoadingTextWidget::StaticClass()));
+		FHALMapLoadingTextTestAccess::Layout(W.Get(),Material.Get());
+		auto Slate=W->TakeWidget(); W->BeginLoadingLoop();
+		int32 Notifications=0; W->OnLoadingFinished.AddLambda([&Notifications](){ ++Notifications; });
+		TestFalse(TEXT("Even an immediately ready load waits for its first whole round"),W->RequestLoadingFinish());
+		TestFalse(TEXT("Repeated ready requests do not release a partial round"),W->RequestLoadingFinish());
+		FHALMapLoadingTextTestAccess::Finish(W.Get());
+		TestEqual(TEXT("A full fade completes one round"),FHALMapLoadingTextTestAccess::Cycles(W.Get()),1);
+		TestEqual(TEXT("The boundary is completely transparent"),W->GetRenderOpacity(),0.f);
+		FHALMapLoadingTextTestAccess::Boundary(W.Get());
+		TestTrue(TEXT("The pending exit is released at the faded boundary"),W->HasLoadingFinished());
+		TestEqual(TEXT("One ready request produces one notification"),Notifications,1);
+		W->SetMapLoadingActive(false); W->BeginLoadingLoop();
+		FHALMapLoadingTextTestAccess::Finish(W.Get());
+		FHALMapLoadingTextTestAccess::Boundary(W.Get());
+		TestEqual(TEXT("An unfinished load starts another round at zero progress"),W->GetRevealProgress(),0.f);
+		TestEqual(TEXT("An unfinished load restores opacity for the next round"),W->GetRenderOpacity(),1.f);
+		TestFalse(TEXT("Readiness during the second round still waits for its fade"),W->RequestLoadingFinish());
+		FHALMapLoadingTextTestAccess::Finish(W.Get()); FHALMapLoadingTextTestAccess::Boundary(W.Get());
+		TestEqual(TEXT("Both complete rounds are counted"),FHALMapLoadingTextTestAccess::Cycles(W.Get()),2);
+		TestTrue(TEXT("The second round releases the exit"),W->HasLoadingFinished());
+		W->SetMapLoadingActive(false); W->BeginLoadingLoop();
+		FHALMapLoadingTextTestAccess::Finish(W.Get());
+		TestTrue(TEXT("Readiness during the blank interval can leave immediately"),W->RequestLoadingFinish());
+		W->SetMapLoadingActive(false); W->BeginLoadingLoop();
+		auto* Animation=FHALMapLoadingTextTestAccess::Animation(W.Get());
+		W->PlayAnimation(Animation,.9f,1,EUMGSequencePlayMode::Forward,1.f,false); W->FlushAnimations();
+		W->SetLoadingPlaybackSuspended(true);
+		TestTrue(TEXT("Blocking playback preserves its animation cursor"),FMath::IsNearlyEqual(W->GetAnimationCurrentTime(Animation),.9f,.005f));
+		W->SetLoadingPlaybackSuspended(false); FHALMapLoadingTextTestAccess::Resume(W.Get());
+		TestTrue(TEXT("Unblocking resumes from the same cursor rather than wall-clock time"),FMath::IsNearlyEqual(W->GetAnimationCurrentTime(Animation),.9f,.005f));
+		TestFalse(TEXT("Unblocking is not considered a completed round"),W->RequestLoadingFinish());
+		W->SetMapLoadingActive(false);
+		const int32 Before=Notifications;
+		FHALMapLoadingTextTestAccess::Boundary(W.Get()); FHALMapLoadingTextTestAccess::Resume(W.Get());
+		TestEqual(TEXT("Cancellation prevents a stale boundary callback"),Notifications,Before);
+		W->OnLoadingFinished.Clear(); FHALMapLoadingTextTestAccess::Restore(W.Get());
+	}
+	GI->Shutdown(); World->DestroyWorld(false); GEngine->DestroyWorldContext(World);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALMapLoadingHandoffTest,"HAL.FutureCreation.GameFlow.MapLoadingText.PanelAndTravelHandoff",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FHALMapLoadingHandoffTest::RunTest(const FString&)
+{
+	TStrongObjectPtr<UHALNetworkGameInstance> GI(NewObject<UHALNetworkGameInstance>(GEngine)); GI->InitializeStandalone();
+	auto* World=GI->GetWorld(); auto* Context=GI->GetWorldContext();
+	TStrongObjectPtr<UGameViewportClient> Viewport(NewObject<UGameViewportClient>(GEngine));
+	auto Overlay=SNew(SOverlay);
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	Viewport->SetViewportOverlayWidget(nullptr,Overlay);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	Context->GameViewport=Viewport.Get();
+	auto* Class=LoadClass<UHALGameFlowScreenWidget>(nullptr,TEXT("/Game/UI/GameFlow/Screens/MatchFlow/WBP_GF_Loading.WBP_GF_Loading_C"));
+	if (!TestNotNull(TEXT("The saved loading page loads"),Class)) { GI->Shutdown(); Context->GameViewport=nullptr; World->DestroyWorld(false); GEngine->DestroyWorldContext(World); return false; }
+	{
+		TStrongObjectPtr<UHALGameFlowScreenWidget> Screen(CreateWidget<UHALGameFlowScreenWidget>(GI.Get(),Class));
+		TSharedPtr<SWidget> Slate=Screen->TakeWidget(); Screen->UpdateActive(true);
+		auto* Text=CastChecked<UHALMapLoadingTextWidget>(Screen->GetWidgetFromName(TEXT("WBP_MapLoadingText")));
+		FHALRoomView View; View.bRoomAvailable=true; View.Phase=EHALRoomPhase::Loading;
+		Screen->PresentView(View);
+		TestEqual(TEXT("Room availability cannot hide an unfinished MAP round"),Screen->GetWidgetFromName(TEXT("MapLoadingPanel"))->GetVisibility(),ESlateVisibility::SelfHitTestInvisible);
+		TestEqual(TEXT("Player counts wait behind the unfinished round"),Screen->GetWidgetFromName(TEXT("PlayersLoadingPanel"))->GetVisibility(),ESlateVisibility::Collapsed);
+		FHALMapLoadingTextTestAccess::Finish(Text); FHALMapLoadingTextTestAccess::Boundary(Text);
+		TestEqual(TEXT("Player counts appear after the round's fade"),Screen->GetWidgetFromName(TEXT("PlayersLoadingPanel"))->GetVisibility(),ESlateVisibility::SelfHitTestInvisible);
+		TStrongObjectPtr<UHALGameFlowScreenWidget> Container(CreateWidget<UHALGameFlowScreenWidget>(GI.Get(),UHALGameFlowScreenWidget::StaticClass()));
+		Container->bMatchFlowContainer=true;
+		auto* Pages=Container->WidgetTree->ConstructWidget<UWidgetSwitcher>(); Container->WidgetTree->RootWidget=Pages;
+		Pages->AddChild(Screen.Get());
+		auto* Countdown=CreateWidget<UHALGameFlowScreenWidget>(Container.Get(),UHALGameFlowScreenWidget::StaticClass()); Countdown->Panel=EHALGameFlowPanel::Countdown; Pages->AddChild(Countdown);
+		TSharedPtr<SWidget> ContainerSlate=Container->TakeWidget(); Container->UpdateActive(true); Container->ShowFlowScreen(Screen.Get());
+		Container->ShowFlowScreen(Countdown); Container->ShowFlowScreen(Countdown);
+		TestEqual(TEXT("Switcher stays on Loading until the current round ends"),Pages->GetActiveWidget(),static_cast<UWidget*>(Screen.Get()));
+		FHALMapLoadingTextTestAccess::Finish(Text); FHALMapLoadingTextTestAccess::Boundary(Text);
+		TestEqual(TEXT("Switcher commits the latest requested page at the boundary"),Pages->GetActiveWidget(),static_cast<UWidget*>(Countdown));
+		Container->UpdateActive(false); ContainerSlate.Reset(); Screen->UpdateActive(false); Slate.Reset();
+		FHALWidgetExtensionTestAccess::ConfigureTravel(GI.Get(),Class,TEXT("/Game/Maps/FixturePractice"));
+		GI->BeginTravelPresentation(true);
+		auto* Travel=CastChecked<UHALGameFlowScreenWidget>(FHALWidgetExtensionTestAccess::TravelWidget(GI.Get()));
+		auto* TravelText=CastChecked<UHALMapLoadingTextWidget>(Travel->GetWidgetFromName(TEXT("WBP_MapLoadingText")));
+		FHALWidgetExtensionTestAccess::SetResourcesReady(GI.Get());
+		TestFalse(TEXT("Physical resource readiness alone does not acknowledge the round"),GI->UpdateMatchResources(nullptr));
+		TestTrue(TEXT("Physical readiness remains truthful while the animation finishes"),FHALWidgetExtensionTestAccess::ResourcesReady(GI.Get()));
+		TestEqual(TEXT("The transfer layer remains mounted during the round"),FHALWidgetExtensionTestAccess::TravelWidget(GI.Get()),static_cast<UUserWidget*>(Travel));
+		FHALMapLoadingTextTestAccess::Finish(TravelText); FHALMapLoadingTextTestAccess::Boundary(TravelText);
+		TestNull(TEXT("Only the faded boundary removes the transfer layer"),FHALWidgetExtensionTestAccess::TravelWidget(GI.Get()));
+		TestTrue(TEXT("The local ready poll is released after both gates"),GI->UpdateMatchResources(nullptr));
+		GI->BeginTravelPresentation(true);
+		Travel=CastChecked<UHALGameFlowScreenWidget>(FHALWidgetExtensionTestAccess::TravelWidget(GI.Get()));
+		TravelText=CastChecked<UHALMapLoadingTextWidget>(Travel->GetWidgetFromName(TEXT("WBP_MapLoadingText")));
+		TestFalse(TEXT("A new trip starts a new minimum round"),FHALWidgetExtensionTestAccess::FinishTravel(GI.Get()));
+		FHALWidgetExtensionTestAccess::EndTravel(GI.Get());
+		FHALMapLoadingTextTestAccess::Boundary(TravelText);
+		TestNull(TEXT("Forced cleanup cannot be undone by a stale callback"),FHALWidgetExtensionTestAccess::TravelWidget(GI.Get()));
+		TestEqual(TEXT("All transfer layers were released"),Overlay->GetChildren()->Num(),0);
+		FHALWidgetExtensionTestAccess::ResetResources(GI.Get());
+		FHALWidgetExtensionTestAccess::ConfigureTravel(GI.Get(),UHALTravelLoadingWidget::StaticClass(),TEXT("/Game/Maps/FixturePractice"));
+		GI->BeginTravelPresentation(true);
+		auto* Progress=CastChecked<UHALTravelLoadingWidget>(FHALWidgetExtensionTestAccess::TravelWidget(GI.Get()));
+		TestFalse(TEXT("The cloud progress screen retains its finish hold"),FHALWidgetExtensionTestAccess::FinishTravel(GI.Get()));
+		TestFalse(TEXT("Repeated finish requests do not bypass the progress hold"),FHALWidgetExtensionTestAccess::FinishTravel(GI.Get()));
+		TestEqual(TEXT("The progress screen remains mounted until its own completion"),FHALWidgetExtensionTestAccess::TravelWidget(GI.Get()),static_cast<UUserWidget*>(Progress));
+		// A zero-duration instance exercises its real synchronous completion callback without changing any saved defaults.
+		Progress->ExtraHoldMinSeconds=Progress->ExtraHoldMaxSeconds=Progress->CompletionFlashSeconds=0.f;
+		Progress->StartPresentation();
+		TestTrue(TEXT("The existing progress completion callback still releases the overlay"),FHALWidgetExtensionTestAccess::FinishTravel(GI.Get()));
+		TestNull(TEXT("The progress completion clears its transient instance"),FHALWidgetExtensionTestAccess::TravelWidget(GI.Get()));
+		TestEqual(TEXT("Progress cleanup also releases the viewport layer"),Overlay->GetChildren()->Num(),0);
+	}
+	GI->Shutdown(); Context->GameViewport=nullptr; World->DestroyWorld(false); GEngine->DestroyWorldContext(World);
 	return true;
 }
 
@@ -215,28 +355,37 @@ bool FHALMapLoadingPlaybackTest::RunTest(const FString&)
 				Widget->PlayAnimation(Animation,Seconds,1,EUMGSequencePlayMode::Forward,1.f,false);
 				Widget->FlushAnimations();
 			};
+			auto* Image=CastChecked<UImage>(Widget->GetWidgetFromName(TEXT("IMG_MAP")));
+			Evaluate(0.f);
+			TestTrue(TEXT("The real MAP track starts centered"),FMath::IsNearlyEqual(Image->GetRenderTransform().Translation.X,203.125,.01));
 			Evaluate(.9f);
+			TestTrue(TEXT("The real MAP track moves during drawing"),Image->GetRenderTransform().Translation.X>0. && Image->GetRenderTransform().Translation.X<203.125);
 			TestTrue(TEXT("UMG evaluates the root Progress track"),FMath::IsNearlyEqual(Widget->GetRevealProgress(),.5f,.01f));
 			float Amount=0;
 			FHALMapLoadingTextTestAccess::Material(Widget.Get())->GetScalarParameterValue(FMaterialParameterInfo(TEXT("Progress")),Amount);
 			TestTrue(TEXT("The evaluated property invokes the material setter"),FMath::IsNearlyEqual(Amount,.5f,.01f));
 			auto* Text=CastChecked<UTextBlock>(Widget->GetWidgetFromName(TEXT("TXT_LOADING")));
 			TestTrue(TEXT("LOADING is still behind the clipping edge halfway through MAP"),Text->GetRenderTransform().Translation.X<-399.);
-			Evaluate(1.755f);
+			Evaluate(1.4f);
+			TestTrue(TEXT("The real MAP track reaches the original layout after A"),FMath::IsNearlyZero(Image->GetRenderTransform().Translation.X,.01));
+			TestTrue(TEXT("LOADING is still at its initial position exactly when A completes"),Text->GetRenderTransform().Translation.X<-399.);
+			Evaluate(1.625f);
 			TestTrue(TEXT("UMG evaluates the real horizontal entrance"),Text->GetRenderTransform().Translation.X>-200. && Text->GetRenderTransform().Translation.X<0.);
 			TestEqual(TEXT("The entrance keeps the whole text opaque"),Widget->GetRenderOpacity(),1.f);
-			Evaluate(2.23f);
+			Evaluate(2.1f);
 			TestTrue(TEXT("UMG fades the whole text widget halfway"),FMath::IsNearlyEqual(Widget->GetRenderOpacity(),.5f,.01f));
 			TestEqual(TEXT("The reveal remains complete while fading"),Widget->GetRevealProgress(),1.f);
-			Evaluate(2.48f);
+			Evaluate(2.35f);
 			TestTrue(TEXT("UMG reaches fully transparent text"),Widget->GetRenderOpacity()<.001f);
 			Widget->SetMapLoadingActive(true);
 			TestTrue(TEXT("A repeated active request preserves the faded result"),Widget->GetRenderOpacity()<.001f);
 			Widget->SetMapLoadingActive(false); Widget->FlushAnimations();
 			TestEqual(TEXT("Stopping the sequence resets widget opacity"),Widget->GetRenderOpacity(),1.f);
+			TestTrue(TEXT("Stopping restores MAP's Designer position"),FMath::IsNearlyZero(Image->GetRenderTransform().Translation.X,.01));
 			Widget->SetMapLoadingActive(true); Widget->FlushAnimations();
 			TestTrue(TEXT("A second entrance starts with an empty MAP"),Widget->GetRevealProgress()<.01f);
 			TestEqual(TEXT("A second entrance restores full opacity"),Widget->GetRenderOpacity(),1.f);
+			TestTrue(TEXT("A second entrance restores the centered MAP start without drift"),FMath::IsNearlyEqual(Image->GetRenderTransform().Translation.X,203.125,.01));
 		}
 		Widget->StopAllAnimations(); Widget->FlushAnimations();
 		FHALMapLoadingTextTestAccess::Restore(Widget.Get()); Slate.Reset();
@@ -279,7 +428,7 @@ bool FHALMapLoadingSavedWidgetTest::RunTest(const FString&)
 				if (auto* Resource=FHALMapLoadingTextTestAccess::Material(Child)->GetMaterial()->GetMaterialResource(GMaxRHIShaderPlatform))
 				{ Resource->FinishCompilation(); }
 				if (GShaderCompilingManager) { GShaderCompilingManager->FinishAllCompilation(); }
-				const FString Directory=FPaths::ProjectSavedDir()/TEXT("Diagnostics/MapLoadingText_20261210/SavedWidgetPlayback");
+				const FString Directory=FPaths::ProjectSavedDir()/TEXT("Diagnostics/MapLoadingMove_20261210/SavedWidgetPlayback");
 				IFileManager::Get().MakeDirectory(*Directory,true);
 				FWidgetRenderer Renderer(true,false);
 				TArray<FColor> LastPixels,EmptyPixels,FullPixels;
@@ -302,7 +451,7 @@ bool FHALMapLoadingSavedWidgetTest::RunTest(const FString&)
 					return Ink;
 				};
 				int32 PreviousInk=0;
-				for (const int32 Milliseconds:{0,200,400,600,800,1000,1200,1400,1600,1755,1980})
+				for (const int32 Milliseconds:{0,200,400,600,800,1000,1200,1400,1600,1800,1850})
 				{
 					const float Seconds=Milliseconds/1000.f;
 					Child->PlayAnimation(Animation,Seconds,1,EUMGSequencePlayMode::Forward,1.f,false); Child->FlushAnimations();
@@ -316,14 +465,23 @@ bool FHALMapLoadingSavedWidgetTest::RunTest(const FString&)
 					MID->GetVectorParameterValue(FMaterialParameterInfo(TEXT("TextColor")),MaterialColor);
 					AddInfo(FString::Printf(TEXT("Sample %d: progress %.3f/%.3f, image opacity %.2f, visibility %d, brush %s, color %s, LOADING X %.3f -> %.3f"),Milliseconds,Child->GetRevealProgress(),MaterialProgress,Image->GetRenderOpacity(),int32(Image->GetVisibility()),*GetNameSafe(Image->GetBrush().GetResourceObject()),*MaterialColor.ToString(),Transform.Translation.X,FinalTransform.Translation.X));
 					TestTrue(TEXT("Only LOADING's horizontal translation changes"),Transform.Scale==FinalTransform.Scale && Transform.Shear==FinalTransform.Shear && Transform.Angle==FinalTransform.Angle && Transform.Translation.Y==FinalTransform.Translation.Y);
-					if (Milliseconds<1530) { TestTrue(TEXT("LOADING waits outside its saved clipping boundary"),Transform.Translation.X<=-400.f); }
-					if (Milliseconds==1980) { TestTrue(TEXT("LOADING reaches its saved final position"),FMath::IsNearlyEqual(Transform.Translation.X,FinalTransform.Translation.X,.01)); }
+					if (Milliseconds<1400) { TestTrue(TEXT("LOADING waits outside its saved clipping boundary"),Transform.Translation.X<=-400.f); }
+					if (Milliseconds==1850) { TestTrue(TEXT("LOADING reaches its saved final position"),FMath::IsNearlyEqual(Transform.Translation.X,FinalTransform.Translation.X,.01)); }
 					const int32 Ink=Render({1920,1080},FString::Printf(TEXT("Frame_%04d.png"),Milliseconds));
 					if (Milliseconds==0) { EmptyPixels=LastPixels; }
-					if (Milliseconds==1980) { FullPixels=LastPixels; }
+					if (Milliseconds==0)
+					{
+						for (const FIntPoint Size:{FIntPoint(1280,720),FIntPoint(1920,1080),FIntPoint(2560,1080)})
+						{
+							Render(Size,FString::Printf(TEXT("Centered_%dx%d.png"),Size.X,Size.Y));
+							const auto Geometry=Image->GetCachedGeometry();
+							TestTrue(TEXT("MAP's initial center matches the viewport at every tested resolution"),Geometry.LocalToAbsolute(Geometry.GetLocalSize()*.5).Equals(FVector2D(Size)*.5,1.));
+						}
+					}
+					if (Milliseconds==1850) { FullPixels=LastPixels; }
 					if (Milliseconds==0) { TestEqual(TEXT("The initial MAP frame is empty"),Ink,0); }
 					else { TestTrue(TEXT("Visible MAP coverage grows continuously"),Ink>=PreviousInk && Ink>0); }
-					if (Milliseconds==1980) { TestTrue(TEXT("The completed MAP is visible in the GPU frame"),Ink>3000); }
+					if (Milliseconds==1850) { TestTrue(TEXT("The completed MAP is visible in the GPU frame"),Ink>3000); }
 					PreviousInk=Ink;
 				}
 				if (PreviousInk==0)
@@ -359,12 +517,12 @@ bool FHALMapLoadingSavedWidgetTest::RunTest(const FString&)
 					return Total;
 				};
 				const uint64 FullContrast=Contrast(FullPixels);
-				Child->PlayAnimation(Animation,2.23f,1,EUMGSequencePlayMode::Forward,1.f,false); Child->FlushAnimations();
+				Child->PlayAnimation(Animation,2.1f,1,EUMGSequencePlayMode::Forward,1.f,false); Child->FlushAnimations();
 				Render({1920,1080},TEXT("Fade_Half.png"));
 				const uint64 HalfContrast=Contrast(LastPixels);
 				TestTrue(TEXT("MAP material and LOADING text both fade in the GPU frame"),HalfContrast>FullContrast/4 && HalfContrast<FullContrast*3/4);
 				TestTrue(TEXT("The saved child reaches half opacity"),FMath::IsNearlyEqual(Child->GetRenderOpacity(),.5f,.01f));
-				Child->PlayAnimation(Animation,2.48f,1,EUMGSequencePlayMode::Forward,1.f,false); Child->FlushAnimations();
+				Child->PlayAnimation(Animation,2.35f,1,EUMGSequencePlayMode::Forward,1.f,false); Child->FlushAnimations();
 				Render({1920,1080},TEXT("Fade_End.png"));
 					TestEqual(TEXT("Fading removes all text while preserving the independent background"),Contrast(LastPixels),uint64(0));
 				TestTrue(TEXT("The saved child ends fully transparent"),Child->GetRenderOpacity()<.001f);
@@ -373,6 +531,8 @@ bool FHALMapLoadingSavedWidgetTest::RunTest(const FString&)
 				TestEqual(TEXT("A repeated parent view keeps the completed word"),Child->GetRevealProgress(),1.f);
 				TestTrue(TEXT("A repeated parent view keeps the text faded"),Child->GetRenderOpacity()<.001f);
 				View.bRoomAvailable=true; Screen->PresentView(View);
+				TestEqual(TEXT("The saved screen holds its map panel until a completion event"),Screen->GetWidgetFromName(TEXT("MapLoadingPanel"))->GetVisibility(),ESlateVisibility::SelfHitTestInvisible);
+				FHALMapLoadingTextTestAccess::Finish(Child); FHALMapLoadingTextTestAccess::Boundary(Child);
 				TestEqual(TEXT("The player loading view resets MAP"),Child->GetRevealProgress(),0.f);
 				TestEqual(TEXT("The map panel is hidden during player loading"),Screen->GetWidgetFromName(TEXT("MapLoadingPanel"))->GetVisibility(),ESlateVisibility::Collapsed);
 				View.bShowResults=true; Screen->PresentView(View);
@@ -585,4 +745,130 @@ namespace
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALLoadingRealTravelTest,"HAL.FutureCreation.GameFlow.LoadingTriangleGrid.RealMapTravel",EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
 bool FHALLoadingRealTravelTest::RunTest(const FString&)
 { FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<FHALLoadingRealTravelProbe>(this)); return true; }
+
+namespace
+{
+	// Real viewport playback and the normal authority Start action, without seeking or injecting finish events.
+	class FHALLoadingLoopTravelProbe : public IAutomationLatentCommand
+	{
+		FAutomationTestBase* Test;
+		TWeakObjectPtr<UHALNetworkGameInstance> GI;
+		TStrongObjectPtr<UHALGameFlowScreenWidget> Preview{nullptr};
+		TStrongObjectPtr<UHALMapLoadingTextWidget> Text{nullptr};
+		FDelegateHandle Completion,MovieStart,MovieFinish;
+		double Started=FPlatformTime::Seconds(),RoundStarted=0,FinishRequested=0,NextRequest=0;
+		int32 Step=0,Notifications=0,BlockingSections=0,ResumedSections=0;
+		float PausedCursor=0;
+		bool bSawResources=false,bSawReadyHeld=false;
+		void ClearPreview()
+		{
+			if (Preview) { Preview->OnLoadingFinished.Remove(Completion); Preview->UpdateActive(false); Preview->RemoveFromParent(); Preview.Reset(); }
+			Text.Reset();
+		}
+		bool CreatePreview(AHALPlayerController* PC)
+		{
+			auto* Class=LoadClass<UHALGameFlowScreenWidget>(nullptr,TEXT("/Game/UI/GameFlow/Screens/MatchFlow/WBP_GF_Loading.WBP_GF_Loading_C"));
+			Preview.Reset(CreateWidget<UHALGameFlowScreenWidget>(PC,Class));
+			if (!Preview) { Test->AddError(TEXT("The saved loading screen is unavailable")); return false; }
+			Preview->AddToViewport(5000); Preview->UpdateActive(false); Preview->PresentView(FHALRoomView()); Preview->UpdateActive(true);
+			Text.Reset(Cast<UHALMapLoadingTextWidget>(Preview->GetWidgetFromName(TEXT("WBP_MapLoadingText"))));
+			if (!Text) { Test->AddError(TEXT("The saved loading text is unavailable")); return false; }
+			Completion=Preview->OnLoadingFinished.AddLambda([this](){ ++Notifications; });
+			RoundStarted=FPlatformTime::Seconds(); return true;
+		}
+	public:
+		explicit FHALLoadingLoopTravelProbe(FAutomationTestBase* InTest):Test(InTest) {}
+		~FHALLoadingLoopTravelProbe()
+		{
+			ClearPreview();
+			if (GetMoviePlayer()) { GetMoviePlayer()->OnMoviePlaybackStarted().Remove(MovieStart); GetMoviePlayer()->OnMoviePlaybackFinished().Remove(MovieFinish); }
+		}
+		bool Update() override
+		{
+			const double Now=FPlatformTime::Seconds();
+			if (Now-Started>150) { Test->AddError(FString::Printf(TEXT("Loading loop travel timeout: Step=%d Resources=%d HeldReady=%d"),Step,bSawResources,bSawReadyHeld)); return true; }
+			if (!GI.IsValid())
+			{
+				for (const auto& C:GEngine->GetWorldContexts())
+				{ if (C.WorldType==EWorldType::Game && C.World()) { GI=C.World()->GetGameInstance<UHALNetworkGameInstance>(); break; } }
+				if (!GI.IsValid()) { Test->AddError(TEXT("Run in standalone -game on the development practice room")); return true; }
+			}
+			auto* World=GI->GetWorld(); auto* PC=World?Cast<AHALPlayerController>(World->GetFirstPlayerController()):nullptr;
+			if (!PC) { return false; }
+			if (Step==0)
+			{
+				if (!CreatePreview(PC)) { return true; }
+				Test->TestFalse(TEXT("A naturally playing first round holds immediate readiness"),Preview->RequestLoadingFinish());
+				Step=1; return false;
+			}
+			if (Step==1)
+			{
+				if (!Notifications) { return false; }
+				Test->TestEqual(TEXT("Immediate readiness releases after exactly one natural fade"),FHALMapLoadingTextTestAccess::Cycles(Text.Get()),1);
+				Test->TestTrue(TEXT("The first round was displayed for its full duration"),Now-RoundStarted>=2.3);
+				ClearPreview(); Notifications=0; if (!CreatePreview(PC)) { return true; }
+				Step=2; return false;
+			}
+			if (Step==2)
+			{
+				const float Cursor=Text->GetAnimationCurrentTime(FHALMapLoadingTextTestAccess::Animation(Text.Get()));
+				if (FHALMapLoadingTextTestAccess::Cycles(Text.Get())<2 || Cursor<.2f || Cursor>1.5f) { return false; }
+				Test->TestFalse(TEXT("Readiness in the third natural round waits for that round"),Preview->RequestLoadingFinish());
+				FinishRequested=Now; Step=3; return false;
+			}
+			if (Step==3)
+			{
+				if (!Notifications) { return false; }
+				Test->TestEqual(TEXT("A slow load completes three full natural rounds"),FHALMapLoadingTextTestAccess::Cycles(Text.Get()),3);
+				Test->TestTrue(TEXT("The third round is not cut at readiness"),Now-FinishRequested>.7);
+				ClearPreview(); Step=4;
+				MovieStart=GetMoviePlayer()->OnMoviePlaybackStarted().AddLambda([this]()
+				{
+					if (auto* S=Cast<UHALGameFlowScreenWidget>(FHALWidgetExtensionTestAccess::TravelWidget(GI.Get())))
+					{
+						Text.Reset(Cast<UHALMapLoadingTextWidget>(S->GetWidgetFromName(TEXT("WBP_MapLoadingText"))));
+						if (Text) { PausedCursor=Text->GetAnimationCurrentTime(FHALMapLoadingTextTestAccess::Animation(Text.Get())); ++BlockingSections; }
+					}
+				});
+				MovieFinish=GetMoviePlayer()->OnMoviePlaybackFinished().AddLambda([this]()
+				{
+					if (Text) { Test->TestTrue(TEXT("Real blocking load preserves the text cursor"),FMath::IsNearlyEqual(Text->GetAnimationCurrentTime(FHALMapLoadingTextTestAccess::Animation(Text.Get())),PausedCursor,.01f)); ++ResumedSections; }
+				});
+			}
+			auto* State=World->GetGameState<AHALMatchGameState>(); auto* Room=State?State->GetRoom():nullptr;
+			auto* PS=PC->GetPlayerState<AHALPlayerState>(); if (!Room || !PS) { return false; }
+			if (Step==4)
+			{
+				if (Now<NextRequest || PC->IsRoomRequestPending()) { return false; } NextRequest=Now+.2;
+				auto* Catalog=Room->GetData().Catalog.LoadSynchronous(); if (!Catalog || Catalog->Vehicles.IsEmpty()) { return false; }
+				if (PS->GetRoomData().VehicleId.IsNone()) { PC->SelectRoomVehicle(Catalog->Vehicles[0].VehicleId); }
+				else if (PS->GetRoomData().Phase==EHALRoomPlayerPhase::Selecting) { PC->ConfirmRoomVehicle(); }
+				else if (Room->CheckStart(PC)==EHALRoomResult::Accepted)
+				{
+					Test->AddInfo(TEXT("Starting the formal resource preload and seamless match travel"));
+					RoundStarted=Now; PC->RequestStartMatch(); Step=5;
+				}
+				return false;
+			}
+			bSawResources|=FHALWidgetExtensionTestAccess::ResourcesActive(GI.Get());
+			auto* Overlay=FHALWidgetExtensionTestAccess::TravelWidget(GI.Get());
+			if (Overlay && FHALWidgetExtensionTestAccess::ResourcesReady(GI.Get()))
+			{
+				bSawReadyHeld=true;
+				Test->TestFalse(TEXT("A ready resource set cannot acknowledge before the visible round finishes"),PS->GetRoomData().bClientLoaded);
+			}
+			if (UWorld::RemovePIEPrefix(World->GetOutermost()->GetName())!=TEXT("/Game/Maps/MVPB_Match") || World->IsInSeamlessTravel()
+				|| Overlay || Room->GetData().Phase==EHALRoomPhase::Loading) { return false; }
+			Test->TestTrue(TEXT("The formal round reached real resource readiness"),bSawResources && FHALWidgetExtensionTestAccess::ResourcesReady(GI.Get()));
+			Test->TestTrue(TEXT("At least one complete text round precedes the real match handoff"),Text && FHALMapLoadingTextTestAccess::Cycles(Text.Get())>=1);
+			Test->TestTrue(TEXT("Standalone blocking sections pause and resume the live UMG"),BlockingSections>0 && ResumedSections==BlockingSections);
+			Test->TestTrue(TEXT("The match acknowledges loading after the overlay has finished"),PS->GetRoomData().bClientLoaded);
+			Test->AddInfo(FString::Printf(TEXT("NaturalRounds=1,3 RealTravelRounds=%d BlockingSections=%d ReadyHeld=%d TravelSeconds=%.2f"),Text?FHALMapLoadingTextTestAccess::Cycles(Text.Get()):0,BlockingSections,bSawReadyHeld,Now-RoundStarted));
+			return true;
+		}
+	};
+}
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALLoadingLoopTravelTest,"HAL.FutureCreation.GameFlow.LoadingTriangleGrid.CompleteLoopTravel",EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+bool FHALLoadingLoopTravelTest::RunTest(const FString&)
+{ FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<FHALLoadingLoopTravelProbe>(this)); return true; }
 #endif

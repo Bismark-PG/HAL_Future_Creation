@@ -25,6 +25,7 @@
 #include "HALMovementAreaReceiver.h"
 #include "HALHealingAreaReceiver.h"
 #include "HALEnergyAreaReceiver.h"
+#include "HALBoostAreaReceiver.h"
 #include "HALVehiclePresentationComponent.h"
 #include "HALVehicleStatusFXSubsystem.h"
 #include "HALVehicleStatusFXComponent.h"
@@ -134,6 +135,7 @@ ATestVehiclePawn::ATestVehiclePawn()
 	MovementAreaReceiver = CreateDefaultSubobject<UHALMovementAreaReceiver>(TEXT("MovementAreaReceiver"));
 	HealingAreaReceiver = CreateDefaultSubobject<UHALHealingAreaReceiver>(TEXT("HealingAreaReceiver"));
 	EnergyAreaReceiver = CreateDefaultSubobject<UHALEnergyAreaReceiver>(TEXT("EnergyAreaReceiver"));
+	BoostAreaReceiver = CreateDefaultSubobject<UHALBoostAreaReceiver>(TEXT("BoostAreaReceiver"));
 
 	BallControlPoint = CreateDefaultSubobject<USceneComponent>(TEXT("BallControlPoint"));
 	BallControlPoint->SetupAttachment(CollisionRoot);
@@ -331,6 +333,7 @@ void ATestVehiclePawn::BindVehicleAbilitySystem(UHALAbilitySystemComponent* ASC,
 	MovementAreaReceiver->Bind(ASC);
 	HealingAreaReceiver->Bind(ASC);
 	EnergyAreaReceiver->Bind(ASC);
+	BoostAreaReceiver->Bind(ASC);
 	if (HasAuthority() && bConfigurationValid)
 	{
 		ASC->InitializeCombat(RuntimeCombatConfig);
@@ -361,6 +364,7 @@ void ATestVehiclePawn::UninitializeAbilitySystem()
 	MovementAreaReceiver->Unbind();
 	HealingAreaReceiver->Unbind();
 	EnergyAreaReceiver->Unbind();
+	BoostAreaReceiver->Unbind();
 	MovementEffectBridge->Unbind();
 	UHALAbilitySystemComponent* ASC = Health->GetBoundAbilitySystem();
 	Health->UnbindFromAbilitySystem();
@@ -436,6 +440,7 @@ void ATestVehiclePawn::RetireForVehicleTransition()
 	VehicleRecovery->CancelForOwnerExit(); MovementAreaReceiver->ClearForOwnerExit();
 	HealingAreaReceiver->ClearForOwnerExit();
 	EnergyAreaReceiver->ClearForOwnerExit();
+	BoostAreaReceiver->ClearForOwnerExit();
 	UninitializeAbilitySystem(); ArcadeMovement->SetHistoryInputBlocked(true); ResetInputCommand();
 	GetWorldTimerManager().ClearTimer(InputSendTimerHandle); GetWorldTimerManager().ClearTimer(RemoteInputTimeoutHandle);
 	RemoveDefaultInputContext(); DynamicCamera->ResetCamera(EHALCameraResetReason::OwnerExit);

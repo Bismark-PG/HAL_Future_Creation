@@ -65,6 +65,10 @@ namespace HALGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Effect_Scope_Avatar, "Effect.Scope.Avatar", "Remove this active effect when the current Avatar changes or is lost.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Effect_ImpactImmunity, "Effect.Vehicle.ImpactImmunity", "Identifies the native timed immunity effect, separate from other immunity sources.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Effect_Movement_Boost, "Effect.Vehicle.MovementBoost", "Identifies the first movement boost family; debug removal preserves other movement GEs.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_Movement_BoostArea, "State.Movement.BoostArea", "Selected acceleration-area contribution is active.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Effect_Movement_BoostArea, "Effect.Vehicle.BoostArea", "Avatar-scoped area boost; independent of timed movement boosts.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Data_Movement_BoostAreaAcceleration, "Data.Movement.BoostAreaAcceleration", "Selected boost-area acceleration delta.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Data_Movement_BoostAreaSpeed, "Data.Movement.BoostAreaSpeed", "Selected boost-area speed-limit delta.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_Movement_Boost, "State.Movement.Boost", "Movement boost is active; actual scales are consumed from per-physics-frame history.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_Movement_SlowArea, "State.Movement.SlowArea", "A selected slowing-area GE is active; recovery after exit is stored in physics history.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_Movement_SlipperyArea, "State.Movement.SlipperyArea", "A selected slippery-area GE is active; does not change chassis mass or collision.");

@@ -5,6 +5,9 @@
 #include "HALArenaEffectGenerator.generated.h"
 
 class AHALExpandingSlipperyArea;
+class AHALExpandingHealingArea;
+class AHALExpandingEnergyArea;
+class AHALExpandingBoostArea;
 class AHALBlackHole;
 class AHALElectricSphereGimmick;
 class UBoxComponent;
@@ -18,7 +21,10 @@ class UStaticMeshComponent;
 class UPrimitiveComponent;
 
 UENUM(BlueprintType)
-enum class EHALArenaEffect : uint8 { None, SlipperyArea, BlackHole, ElectricField };
+enum class EHALArenaEffect : uint8 { None, SlipperyArea, BlackHole, ElectricField, HealingArea, EnergyArea, BoostArea };
+
+UENUM(BlueprintType)
+enum class EHALArenaEffectPool : uint8 { Traps, PositiveAreas };
 
 UENUM(BlueprintType)
 enum class EHALArenaGeneratorStage : uint8 { Waiting, Rolling, Revealing, Hint, Delay, Active, Finished, Disabled };
@@ -28,6 +34,8 @@ struct HAL_FUTURE_CREATION_API FHALArenaGeneratorConfig
 {
 	GENERATED_BODY()
 	FHALArenaGeneratorConfig();
+	/** Existing pillars keep Traps. PositiveAreas uses the same three-slot reel and lifecycle. */
+	UPROPERTY(EditAnywhere, Category="Effects") EHALArenaEffectPool EffectPool = EHALArenaEffectPool::Traps;
 	UPROPERTY(EditAnywhere, Category="Timing", meta=(ClampMin="0", ClampMax="60", Units="s")) float RollSeconds = 1.5f;
 	UPROPERTY(EditAnywhere, Category="Timing", meta=(ClampMin="0", ClampMax="60", Units="s")) float RevealSeconds = .6f;
 	UPROPERTY(EditAnywhere, Category="Timing", meta=(ClampMin="0", ClampMax="60", Units="s")) float HintSeconds = .5f;
@@ -38,6 +46,9 @@ struct HAL_FUTURE_CREATION_API FHALArenaGeneratorConfig
 	UPROPERTY(EditAnywhere, Category="Effects") TSubclassOf<AHALExpandingSlipperyArea> SlipperyAreaClass;
 	UPROPERTY(EditAnywhere, Category="Effects") TSubclassOf<AHALBlackHole> BlackHoleClass;
 	UPROPERTY(EditAnywhere, Category="Effects") TSubclassOf<AHALElectricSphereGimmick> ElectricFieldClass;
+	UPROPERTY(EditAnywhere, Category="Effects|Positive Areas") TSubclassOf<AHALExpandingHealingArea> HealingAreaClass;
+	UPROPERTY(EditAnywhere, Category="Effects|Positive Areas") TSubclassOf<AHALExpandingEnergyArea> EnergyAreaClass;
+	UPROPERTY(EditAnywhere, Category="Effects|Positive Areas") TSubclassOf<AHALExpandingBoostArea> BoostAreaClass;
 	/** Shared world-space offset. Keeps the original serialized EffectOffset; per-effect offsets are added to it. */
 	UPROPERTY(EditAnywhere, Category="Placement", meta=(Units="cm", DisplayName="Base Effect Offset")) FVector EffectOffset = FVector::ZeroVector;
 	/** Added to Base Effect Offset. Initial Z aligns MVPB_Match's -80 cm area with its -190 cm pillar. */
@@ -46,6 +57,9 @@ struct HAL_FUTURE_CREATION_API FHALArenaGeneratorConfig
 	UPROPERTY(EditAnywhere, Category="Placement", meta=(Units="cm")) FVector BlackHoleOffset = FVector(0,0,190);
 	/** Added to Base Effect Offset. Initial Z aligns MVPB_Match's 0 cm electric field with its -190 cm pillar. */
 	UPROPERTY(EditAnywhere, Category="Placement", meta=(Units="cm")) FVector ElectricFieldOffset = FVector(0,0,190);
+	UPROPERTY(EditAnywhere, Category="Placement|Positive Areas", meta=(Units="cm")) FVector HealingAreaOffset = FVector(0,0,110);
+	UPROPERTY(EditAnywhere, Category="Placement|Positive Areas", meta=(Units="cm")) FVector EnergyAreaOffset = FVector(0,0,110);
+	UPROPERTY(EditAnywhere, Category="Placement|Positive Areas", meta=(Units="cm")) FVector BoostAreaOffset = FVector(0,0,110);
 	UPROPERTY(EditAnywhere, Category="Pillar", meta=(ClampMin="1", ClampMax="2000", Units="cm")) FVector PillarHalfExtent = FVector(40,40,100);
 	/** The Box is the pillar's only collider; visual meshes never block vehicles or balls. */
 	UPROPERTY(EditAnywhere, Category="Pillar") bool bSolidPillar = true;
@@ -57,6 +71,10 @@ struct HAL_FUTURE_CREATION_API FHALArenaGeneratorConfig
 	UPROPERTY(EditAnywhere, Category="Presentation|Forecast") TObjectPtr<UTexture2D> SlipperyAreaIcon;
 	UPROPERTY(EditAnywhere, Category="Presentation|Forecast") TObjectPtr<UTexture2D> BlackHoleIcon;
 	UPROPERTY(EditAnywhere, Category="Presentation|Forecast") TObjectPtr<UTexture2D> ElectricFieldIcon;
+	/** Positive mode falls back to text unless all three icons are assigned; never shows trap placeholders. */
+	UPROPERTY(EditAnywhere, Category="Presentation|Forecast|Positive Areas") TObjectPtr<UTexture2D> HealingAreaIcon;
+	UPROPERTY(EditAnywhere, Category="Presentation|Forecast|Positive Areas") TObjectPtr<UTexture2D> EnergyAreaIcon;
+	UPROPERTY(EditAnywhere, Category="Presentation|Forecast|Positive Areas") TObjectPtr<UTexture2D> BoostAreaIcon;
 	/** World-space edge of the selected (centre) icon. Actor scale does not apply. */
 	UPROPERTY(EditAnywhere, Category="Presentation|Forecast", meta=(ClampMin="10", ClampMax="2000", Units="cm")) float ForecastIconSize = 220.f;
 	/** Size of the two unselected side icons relative to the centre icon. */
@@ -79,7 +97,11 @@ struct HAL_FUTURE_CREATION_API FHALArenaGeneratorConfig
 	float PreviewRadius(EHALArenaEffect Effect) const;
 	FVector PlacementOffset(EHALArenaEffect Effect) const;
 	UClass* EffectClass(EHALArenaEffect Effect) const;
-	static EHALArenaEffect Draw(FRandomStream& Random);
+	EHALArenaEffect EffectAtSlot(int32 Slot) const;
+	int32 EffectSlot(EHALArenaEffect Effect) const;
+	UTexture2D* IconAtSlot(int32 Slot) const;
+	bool CanShowForecast() const;
+	static EHALArenaEffect Draw(FRandomStream& Random, EHALArenaEffectPool Pool = EHALArenaEffectPool::Traps);
 };
 
 /** One atomic replicated phase. Clients never author selections, transitions or effects. */
@@ -111,7 +133,7 @@ public:
 	UFUNCTION(BlueprintPure, Category="Arena Generator") EHALArenaEffect GetDisplayedEffect() const;
 	/** -1 for waiting, active effect or disabled; otherwise synchronized remaining phase time. */
 	UFUNCTION(BlueprintPure, Category="Arena Generator") float GetStageRemainingSeconds() const;
-	/** Continuous row position in icons; integer k shows effect 1+(k mod 3) at the centre. Never draws a result. */
+	/** Continuous row position in icons; integer k shows EffectAtSlot(k mod 3). Never draws a result. */
 	static double ForecastPosition(const FHALArenaGeneratorConfig& Config, const FHALArenaGeneratorState& InState, double Age);
 	UFUNCTION(BlueprintPure, Category="Arena Generator") float GetForecastPosition() const;
 	/** 1 to 0 across Hint + Delay; -1 outside the countdown. */

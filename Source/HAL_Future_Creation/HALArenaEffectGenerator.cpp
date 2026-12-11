@@ -4,6 +4,9 @@
 #include "HALBlackHole.h"
 #include "HALElectricSphereGimmick.h"
 #include "HALExpandingSlipperyArea.h"
+#include "HALExpandingHealingArea.h"
+#include "HALExpandingEnergyArea.h"
+#include "HALExpandingBoostArea.h"
 #include "HALGameFlowPermissions.h"
 #include "HALMatchGameState.h"
 #include "HALMatchFeverDefinition.h"
@@ -33,6 +36,9 @@ namespace
 		case EHALArenaEffect::SlipperyArea: return TEXT("SLIPPERY");
 		case EHALArenaEffect::BlackHole: return TEXT("BLACK HOLE");
 		case EHALArenaEffect::ElectricField: return TEXT("ELECTRIC");
+		case EHALArenaEffect::HealingArea: return TEXT("HEALING");
+		case EHALArenaEffect::EnergyArea: return TEXT("ENERGY");
+		case EHALArenaEffect::BoostArea: return TEXT("BOOST");
 		default: return TEXT("---");
 		}
 	}
@@ -43,6 +49,9 @@ namespace
 		case EHALArenaEffect::SlipperyArea: return FColor(40,220,255);
 		case EHALArenaEffect::BlackHole: return FColor(200,80,255);
 		case EHALArenaEffect::ElectricField: return FColor(255,220,40);
+		case EHALArenaEffect::HealingArea: return FColor::Green;
+		case EHALArenaEffect::EnergyArea: return FColor::Yellow;
+		case EHALArenaEffect::BoostArea: return FColor::Orange;
 		default: return FColor::White;
 		}
 	}
@@ -59,6 +68,9 @@ FHALArenaGeneratorConfig::FHALArenaGeneratorConfig()
 	SlipperyAreaClass = AHALExpandingSlipperyArea::StaticClass();
 	BlackHoleClass = AHALBlackHole::StaticClass();
 	ElectricFieldClass = AHALElectricSphereGimmick::StaticClass();
+	HealingAreaClass = AHALExpandingHealingArea::StaticClass();
+	EnergyAreaClass = AHALExpandingEnergyArea::StaticClass();
+	BoostAreaClass = AHALExpandingBoostArea::StaticClass();
 }
 UClass* FHALArenaGeneratorConfig::EffectClass(EHALArenaEffect Effect) const
 {
@@ -67,6 +79,9 @@ UClass* FHALArenaGeneratorConfig::EffectClass(EHALArenaEffect Effect) const
 	case EHALArenaEffect::SlipperyArea: return SlipperyAreaClass.Get();
 	case EHALArenaEffect::BlackHole: return BlackHoleClass.Get();
 	case EHALArenaEffect::ElectricField: return ElectricFieldClass.Get();
+	case EHALArenaEffect::HealingArea: return HealingAreaClass.Get();
+	case EHALArenaEffect::EnergyArea: return EnergyAreaClass.Get();
+	case EHALArenaEffect::BoostArea: return BoostAreaClass.Get();
 	default: return nullptr;
 	}
 }
@@ -78,6 +93,9 @@ float FHALArenaGeneratorConfig::PreviewRadius(EHALArenaEffect Effect) const
 	case EHALArenaEffect::SlipperyArea: return SlipperyAreaClass->GetDefaultObject<AHALExpandingSlipperyArea>()->GetAreaConfig().MaximumRadius;
 	case EHALArenaEffect::BlackHole: return BlackHoleClass->GetDefaultObject<AHALBlackHole>()->GetBlackHoleConfig().MaximumRadius;
 	case EHALArenaEffect::ElectricField: return ElectricFieldClass->GetDefaultObject<AHALElectricSphereGimmick>()->GetSphereConfig().Radius;
+	case EHALArenaEffect::HealingArea: return HealingAreaClass->GetDefaultObject<AHALExpandingHealingArea>()->GetAreaConfig().MaximumRadius;
+	case EHALArenaEffect::EnergyArea: return EnergyAreaClass->GetDefaultObject<AHALExpandingEnergyArea>()->GetAreaConfig().MaximumRadius;
+	case EHALArenaEffect::BoostArea: return BoostAreaClass->GetDefaultObject<AHALExpandingBoostArea>()->GetAreaConfig().MaximumRadius;
 	default: return 0;
 	}
 }
@@ -88,15 +106,20 @@ FVector FHALArenaGeneratorConfig::PlacementOffset(EHALArenaEffect Effect) const
 	case EHALArenaEffect::SlipperyArea: return EffectOffset+SlipperyAreaOffset;
 	case EHALArenaEffect::BlackHole: return EffectOffset+BlackHoleOffset;
 	case EHALArenaEffect::ElectricField: return EffectOffset+ElectricFieldOffset;
+	case EHALArenaEffect::HealingArea: return EffectOffset+HealingAreaOffset;
+	case EHALArenaEffect::EnergyArea: return EffectOffset+EnergyAreaOffset;
+	case EHALArenaEffect::BoostArea: return EffectOffset+BoostAreaOffset;
 	default: return EffectOffset;
 	}
 }
 bool FHALArenaGeneratorConfig::Validate(FString& Error) const
 {
+	if (EffectPool != EHALArenaEffectPool::Traps && EffectPool != EHALArenaEffectPool::PositiveAreas)
+	{ Error = TEXT("Unknown arena effect pool."); return false; }
 	const auto Time = [](float V) { return FMath::IsFinite(V) && V >= 0 && V <= 60; };
 	const auto Offset = [](const FVector& V) { return !V.ContainsNaN() && V.GetAbsMax() <= 10000; };
 	if (!Time(RollSeconds) || !Time(RevealSeconds) || !Time(HintSeconds) || !Time(SpawnDelaySeconds) || !Time(FinishSeconds)
-		|| !Offset(EffectOffset) || !Offset(SlipperyAreaOffset) || !Offset(BlackHoleOffset) || !Offset(ElectricFieldOffset) || PillarHalfExtent.ContainsNaN()
+		|| !Offset(EffectOffset) || PillarHalfExtent.ContainsNaN()
 		|| PillarHalfExtent.GetMin() < 1 || PillarHalfExtent.GetMax() > 2000)
 	{ Error = TEXT("Invalid timing, effect offset or pillar extent."); return false; }
 	if (!FMath::IsFinite(TextHeightOffset) || FMath::Abs(TextHeightOffset) > 10000)
@@ -107,23 +130,57 @@ bool FHALArenaGeneratorConfig::Validate(FString& Error) const
 	const auto Range = [](float V, float Min, float Max) { return FMath::IsFinite(V) && V >= Min && V <= Max; };
 	if (!Range(ForecastIconSize,10,2000) || !Range(ForecastSideScale,.1f,1) || !Range(ForecastSpacing,10,4000) || !Range(ForecastRollSpeed,.5f,30))
 	{ Error = TEXT("Invalid forecast icon size, side scale, spacing or roll speed."); return false; }
-	for (const auto Effect : {EHALArenaEffect::SlipperyArea,EHALArenaEffect::BlackHole,EHALArenaEffect::ElectricField})
+	for (int32 Slot = 0; Slot < 3; ++Slot)
 	{
+		const auto Effect = EffectAtSlot(Slot);
 		if (!Offset(PlacementOffset(Effect))) { Error = TEXT("Combined effect offset exceeds 10000 cm on an axis."); return false; }
 		const auto* Class = EffectClass(Effect);
 		if (!Class || Class->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists)
 			|| !Class->GetDefaultObject<AActor>()->GetIsReplicated())
 		{ Error = FString::Printf(TEXT("%s needs a valid replicated effect class."),EffectName(Effect)); return false; }
 	}
-	if (!SlipperyAreaClass->GetDefaultObject<AHALExpandingSlipperyArea>()->GetAreaConfig().IsValid()
+	if (EffectPool == EHALArenaEffectPool::Traps
+		&& (!Offset(SlipperyAreaOffset) || !Offset(BlackHoleOffset) || !Offset(ElectricFieldOffset)
+		|| !SlipperyAreaClass->GetDefaultObject<AHALExpandingSlipperyArea>()->GetAreaConfig().IsValid()
 		|| !BlackHoleClass->GetDefaultObject<AHALBlackHole>()->GetBlackHoleConfig().IsValid()
-		|| !ElectricFieldClass->GetDefaultObject<AHALElectricSphereGimmick>()->GetSphereConfig().Validate())
+		|| !ElectricFieldClass->GetDefaultObject<AHALElectricSphereGimmick>()->GetSphereConfig().Validate()))
 	{ Error = TEXT("An effect class has invalid default settings."); return false; }
+	if (EffectPool == EHALArenaEffectPool::PositiveAreas
+		&& (!Offset(HealingAreaOffset) || !Offset(EnergyAreaOffset) || !Offset(BoostAreaOffset)
+		|| !HealingAreaClass->GetDefaultObject<AHALExpandingHealingArea>()->GetAreaConfig().IsValid()
+		|| !EnergyAreaClass->GetDefaultObject<AHALExpandingEnergyArea>()->GetAreaConfig().IsValid()
+		|| !BoostAreaClass->GetDefaultObject<AHALExpandingBoostArea>()->GetAreaConfig().IsValid()))
+	{ Error = TEXT("A positive area class has invalid default settings or placement."); return false; }
 	Error.Reset(); return true;
 }
-EHALArenaEffect FHALArenaGeneratorConfig::Draw(FRandomStream& Random)
+EHALArenaEffect FHALArenaGeneratorConfig::EffectAtSlot(int32 Slot) const
 {
-	return static_cast<EHALArenaEffect>(1 + Random.RandRange(0,2));
+	if (Slot < 0 || Slot >= 3) { return EHALArenaEffect::None; }
+	if (EffectPool == EHALArenaEffectPool::Traps) { return static_cast<EHALArenaEffect>(1 + Slot); }
+	if (EffectPool == EHALArenaEffectPool::PositiveAreas) { return static_cast<EHALArenaEffect>(4 + Slot); }
+	return EHALArenaEffect::None;
+}
+int32 FHALArenaGeneratorConfig::EffectSlot(EHALArenaEffect Effect) const
+{
+	for (int32 Slot = 0; Slot < 3; ++Slot) { if (EffectAtSlot(Slot) == Effect && Effect != EHALArenaEffect::None) { return Slot; } }
+	return INDEX_NONE;
+}
+UTexture2D* FHALArenaGeneratorConfig::IconAtSlot(int32 Slot) const
+{
+	if (Slot < 0 || Slot >= 3) { return nullptr; }
+	if (EffectPool == EHALArenaEffectPool::PositiveAreas)
+	{ return Slot == 0 ? HealingAreaIcon.Get() : Slot == 1 ? EnergyAreaIcon.Get() : BoostAreaIcon.Get(); }
+	return Slot == 0 ? SlipperyAreaIcon.Get() : Slot == 1 ? BlackHoleIcon.Get() : ElectricFieldIcon.Get();
+}
+bool FHALArenaGeneratorConfig::CanShowForecast() const
+{
+	return ForecastMaterial && (EffectPool == EHALArenaEffectPool::Traps
+		|| (EffectPool == EHALArenaEffectPool::PositiveAreas && HealingAreaIcon && EnergyAreaIcon && BoostAreaIcon));
+}
+EHALArenaEffect FHALArenaGeneratorConfig::Draw(FRandomStream& Random, EHALArenaEffectPool Pool)
+{
+	if (Pool != EHALArenaEffectPool::Traps && Pool != EHALArenaEffectPool::PositiveAreas) { return EHALArenaEffect::None; }
+	return static_cast<EHALArenaEffect>((Pool == EHALArenaEffectPool::Traps ? 1 : 4) + Random.RandRange(0,2));
 }
 
 AHALArenaEffectGenerator::AHALArenaEffectGenerator()
@@ -270,7 +327,7 @@ void AHALArenaEffectGenerator::UpdateGenerator()
 			switch (State.Stage)
 			{
 			case EHALArenaGeneratorStage::Rolling:
-				State.Effect = FHALArenaGeneratorConfig::Draw(Random); PendingClass = Settings.EffectClass(State.Effect);
+				State.Effect = FHALArenaGeneratorConfig::Draw(Random,Settings.EffectPool); PendingClass = Settings.EffectClass(State.Effect);
 				State.EffectCenter = GetActorLocation()+Settings.PlacementOffset(State.Effect);
 				State.WarningRadius = Settings.PreviewRadius(State.Effect);
 				State.RolledSeconds = float(FMath::Max(0.,ServerNow()-State.StartedAt));
@@ -323,7 +380,7 @@ void AHALArenaEffectGenerator::RemoveEffect()
 EHALArenaEffect AHALArenaEffectGenerator::GetDisplayedEffect() const
 {
 	if (State.Stage != EHALArenaGeneratorStage::Rolling) { return State.Effect; }
-	return static_cast<EHALArenaEffect>(1+int32(FMath::RoundToDouble(GetForecastPosition()))%3);
+	return Settings.EffectAtSlot(int32(FMath::RoundToDouble(GetForecastPosition()))%3);
 }
 float AHALArenaEffectGenerator::GetStageRemainingSeconds() const
 {
@@ -399,14 +456,14 @@ double AHALArenaEffectGenerator::ForecastPosition(const FHALArenaGeneratorConfig
 {
 	const double Speed = Config.ForecastRollSpeed;
 	if (InState.Stage == EHALArenaGeneratorStage::Rolling) { return FMath::Max(0.,Age)*Speed; }
-	if (InState.Stage == EHALArenaGeneratorStage::Waiting || InState.Stage == EHALArenaGeneratorStage::Disabled || InState.Effect == EHALArenaEffect::None) { return 0; }
+	if (InState.Stage == EHALArenaGeneratorStage::Waiting || InState.Stage == EHALArenaGeneratorStage::Disabled || Config.EffectSlot(InState.Effect) == INDEX_NONE) { return 0; }
 	// The reel only ever slows down: p = Start + D*(1-(1-s)^n) leaves the roll at exactly its speed when n = Tangent/D.
 	// The stop is the last matching icon within Tangent/1.6 (n >= 1.6: steady braking that ends in a crisp click),
 	// pushed a lap on when that would brake too hard and then crawl (n > 3.2). Reveals shorter than ~1.3 s at
 	// 8 icons/s cannot fit a whole lap in that window and clamp n instead, at the cost of a small speed step.
 	const double Start = FMath::Max(0.,double(InState.RolledSeconds))*Speed, Tangent = Speed*FMath::Max(0.f,Config.RevealSeconds);
 	int64 Target = FMath::FloorToInt64(Start+Tangent/1.6+1e-6);
-	Target -= ((Target-(int64(InState.Effect)-1))%3+3)%3;
+	Target -= ((Target-Config.EffectSlot(InState.Effect))%3+3)%3;
 	while (double(Target)-Start < FMath::Max(.75,Tangent/3.2)) { Target += 3; }
 	if (InState.Stage != EHALArenaGeneratorStage::Revealing || Config.RevealSeconds <= 0) { return double(Target); }
 	const double Distance = double(Target)-Start, S = FMath::Clamp(Age/Config.RevealSeconds,0.,1.);
@@ -433,7 +490,8 @@ FVector2D AHALArenaEffectGenerator::ForecastPanelSize() const
 void AHALArenaEffectGenerator::RefreshForecast()
 {
 	if (!bReady) { return; }
-	const bool bShown = !bEnding && Settings.ForecastMaterial && !IsNetMode(NM_DedicatedServer)
+	const bool bForecastReady = Settings.CanShowForecast();
+	const bool bShown = !bEnding && bForecastReady && !IsNetMode(NM_DedicatedServer)
 		&& (State.Stage == EHALArenaGeneratorStage::Rolling || State.Stage == EHALArenaGeneratorStage::Revealing
 			|| State.Stage == EHALArenaGeneratorStage::Hint || State.Stage == EHALArenaGeneratorStage::Delay);
 	if (bShown && (!ForecastMID || ForecastMID->Parent != Settings.ForecastMaterial))
@@ -444,16 +502,17 @@ void AHALArenaEffectGenerator::RefreshForecast()
 		ForecastMID->SetScalarParameterValue(TEXT("IconSize"),Settings.ForecastIconSize);
 		ForecastMID->SetScalarParameterValue(TEXT("Spacing"),Settings.ForecastSpacing);
 		ForecastMID->SetScalarParameterValue(TEXT("SideScale"),Settings.ForecastSideScale);
-		if (Settings.SlipperyAreaIcon) { ForecastMID->SetTextureParameterValue(TEXT("IconSlippery"),Settings.SlipperyAreaIcon); }
-		if (Settings.BlackHoleIcon) { ForecastMID->SetTextureParameterValue(TEXT("IconBlackHole"),Settings.BlackHoleIcon); }
-		if (Settings.ElectricFieldIcon) { ForecastMID->SetTextureParameterValue(TEXT("IconElectric"),Settings.ElectricFieldIcon); }
+		// Keep the existing material parameter names: these are reel slots, not gameplay effect IDs.
+		if (Settings.IconAtSlot(0)) { ForecastMID->SetTextureParameterValue(TEXT("IconSlippery"),Settings.IconAtSlot(0)); }
+		if (Settings.IconAtSlot(1)) { ForecastMID->SetTextureParameterValue(TEXT("IconBlackHole"),Settings.IconAtSlot(1)); }
+		if (Settings.IconAtSlot(2)) { ForecastMID->SetTextureParameterValue(TEXT("IconElectric"),Settings.IconAtSlot(2)); }
 		FMaterialSpriteElement Element; Element.Material = ForecastMID;
 		// The engine sprite maps U (our row axis) to BaseSizeY and V to BaseSizeX; verified in PIE.
 		Element.BaseSizeX = Size.Y*.5f; Element.BaseSizeY = Size.X*.5f;
 		ForecastPanel->SetElements({Element});
 	}
 	// The debug text is the fallback only; a configured row replaces it in every stage.
-	ForecastPanel->SetVisibility(bShown); StageText->SetVisibility(!Settings.ForecastMaterial && !bEnding);
+	ForecastPanel->SetVisibility(bShown); StageText->SetVisibility(!bForecastReady && !bEnding);
 	if (!bShown) { GetWorldTimerManager().ClearTimer(ForecastTimer); return; }
 	UpdateForecast();
 	if (!GetWorldTimerManager().IsTimerActive(ForecastTimer))

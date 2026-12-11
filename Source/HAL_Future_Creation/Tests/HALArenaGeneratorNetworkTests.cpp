@@ -14,9 +14,9 @@
 
 namespace
 {
-	int32 GeneratorSeed(EHALArenaEffect Effect)
+	int32 GeneratorSeed(EHALArenaEffect Effect, EHALArenaEffectPool Pool)
 	{
-		for(int32 Seed=1;Seed<1000;++Seed) { FRandomStream R(Seed); if(FHALArenaGeneratorConfig::Draw(R)==Effect) { return Seed; } }
+		for(int32 Seed=1;Seed<1000;++Seed) { FRandomStream R(Seed); if(FHALArenaGeneratorConfig::Draw(R,Pool)==Effect) { return Seed; } }
 		return 1;
 	}
 	class FGeneratorNetworkProbe : public IAutomationLatentCommand
@@ -27,8 +27,11 @@ namespace
 		bool bSawSink[3]={false,false,false},bSawRise[3]={false,false,false};
 		bool bSawCollisionOff[3]={false,false,false},bSawCollisionBack[3]={false,false,false};
 		TWeakObjectPtr<AHALArenaEffectGenerator> Generators[3];
+		EHALArenaEffectPool Pool;
+		EHALArenaEffect Choice(int32 Slot) const
+		{ FHALArenaGeneratorConfig C; C.EffectPool=Pool; return C.EffectAtSlot(Slot); }
 	public:
-		explicit FGeneratorNetworkProbe(FAutomationTestBase& T):Test(T) {}
+		explicit FGeneratorNetworkProbe(FAutomationTestBase& T,EHALArenaEffectPool InPool=EHALArenaEffectPool::Traps):Test(T),Pool(InPool) {}
 		bool Update() override
 		{
 			if(CompleteAt>0) { return FPlatformTime::Seconds()>=CompleteAt; }
@@ -53,11 +56,12 @@ namespace
 				FPacketSimulationSettings Lag; Lag.PktLag=80; World->GetNetDriver()->SetPacketSimulationSettings(Lag);
 				for(int32 I=0;I<3;++I)
 				{
-					FHALArenaGeneratorConfig C; C.RandomSeed=GeneratorSeed(static_cast<EHALArenaEffect>(I+1));
+					FHALArenaGeneratorConfig C; C.EffectPool=Pool; C.RandomSeed=GeneratorSeed(Choice(I),Pool);
 					C.RollSeconds=C.RevealSeconds=C.HintSeconds=.5f; C.SpawnDelaySeconds=1.2f; C.FinishSeconds=.5f;
 					C.bSolidPillar=true;
 					C.EffectOffset=FVector(10,20,80); C.SlipperyAreaOffset=FVector(100,0,-20);
 					C.BlackHoleOffset=FVector(0,200,30); C.ElectricFieldOffset=FVector(-150,-90,120);
+					C.HealingAreaOffset=C.SlipperyAreaOffset; C.EnergyAreaOffset=C.BlackHoleOffset; C.BoostAreaOffset=C.ElectricFieldOffset;
 					const FTransform Pose(FVector(0,(I-1)*3000,10000));
 					auto* G=World->SpawnActorDeferred<AHALArenaEffectGenerator>(Class,Pose,nullptr,nullptr,ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
 					Test.TestTrue(TEXT("Authority configures generator before spawning"),G->ConfigureGenerator(C));
@@ -126,7 +130,7 @@ namespace
 				if(S.Cycle<=1) { Phases[I]|=1u<<uint8(S.Stage); }
 				if(S.Cycle==1 && S.Effect!=EHALArenaEffect::None)
 				{
-					Test.TestTrue(TEXT("Both peers see the authority-selected result"),S.Effect==static_cast<EHALArenaEffect>(I+1));
+					Test.TestTrue(TEXT("Both peers see the authority-selected result"),S.Effect==Choice(I));
 					const FVector ExpectedOffset=I==0?FVector(110,20,60):I==1?FVector(10,220,110):FVector(-140,-70,200);
 					Test.TestTrue(TEXT("Per-effect XYZ warning center is authoritative on both peers"),S.EffectCenter.Equals(It->GetActorLocation()+ExpectedOffset,.1));
 				}
@@ -140,7 +144,8 @@ namespace
 				if(S.Cycle==1 && S.Stage==EHALArenaGeneratorStage::Active && S.ActiveEffect)
 				{
 					FHALArenaGeneratorConfig Defaults;
-					bSawActor[I]|=S.ActiveEffect->IsA(Defaults.EffectClass(static_cast<EHALArenaEffect>(I+1)))
+					Defaults.EffectPool=Pool;
+					bSawActor[I]|=S.ActiveEffect->IsA(Defaults.EffectClass(Choice(I)))
 						&& S.ActiveEffect->GetActorLocation().Equals(S.EffectCenter,.1) && S.ActiveEffect->GetOwner()==*It;
 				}
 				if(bHost)
@@ -174,5 +179,11 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALArenaGeneratorNetworkTest,"HAL.NetworkSmoke
 bool FHALArenaGeneratorNetworkTest::RunTest(const FString& Parameters)
 {
 	FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<FGeneratorNetworkProbe>(*this)); return true;
+}
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALPositiveAreaGeneratorNetworkTest,"HAL.NetworkSmoke.ArenaGenerator.PositiveAreaLoop",
+	EAutomationTestFlags::ClientContext | EAutomationTestFlags::ServerContext | EAutomationTestFlags::EngineFilter)
+bool FHALPositiveAreaGeneratorNetworkTest::RunTest(const FString& Parameters)
+{
+	FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<FGeneratorNetworkProbe>(*this,EHALArenaEffectPool::PositiveAreas)); return true;
 }
 #endif
