@@ -226,6 +226,7 @@ void AHALPracticeRoomGameMode::ReturnRoomToEntry(AHALPlayerController* Host)
 	if (!HasAuthority() || bReturningToEntry || !S || !S->GetRoom()->IsEnabled()
 		|| !Host || S->GetRoom()->GetData().Host != Host->GetPlayerState<AHALPlayerState>()) { return; }
 	bReturningToEntry = true;
+	if (auto* GI = GetGameInstance<UHALNetworkGameInstance>()) { GI->BeginReturnToEntryPresentation(); }
 	S->GetRoom()->CloseForReturn();
 	const FText Reason = FText::FromString(TEXT("Host closed the room."));
 	for (auto It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
