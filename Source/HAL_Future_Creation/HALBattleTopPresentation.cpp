@@ -1,4 +1,5 @@
 #include "HALBattleTopComponent.h"
+#include "HALAbilityTypes.h"
 #include "HALMatchAudio.h"
 #include "HALBattleTopAbility.h"
 #include "HALVehiclePresentationComponent.h"
@@ -294,14 +295,19 @@ void UHALBattleTopComponent::SpawnSparks(bool bGround, const FVector& Point, con
 	C->Activate(true);
 	SparkComponents.Add({C, Now + (bGround ? .6 : FMath::Max(.6f, VisualFX.ContactLifetimeMax + .1f))});
 }
-void UHALBattleTopComponent::ClearParticles()
+void UHALBattleTopComponent::ClearWind()
 {
-	if (WindComponent)
+	if (IsValid(WindComponent))
 	{
 		WindComponent->DestroyComponent();
-		WindComponent = nullptr;
 	}
+	WindComponent = nullptr;
 	WindMaterial = nullptr;
+	NextWindActivationTime = 0;
+}
+void UHALBattleTopComponent::ClearParticles()
+{
+	ClearWind();
 	for (const auto& P : SparkComponents)
 	{
 		if (auto* C = P.Component.Get())
@@ -355,14 +361,17 @@ void UHALBattleTopComponent::UpdateParticles(float, float Angle, float Envelope)
 		C.SetVariableVec3(TEXT("User.RotationMax"), FVector(Tilt, Tilt, 1));
 		C.SetVariableVec3(TEXT("User.Velocity"), FVector(0, 0, VisualFX.WindRiseSpeed));
 	};
-	if (WindComponent && WindComponent->GetAsset() != VisualFX.Wind)
+	const double Now = GetWorld()->GetTimeSeconds();
+	const bool bWantsWind = IsValid(VisualFX.Wind) && GetWorld()->FXSystem.IsValid() &&
+		GetDefault<UHALVehicleStatusFXSettings>()->MaximumParticleLayersPerVehicle > 0;
+	if (WindComponent && (!bWantsWind || !IsValid(WindComponent) || !WindComponent->IsRegistered() ||
+		WindComponent->GetAsset() != VisualFX.Wind || WindComponent->GetAttachParent() != Body))
 	{
-		WindComponent->DestroyComponent();
-		WindComponent = nullptr;
-		WindMaterial = nullptr;
+		ClearWind();
 	}
-	if (!WindComponent && VisualFX.Wind && VisualFX.Wind->IsReadyToRun() &&
-		GetDefault<UHALVehicleStatusFXSettings>()->MaximumParticleLayersPerVehicle > 0)
+	// Register even while the asset is compiling. Niagara's activation path polls deferred compilation and PSOs.
+	const bool bCreateWind = !WindComponent && bWantsWind && Envelope > 0;
+	if (bCreateWind)
 	{
 		WindComponent = NewObject<UNiagaraComponent>(GetOwner());
 		WindComponent->SetAsset(VisualFX.Wind);
@@ -371,7 +380,6 @@ void UHALBattleTopComponent::UpdateParticles(float, float Angle, float Envelope)
 		// Follow the vehicle center without inheriting chassis turns, rolls or self-right rotation.
 		WindComponent->SetAbsolute(false, true, false);
 		WindComponent->SetWorldRotation(FQuat::Identity);
-		ConfigureWind(*WindComponent); // Set spawn-time inputs before warmup and activation.
 		WindComponent->RegisterComponent();
 		auto* M = VisualFX.WindMaterial.Get();
 		if (!M)
@@ -385,9 +393,8 @@ void UHALBattleTopComponent::UpdateParticles(float, float Angle, float Envelope)
 			WindMaterial = UMaterialInstanceDynamic::Create(M, this);
 			WindComponent->SetVariableMaterial(TEXT("User.WindMaterial"), WindMaterial);
 		}
-		WindComponent->Activate(true);
 	}
-	if (WindComponent)
+	if (IsValid(WindComponent) && WindComponent->IsRegistered())
 	{
 		WindComponent->SetRelativeLocation(Body->GetComponentTransform().InverseTransformPosition(Center));
 		ConfigureWind(*WindComponent);
@@ -402,9 +409,22 @@ void UHALBattleTopComponent::UpdateParticles(float, float Angle, float Envelope)
 			WindMaterial->SetVectorParameterValue(TEXT("AccentColor"), VisualFX.AccentColor);
 			WindMaterial->SetVectorParameterValue(TEXT("HighlightColor"), VisualFX.HighlightColor);
 		}
+		// Deactivate can leave IsActive true until the last arc dies. Resume the loop without
+		// touching the skill clock, or fighting a deliberate pause, scalability cull or deferred start.
+		if (bCreateWind || (Envelope > 0 && Now >= NextWindActivationTime &&
+			(!WindComponent->IsActive() || WindComponent->GetRequestedExecutionState() != ENiagaraExecutionState::Active ||
+			 WindComponent->IsComplete()) && !WindComponent->IsPaused() &&
+			!WindComponent->IsRegisteredWithScalabilityManager() && !WindComponent->IsComponentTickEnabled()))
+		{
+			NextWindActivationTime = Now + .2;
+			UE_CLOG(HALAbilities::ShouldLog(), LogHALAbility, Log,
+				TEXT("BattleTop wind %s Pawn=%s Activation=%s Ready=%d Requested=%d"),
+				bCreateWind ? TEXT("start") : TEXT("resume"), *GetNameSafe(GetOwner()), *VisualState.Activation.ToString(),
+				VisualFX.Wind->IsReadyToRun(), int32(WindComponent->GetRequestedExecutionState()));
+			WindComponent->Activate(true);
+		}
 	}
 	const auto* Recovery = GetOwner()->FindComponentByClass<UVehicleRecoveryComponent>();
-	const double Now = GetWorld()->GetTimeSeconds();
 	for (int32 I = SparkComponents.Num() - 1; I >= 0; --I)
 	{
 		if (!SparkComponents[I].Component.IsValid() || Now >= SparkComponents[I].Expires)

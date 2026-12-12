@@ -183,7 +183,7 @@ protected:
 	UPROPERTY(VisibleAnywhere,BlueprintReadOnly,Category="Vehicle|Components")
 	TObjectPtr<UHALPursuitTargetComponent> PursuitTarget;
 
-	/** Visible MVP marker for the physical forward / future launch direction. */
+	/** Editor reference for the physical forward direction. Hidden during play by default. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Vehicle|Components")
 	TObjectPtr<UArrowComponent> ForwardArrow;
 

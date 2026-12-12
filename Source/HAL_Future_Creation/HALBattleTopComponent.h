@@ -83,6 +83,7 @@ private:
 	void RefreshContacts();
 	void TrackContact(UPrimitiveComponent& Other, const FHitResult& Hit);
 	void UpdateParticles(float DeltaTime, float Angle, float Envelope);
+	void ClearWind();
 	void ClearParticles();
 	void SpawnSparks(bool bGround, const FVector& Point, const FVector& Direction, const FVector& Normal = FVector::UpVector);
 	UFUNCTION(NetMulticast, Unreliable) void MulticastContactSpark(FGuid Activation, FVector_NetQuantize Point,
@@ -101,6 +102,7 @@ private:
 	FTimerHandle ContactTimer;
 	UPROPERTY(Transient) TObjectPtr<UNiagaraComponent> WindComponent;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> WindMaterial;
+	double NextWindActivationTime = 0;
 	struct FActiveSpark { TWeakObjectPtr<UNiagaraComponent> Component; double Expires = 0; };
 	TArray<FActiveSpark> SparkComponents;
 	double LastGroundSpark = -1;

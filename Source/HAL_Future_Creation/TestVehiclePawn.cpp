@@ -116,7 +116,7 @@ ATestVehiclePawn::ATestVehiclePawn()
 	ForwardArrow->SetRelativeLocation(FVector(110.0f, 0.0f, 0.0f));
 	ForwardArrow->ArrowColor = FColor::Cyan;
 	ForwardArrow->ArrowSize = 1.5f;
-	ForwardArrow->SetHiddenInGame(false);
+	ForwardArrow->SetHiddenInGame(true);
 
 	ArcadeMovement = CreateDefaultSubobject<UArcadeVehicleMovementComponent>(TEXT("ArcadeMovement"));
 	ArcadeMovement->SetUpdatedPrimitive(CollisionRoot);

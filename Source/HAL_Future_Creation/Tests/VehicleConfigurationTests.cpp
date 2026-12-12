@@ -12,6 +12,7 @@
 #include "../VehicleHealthComponent.h"
 #include "../HALPlayerState.h"
 #include "../CombatResolver.h"
+#include "Components/ArrowComponent.h"
 #include "Components/BoxComponent.h"
 #include "Components/SphereComponent.h"
 #include "PhysicsEngine/PhysicsConstraintComponent.h"
@@ -242,9 +243,14 @@ bool FConfigurationPlayerBallTest::RunTest(const FString& Parameters)
 	Definition->BallControl.Launch.LaunchSpeedAtMaxForwardSpeed = 5000.f;
 	Definition->Health.Health.MaxHP = 180;
 	ATestVehiclePawn* Player = Fixture.World->SpawnActor<ATestVehiclePawn>();
+	const auto* ForwardArrow = Player->FindComponentByClass<UArrowComponent>();
+	if (!TestNotNull(TEXT("Forward marker remains available for editing"), ForwardArrow)) { return false; }
+	TestTrue(TEXT("Native vehicle hides its forward marker during play"), ForwardArrow->bHiddenInGame);
 	Player->SetPlayerState(Fixture.World->SpawnActor<AHALPlayerState>());
 	SetDefinition(Player, Definition);
 	Player->PreInitializeComponents();
+	TestTrue(TEXT("Default vehicle definition keeps the marker for editing only"),
+		ForwardArrow->GetVisibleFlag() && ForwardArrow->bHiddenInGame);
 	const FObjectProperty* RecoveryInput = FindFProperty<FObjectProperty>(Player->GetClass(),TEXT("SelfRightAction"));
 	TestTrue(TEXT("Definition mode copies recovery input before BeginPlay/possession"),
 		RecoveryInput && RecoveryInput->GetObjectPropertyValue_InContainer(Player)==RecoveryAction);

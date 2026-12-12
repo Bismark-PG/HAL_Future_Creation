@@ -223,7 +223,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Marker")
 	bool bForwardArrowVisible = true;
 	UPROPERTY(EditAnywhere, Category = "Marker")
-	bool bForwardArrowHiddenInGame = false;
+	bool bForwardArrowHiddenInGame = true;
 	/** Box definitions are passive fixtures; movement/local configuration is not consumed. */
 	bool Validate(FString& Error) const;
 	/** At least one supported visual path must be valid; passive Box fixtures require static Visual. */

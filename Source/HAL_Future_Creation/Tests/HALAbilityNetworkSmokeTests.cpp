@@ -38,6 +38,7 @@ namespace
 		bool bBothExpired = false;
 		bool bFXCaptured = false;
 		bool bReportedFXReadiness = false;
+		TWeakObjectPtr<UNiagaraComponent> InterruptedWind;
 		bool bSawLocalSpray = false;
 		bool bSawRemoteSpray = false;
 		double LastSprayRequest = -1;
@@ -141,17 +142,34 @@ namespace
 				if (OriginalVisual.IsSet() && FParse::Param(FCommandLine::Get(), TEXT("HALBattleTopFXFixture")))
 				{
 					const bool bCartoon=FParse::Param(FCommandLine::Get(),TEXT("HALBattleTopCartoonFixture"));
-					const auto WindCount = [bCartoon](ATestVehiclePawn* P)
+					const auto FindPlayingWind = [bCartoon](ATestVehiclePawn* P) -> UNiagaraComponent*
 					{
 						TArray<UNiagaraComponent*> Components; P->GetComponents(Components);
-						return Components.FilterByPredicate([bCartoon](const UNiagaraComponent* C){ return IsValid(C) && C->IsRegistered() && GetNameSafe(C->GetAsset()) == (bCartoon?TEXT("NS_BattleTop_ToonWind"):TEXT("NS_BattleTop_Wind")); }).Num();
+						const auto Winds = Components.FilterByPredicate([bCartoon](const UNiagaraComponent* C)
+						{
+							return IsValid(C) && C->IsRegistered() && GetNameSafe(C->GetAsset()) ==
+								(bCartoon ? TEXT("NS_BattleTop_ToonWind") : TEXT("NS_BattleTop_Wind"));
+						});
+						if (Winds.Num() != 1 || !Winds[0]->IsActive() || Winds[0]->IsComplete() ||
+							Winds[0]->GetRequestedExecutionState() != ENiagaraExecutionState::Active) { return nullptr; }
+						return Winds[0];
 					};
-					if (WindCount(Vehicle) != 1 || WindCount(RemoteVehicle) != 1) { return false; }
-					Test->AddInfo(TEXT("Owner and observer each render exactly one saved BattleTop wind system."));
-					if(bCartoon)for(auto* P:{Vehicle,RemoteVehicle})
+					auto* LocalWind = FindPlayingWind(Vehicle);
+					auto* RemoteWind = FindPlayingWind(RemoteVehicle);
+					if (!LocalWind || !RemoteWind) { return false; }
+					if (bCartoon && InterruptedWind.IsExplicitlyNull())
 					{
-						TArray<UNiagaraComponent*> Cs;P->GetComponents(Cs);
-						for(auto* C:Cs)if(IsValid(C)&&GetNameSafe(C->GetAsset())==TEXT("NS_BattleTop_ToonWind"))
+						// Interrupt cosmetics only. Both views must recover within this same activation.
+						InterruptedWind = LocalWind;
+						LocalWind->Deactivate();
+						RemoteWind->DestroyComponent();
+						return false;
+					}
+					Test->AddInfo(TEXT("Owner and observer each have exactly one playing BattleTop wind system."));
+					if (bCartoon)
+					{
+						Test->TestTrue(TEXT("Interrupted wind resumes on the existing component"), InterruptedWind.Get() == LocalWind);
+						for (auto* C : {LocalWind, RemoteWind})
 						{
 							const FNiagaraVariable Yaw(FNiagaraTypeDefinition::GetFloatDef(),TEXT("User.YawRate"));
 							Test->TestEqual(TEXT("Replicated airflow rate is independent of authored body spin"),C->GetOverrideParameters().GetParameterValue<float>(Yaw),1440.f);
