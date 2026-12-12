@@ -82,7 +82,14 @@ bool FConfigurationValidationTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("Invalid wall escape hysteresis is rejected"), Movement.Validate(Error));
 	FBallControlConfig Control;
 	Control.Launch.MaxRecoilDeltaSpeed = Control.Launch.BaseRecoilDeltaSpeed - 1;
-	TestFalse(TEXT("Recoil limits must agree"), Control.Validate(Error));
+	TestFalse(TEXT("Recoil limits must agree"), Control.Validate(Error, Movement.Drive.MaxForwardSpeed));
+	Control = FBallControlConfig();
+	Control.Launch.LaunchSpeedAtMaxForwardSpeed = 5000.f;
+	TestFalse(TEXT("A tuned shot needs a drive speed reference"), Control.Validate(Error, 0.f));
+	Control.Launch.LaunchSpeedAtMaxForwardSpeed = Control.Launch.LaunchSpeedIncrement - 1.f;
+	TestFalse(TEXT("Negative speed inheritance is rejected"), Control.Validate(Error, 2400.f));
+	Control.Launch.LaunchSpeedAtMaxForwardSpeed = std::numeric_limits<float>::quiet_NaN();
+	TestFalse(TEXT("Non-finite shot speed is rejected"), Control.Validate(Error, 2400.f));
 	FVehicleKnockbackConfig Rules;
 	Rules.HeavyImpactSpeedThreshold = Rules.MediumImpactSpeedThreshold - 1;
 	TestFalse(TEXT("Invalid combat thresholds are rejected"), Rules.Validate(Error));
@@ -228,8 +235,11 @@ bool FConfigurationPlayerBallTest::RunTest(const FString& Parameters)
 	Local->SelfRightAction = RecoveryAction;
 	TestTrue(TEXT("Independent recovery input is valid"),Local->Validate(InputError));
 	Local->Camera.FieldOfView = 100;
+	Definition->Physics.Body.SetMassOverride(1234.f, true);
 	Definition->Movement.Steering.SteeringAngularAcceleration = 12;
+	Definition->Movement.Drive.MaxForwardSpeed = 2600.f;
 	Definition->BallControl.Launch.LaunchSpeedIncrement = 4567;
+	Definition->BallControl.Launch.LaunchSpeedAtMaxForwardSpeed = 5000.f;
 	Definition->Health.Health.MaxHP = 180;
 	ATestVehiclePawn* Player = Fixture.World->SpawnActor<ATestVehiclePawn>();
 	Player->SetPlayerState(Fixture.World->SpawnActor<AHALPlayerState>());
@@ -260,7 +270,13 @@ bool FConfigurationPlayerBallTest::RunTest(const FString& Parameters)
 	UBallControlComponent* Control = Player->FindComponentByClass<UBallControlComponent>();
 	const FFloatProperty* LaunchSpeed = FindFProperty<FFloatProperty>(Control->GetClass(), TEXT("LaunchSpeedIncrement"));
 	TestEqual(TEXT("Control sees configured values before timer startup"), LaunchSpeed->GetPropertyValue_InContainer(Control), 4567.0f);
-	TestFalse(TEXT("Control rejects live base reload"), Control->ApplyConfiguration(Definition->BallControl));
+	auto* VehicleBody = CastChecked<UPrimitiveComponent>(Player->GetRootComponent());
+	TestTrue(TEXT("Driving body uses the DA mass"), FMath::IsNearlyEqual(VehicleBody->GetMass(), 1234.f, .1f));
+	VehicleBody->SetPhysicsLinearVelocity(FVector(2600, 0, 0));
+	FVector Shot;
+	TestTrue(TEXT("Shot uses the same drive limit as movement"),
+		Control->GetNormalShotVelocity(Shot) && Shot.Equals(FVector(5000, 0, 0), .1));
+	TestFalse(TEXT("Control rejects live base reload"), Control->ApplyConfiguration(Definition->BallControl, Definition->Movement.Drive.MaxForwardSpeed));
 	TestFalse(TEXT("Movement rejects live base reload"), Movement->ApplyConfiguration(Definition->Movement));
 	UBallDefinition* BallDefinition = NewObject<UBallDefinition>();
 	BallDefinition->bReadyForUse = true;
@@ -407,6 +423,30 @@ bool FNormalShotHeadingTest::RunTest(const FString&)
 	CheckShot(TEXT("Right drift"), FRotator(0,-40,0), FVector(1200,800,0));
 	CheckShot(TEXT("Airborne lateral motion"), FRotator(27,80,15), FVector(1300,1200,500));
 	CheckShot(TEXT("Vertical nose"), FRotator(90,30,0), FVector(700,400,0));
+
+	FBallControlConfig Config;
+	Config.Launch.LaunchSpeedAtMaxForwardSpeed = 5000.f;
+	Body->SetWorldRotation(FRotator::ZeroRotator, false, nullptr, ETeleportType::TeleportPhysics);
+	const auto CheckTunedShot = [&](const TCHAR* Label, FVector Velocity, double ExpectedSpeed)
+	{
+		Body->SetPhysicsLinearVelocity(Velocity);
+		FVector Shot;
+		TestTrue(Label, Control->GetNormalShotVelocity(Shot) && Shot.Equals(FVector(ExpectedSpeed, 0, Velocity.Z), .1));
+	};
+	Config.Launch.LaunchSpeedIncrement = 3200.f;
+	TestTrue(TEXT("Small vehicle tuning applies"), Control->ApplyConfiguration(Config, 2400.f));
+	CheckTunedShot(TEXT("Small vehicle stopped"), FVector::ZeroVector, 3200);
+	CheckTunedShot(TEXT("Small vehicle half speed"), FVector(1200,0,0), 4100);
+	CheckTunedShot(TEXT("Small vehicle above reference"), FVector(3000,0,0), 5450);
+	CheckTunedShot(TEXT("Reverse subtracts scaled speed"), FVector(-900,0,0), 2525);
+	CheckTunedShot(TEXT("Drift preserves bearing and vertical motion"), FVector(0,1200,250), FMath::Sqrt(3200.*3200. + 900.*900.));
+	Config.Launch.LaunchSpeedIncrement = 3600.f;
+	TestTrue(TEXT("Large vehicle tuning applies"), Control->ApplyConfiguration(Config, 2800.f));
+	CheckTunedShot(TEXT("Large vehicle stopped"), FVector::ZeroVector, 3600);
+	CheckTunedShot(TEXT("Large vehicle at reference"), FVector(2800,0,0), 5000);
+	CheckTunedShot(TEXT("Large vehicle above reference"), FVector(3500,0,0), 5350);
+	TestTrue(TEXT("Drive tuning recalculates inheritance"), Control->ApplyConfiguration(Config, 2000.f));
+	CheckTunedShot(TEXT("New drive reference still hits target"), FVector(2000,0,0), 5000);
 	return true;
 }
 

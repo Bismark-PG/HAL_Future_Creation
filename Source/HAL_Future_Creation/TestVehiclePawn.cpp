@@ -583,7 +583,7 @@ bool ATestVehiclePawn::ApplyDefinition(bool bPreview)
 	if (!bPreview)
 	{
 		verify(ArcadeMovement->ApplyConfiguration(Definition->Movement));
-		verify(BallControl->ApplyConfiguration(Definition->BallControl));
+		verify(BallControl->ApplyConfiguration(Definition->BallControl, Definition->Movement.Drive.MaxForwardSpeed));
 		verify(Health->ApplyConfiguration(Definition->Health));
 		RuntimeCombatConfig = Definition->Combat;
 		RuntimeAbilities = Definition->Abilities;

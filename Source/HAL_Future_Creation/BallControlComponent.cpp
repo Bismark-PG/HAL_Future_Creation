@@ -140,7 +140,11 @@ bool UBallControlComponent::GetNormalShotVelocity(FVector& OutVelocity) const
 {
 	if (!VehicleBody || UHALBattleTopComponent::IsActiveOn(GetOwner()) || UHALBullChargeComponent::IsActiveOn(GetOwner())) { return false; }
 	const FVector Forward = VehicleBody->GetForwardVector();
-	OutVelocity = VehicleBody->GetPhysicsLinearVelocity() + Forward * LaunchSpeedIncrement;
+	// Scale driving and drift together. Leave vertical velocity and the launch angle intact.
+	OutVelocity = VehicleBody->GetPhysicsLinearVelocity();
+	OutVelocity.X *= PlanarVelocityInheritance;
+	OutVelocity.Y *= PlanarVelocityInheritance;
+	OutVelocity += Forward * LaunchSpeedIncrement;
 	const FVector Heading = Forward.GetSafeNormal2D();
 	if (!Heading.IsZero())
 	{
@@ -590,10 +594,10 @@ void UBallControlComponent::DrawAcquisitionDebug(const ABasicBallActor* BestCand
 	}
 }
 
-bool UBallControlComponent::ApplyConfiguration(const FBallControlConfig& Config)
+bool UBallControlComponent::ApplyConfiguration(const FBallControlConfig& Config, float MaxForwardSpeed)
 {
 	FString Error;
-	if (HasBegunPlay() || !Config.Validate(Error)) { return false; }
+	if (HasBegunPlay() || !Config.Validate(Error, MaxForwardSpeed)) { return false; }
 	AcquisitionRadius = Config.Acquisition.AcquisitionRadius;
 	AcquisitionCheckInterval = Config.Acquisition.AcquisitionCheckInterval;
 	LineOfSightTraceChannel = Config.Acquisition.LineOfSightTraceChannel;
@@ -602,6 +606,9 @@ bool UBallControlComponent::ApplyConfiguration(const FBallControlConfig& Config)
 	ControlVelocityStrength = Config.Control.ControlVelocityStrength;
 	ControlMaxForce = Config.Control.ControlMaxForce;
 	LaunchSpeedIncrement = Config.Launch.LaunchSpeedIncrement;
+	PlanarVelocityInheritance = Config.Launch.LaunchSpeedAtMaxForwardSpeed > 0.f
+		? (double(Config.Launch.LaunchSpeedAtMaxForwardSpeed) - LaunchSpeedIncrement) / MaxForwardSpeed
+		: 1.0;
 	BaseRecoilDeltaSpeed = Config.Launch.BaseRecoilDeltaSpeed;
 	MovingRecoilFraction = Config.Launch.MovingRecoilFraction;
 	MaxRecoilDeltaSpeed = Config.Launch.MaxRecoilDeltaSpeed;

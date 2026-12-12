@@ -262,8 +262,14 @@ struct HAL_FUTURE_CREATION_API FBallControlLaunchConfig
 {
 	GENERATED_BODY()
 
+	/** Normal shot speed at rest, along the chassis forward axis. */
 	UPROPERTY(EditAnywhere, Category = "Launch", meta = (ClampMin = "0.0", Units = "cm/s"))
 	float LaunchSpeedIncrement = 2200.0f;
+
+	/** Straight-line shot speed at Drive.MaxForwardSpeed. Faster driving still adds speed.
+	 * Zero keeps full vehicle velocity inheritance for existing untuned definitions. */
+	UPROPERTY(EditAnywhere, Category = "Launch", meta = (ClampMin = "0.0", Units = "cm/s"))
+	float LaunchSpeedAtMaxForwardSpeed = 0.0f;
 
 	UPROPERTY(EditAnywhere, Category = "Launch", meta = (ClampMin = "0.0", UIMin = "0.0", UIMax = "1000.0", Units = "cm/s"))
 	float BaseRecoilDeltaSpeed = 180.0f;
@@ -328,7 +334,7 @@ struct HAL_FUTURE_CREATION_API FBallControlConfig
 	UPROPERTY(EditAnywhere, Category = "Configuration")
 	FBallControlDebugConfig Debug;
 
-	bool Validate(FString& Error) const;
+	bool Validate(FString& Error, float MaxForwardSpeed) const;
 };
 
 USTRUCT(BlueprintType)

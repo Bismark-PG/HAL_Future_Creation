@@ -24,7 +24,7 @@ public:
 	UBallControlComponent();
 
 	/** Initialization only; never resets gameplay state after BeginPlay. */
-	bool ApplyConfiguration(const FBallControlConfig& Config);
+	bool ApplyConfiguration(const FBallControlConfig& Config, float MaxForwardSpeed);
 
 #if WITH_EDITOR
 	virtual bool CanEditChange(const FProperty* Property) const override;
@@ -92,6 +92,9 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, Category = "Ball Control|Launch", meta = (ClampMin = "0.0", Units = "cm/s"))
 	float LaunchSpeedIncrement = 2200.0f;
+
+	/** Derived once from the definition's unmodified drive speed. Legacy Pawns inherit full velocity. */
+	double PlanarVelocityInheritance = 1.0;
 
 	/** Minimum backward velocity change applied to the vehicle when launching. */
 	UPROPERTY(EditDefaultsOnly, Category = "Ball Control|Launch", meta = (ClampMin = "0.0", UIMin = "0.0", UIMax = "1000.0", Units = "cm/s"))

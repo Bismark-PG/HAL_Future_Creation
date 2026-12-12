@@ -1,5 +1,23 @@
 # MVP-B Data Asset 配置速查（现行10-E）
 
+<a id="vehicle-mass-launch"></a>
+
+## 正式车型的质量与发球速度（2026-12-12）
+
+打开 `Content/Data/MVP_B/DA_Vehicle_Car_XX`，保存后重新生成车辆即可使用新配置。联机测试时主客端要使用同一版车型 DA。
+
+- **Physics → Vehicle Mass (kg)** 直接编辑物理刚体的质量覆盖值，保持覆盖启用。正式车辆生成时使用这份 DA，车辆蓝图根组件的 800 kg 是原始模板值。Car03、04、09、10 的质量依次为 1000、1400、1250、1250 kg，其他车型为 800 kg。
+- **Ball Control → Ball Control → Launch** 下的 **Launch Speed Increment** 是停车发球初速度。**Launch Speed At Max Forward Speed** 是车辆以 **Movement → Drive → Max Forward Speed** 直行时的目标球速。也可以在 Details 直接搜索这两个发球字段。
+
+| 车型 | 停车球速（cm/s） | 配置极速下的球速（cm/s） |
+| --- | ---: | ---: |
+| Car01、05、06、07、11、12 | 3200 | 5000 |
+| Car02、03、04、08、09、10 | 3600 | 5000 |
+
+车辆生成时自动计算水平车速加成比例 `(极速目标球速 − 停车球速) ÷ 配置前进极速`。调整车型极速时不需要手算比例。超速时继续增加，倒车时抵消部分球速。目标球速应大于等于停车球速，且配置前进极速须为正。旧配置的目标值为 0 时保留原先的 100% 车速继承。
+
+本节适用于普通主动发球。陀螺、蛮牛冲锋、水炮等技能自带的发球速度仍由相应技能配置控制。
+
 2026-11-04补充：车辆共享重力与普通墙体额外脱球门槛位于`DA_Vehicle_Stability_Test_v1`的 **Gravity／Wall Ball Drop**；新代理引用仍为每车型`Vehicle Definition → Physics → Collision Mesh`。配置和限制见[打包前车辆手感调整](../Movement/MVPB_Prepackage_Gameplay_Polish_CN_v0.1.md)。停止旧游戏并开启新World后生效。
 
 2026-10-21输入接线补充：Definition模式下，BP的旧Input字段只读；自救输入填写在 **玩家Vehicle Definition → Local Config → Input → Self Right Action**。现已补齐可选Digital (bool)字段及初始化复制，具体按键仍在IMC；不要切Legacy绕过。详细步骤见[自救配置第4节](../Movement/MVPB_Vehicle_Pose_And_SelfRighting_CN_v0.1.md#4-独立长按输入editor手工步骤)。
@@ -8,7 +26,7 @@
 
 ## 1. 去哪里改
 
-当前五份资产位于 Content Browser 的 **Content → Data → MVP_B**（`/Game/Data/MVP_B`）。双击资产，在 Details 中修改参数。
+以下为初版测试资产。正式比赛请打开[对应车型 DA](#vehicle-mass-launch)。在 Content Browser 的 **Content → Data → MVP_B**（`/Game/Data/MVP_B`）双击资产，在 Details 中修改参数。
 
 | 资产 | 类型 | 配置内容 |
 |---|---|---|
@@ -31,7 +49,7 @@
 | 转向与手刹旋转 | 玩家 → Movement.Steering | SteeringAngularAcceleration、FullSteeringSpeed、手刹转向倍率与 Yaw 阻尼 |
 | 顶墙时转出 | 玩家 → Movement.WallEscape | 低速组合输入下的离墙辅助；ExitSpeed 必须 ≥ EnterSpeed |
 | 控球范围、跟随稳定性 | 玩家 → BallControl.Acquisition / Control | 获取半径/检查间隔、控球距离、位置/速度约束强度与最大力 |
-| 球的发射速度、车辆后坐 | 玩家 → BallControl.Launch | LaunchSpeedIncrement 与车速共同决定球速，漂移中普通发射的水平方向跟随车头。Base/MaxRecoilDeltaSpeed 管后坐范围，Max 必须 ≥ Base |
+| 球的发射速度、车辆后坐 | 玩家 → BallControl.Launch | LaunchSpeedIncrement 与 LaunchSpeedAtMaxForwardSpeed 决定水平车速加成，漂移中普通发射的水平方向跟随车头。Base/MaxRecoilDeltaSpeed 管后坐范围，Max 必须 ≥ Base |
 | 多强的冲击会脱球、基础冲击抗性 | 玩家／木桩 → Impact | TieredV1下用MinimumDropTier／DropOnImpact与TierReduction；规则脱球比较实际档位，不使用旧原始冲量阈值 |
 | 脱球后的重捕等待／球弹出 | 玩家 → BallControl.ForcedRelease | DropReacquireLockDuration、DropBallImpulse／DropBallUpwardImpulse；旧DropCollisionImpulseThreshold只供Legacy路径 |
 | 初始生命值 | 玩家或木桩 → Health.Health.MaxHP | 下次启动玩法的初始/最大 HP，不直接编辑当前 HP |
