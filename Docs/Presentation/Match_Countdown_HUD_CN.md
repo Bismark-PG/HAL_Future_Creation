@@ -14,9 +14,9 @@
 
 ## 地图加载三角形动态背景
 
-`WBP_GF_Loading` 复用原有全屏 `IMG_Background`，使用 `/Game/UI/Materials/LoadingTriangleGrid/MI_UI_Loading_TriangleGrid`。父材质 `M_UI_Loading_TriangleGrid` 是不透明 UI 材质：以 `#411D87` 为底色、`#9C73E6` 为提亮色，内部计算 Screen 混合。Image 的颜色和 Brush Tint 为白色，布局和已有 MAP LOADING 文字部件不变。不新增 WBP、离线动画、Mesh 或贴图资产。
+`WBP_GF_Loading` 复用原有全屏 `IMG_Background`，使用 `/Game/UI/Materials/MI_UI_Loading_TriangleGrid`。父材质 `/Game/UI/Materials/M_UI_Loading_TriangleGrid` 是支持可选遮罩的半透明 UI 材质：以 `#411D87` 为底色、`#9C73E6` 为提亮色，内部计算 Screen 混合。默认遮罩全白且关闭，仍完整显示背景。Image 的颜色和 Brush Tint 为白色，布局和已有 MAP LOADING 文字部件不变。
 
-三角形共享边缘并完整覆盖画面，上下朝向交替。网格相对屏幕中心固定，以实际 Image 的宽高比保持正三角形；只改变各三角形的亮度，不改变位置、尺寸或朝向。每格由自身 ID 和种子独立生成相位、频率与峰值，使用指数为 2.5 的正弦包络。默认峰值透明度为 0.06～0.25，整段严格每 60 秒重复。
+三角形共享边缘并完整覆盖 Image，上下朝向交替。网格相对 Image 中心固定，根据实际像素坐标保持正三角形，兼容不同宽高比、DPI、旋转、缩放及剪切。遮罩只裁切可见区域，不重新映射网格。动画只改变各三角形的亮度，不改变位置、尺寸或朝向。每格由自身 ID 和种子独立生成相位、频率与峰值，使用指数为 2.5 的正弦包络。默认峰值提亮混合强度为 0.06～0.25，整段严格每 60 秒重复。
 
 | 实例参数 | 默认值 | 表现含义 |
 |---|---|---|
@@ -28,14 +28,20 @@
 | LoopPeriod | 60 秒 | 整段循环长度 |
 | Seed | 17 | 固定的随机种子 |
 | UsePreviewTime / PreviewTime | 0 / 0 秒 | 预览时可停在指定时间，正常播放保持 UsePreviewTime=0 |
+| MaskTexture | 引擎全白贴图 | RGBA 遮罩，覆盖度取 R×A；白色不透明显示，黑色或透明隐藏 |
+| UseMask | false | 材质实例中的静态布尔开关；关闭时 Opacity=1，开启时使用遮罩 |
+
+同一母材质可供加载页与练习菜单使用。加载页保持默认全显示；需要斜边等轮廓的实例启用 `UseMask` 并指定 `MaskTexture`。遮罩不会改变内部三角形的形状、位置、随机闪烁或循环。现有 `MI_UI_PracticeMenu_TriangleGrid` 的颜色、强度及速度覆盖值独立保留。
 
 为保证循环接缝处颜色和变化速度连续，每格频率为整段内的整数次数。默认 60 秒和 1x 下随机为 6～12 次，即每次约 5～10 秒；修改速度仍按完整次数量化，循环长度保持 LoopPeriod。颜色参数使用线性值保存，在颜色选择器中按上述 sRGB 色号设置。
 
-材质和实例由 `Tools/LoadingTriangleGrid/CreateLoadingTriangleGrid.py` 经 Unreal Editor API 生成，Custom HLSL 源位于同目录的 `TriangleGrid.hlsl`。脚本只更新原背景的材质引用与颜色，保留文字、布局及其他加载面板。
+初始材质和加载页实例由 `Tools/LoadingTriangleGrid/CreateLoadingTriangleGrid.py` 经 Unreal Editor API 生成，Custom HLSL 源位于同目录的 `TriangleGrid.hlsl`。现有母材质可由 `UpdateTriangleGridMask.py` 更新，保留实例参数和 WBP；脚本使用仅编辑器可用的 `HALMaterialAuthoringLibrary`，确保 Opacity 的连接不会被旧常量标志覆盖。不新增遮罩贴图或改动加载页布局。
 
 背景由材质实时时钟直接播放，不增加 Widget Tick 或逐帧材质参数更新。MAP 文字在整个加载页期间使用启动缓存；普通异步资源处理直接沿用视口播放，仅在引擎真正阻塞切图及无缝迁移交接世界时使用 MoviePlayer 加载 Slate 线程。背景仍实时计算，加载线程不访问 UMG 绑定或修改 UObject。其他进度页面保留前景快照。加载阶段、服务器就绪屏障和网络规则不变。PIE 不使用独立游戏窗口的 MoviePlayer。
 
 背景最初接入时，本机 UE 5.8.3 Editor 编译、17 项文字／UI 回归及背景几何、颜色、60 秒循环验证通过；实际切图中的背景持续变化和文字颜色保持通过。当前启动缓存与连续文字播放的验证见下节。
+
+2026-12-13 遮罩扩展：Editor 与母材质编译通过，默认全显示、白遮罩等价、黑色／透明遮罩、可见区域保色、五种区域几何及原有闪烁／循环两项 GPU 专项通过，0 测试警告／失败。母材质的旧 Opacity 常量标志已清除。两个实例与 WBP 未修改，实际菜单接入、切图和打包尚未复验。
 
 <a id="map-loading-text-20261210"></a>
 

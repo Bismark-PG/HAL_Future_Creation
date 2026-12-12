@@ -1,5 +1,23 @@
 # HAL Future Creation：项目状态与接续入口
 
+**2026-12-13　三角网格母材质支持遮罩。** 已更新移动后的 `/Game/UI/Materials/M_UI_Loading_TriangleGrid`，新增默认全白的 `MaskTexture` 与默认关闭的静态布尔 `UseMask`，通过 Opacity 控制显示区域。网格按实际像素维持正三角形，保留原有闪烁及循环。两个材质实例和现有 WBP 保持原样；需要轮廓的实例可手动启用遮罩。[参数与显示规则](Presentation/Match_Countdown_HUD_CN.md#loading-triangle-grid-20261210)
+
+- 诊断：UE 5.8.3 Editor 与母材质编译通过，默认显示、遮罩透明和原有循环两项渲染专项通过。
+- 诊断：宽屏、竖屏、超宽屏、旋转及剪切均保持正三角形，验证期间 176 份受保护文件未变。
+- 未新跑实际切图、多人或打包；练习菜单实例的遮罩贴图及启用状态由团队配置。
+
+**2026-12-13　通用菜单按钮 C++ 父类完成，资产接入待手动。** 新增 `HALMenuButtonWidget`，共用文字／图标配置、点击转发、焦点与鼠标选中、禁用外观及 Designer 预览；保留作者设置的尺寸、字体和底板 Tint。`WBP_GF_MenuButton` 由团队手动设置父类及配置，五项菜单业务绑定适配留待下一环节。[按钮接口与显示规则](Networking/GameFlow_UI_Customization_Handoff_CN_v1.0.md#menu-button-widget-20261213)
+
+- 诊断：UE 5.8.3 Editor 编译通过，按钮 3 项与既有 UI、输入提示 20 项回归全部通过。
+- 诊断：五实例焦点、确认转发、禁用、生命周期和预览检查通过，175 份受保护文件前后未变。
+- 本轮只改 C++ 与文档，未修改或保存 WBP。实际资产接入、PIE 和真实手柄画面尚待验证。
+
+**2026-12-13　练习菜单美术替换接口基线。** 已核对现有 `WBP_GF_PracticeMenu`，父类为普通 `UserWidget`；四项菜单请求由 Room 接收，驾驶方式切换由 C++ 提供。美术替换须保留原菜单对外函数、事件语义和现有比赛菜单用途。[接口与行为基线](Networking/GameFlow_UI_Customization_Handoff_CN_v1.0.md#practice-menu-baseline-20261213)
+
+- 诊断：练习菜单父类、按钮接口与外部引用核对完成，175 份受保护文件前后未变。
+- 本轮未修改 C++、蓝图或配置，未重新编译，未开展 PIE、真实手柄或多人运行验收。
+- 下一步实现通用菜单按钮及绑定适配，再制作美术布局。既有离房加载 UMG 断言尚未复测。
+
 **2026-12-12　车辆车头箭头。** 车辆基类与车型 DA 默认在游戏中隐藏蓝色 `ForwardArrow`，保留编辑器里的朝向参考。单车调试时可在车型 DA 的 `Marker` 下取消勾选 `Forward Arrow Hidden in Game`。玩家 `YOU`、屏外提示和机关箭头保持原样。
 
 - 诊断：UE 5.8.3 Editor 与 Win64 Development Game 编译通过，车辆配置回归 6 项通过。
