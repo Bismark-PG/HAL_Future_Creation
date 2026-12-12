@@ -285,6 +285,18 @@ bool UHALMapLoadingTextWidget::CachePlaybackFrames(TFunctionRef<void(int32,float
 	return true;
 }
 
+void UHALMapLoadingTextWidget::AdvanceExternalLoadingPlayback(double PresentedSeconds)
+{
+	const double Body=GetLoadingBodySeconds(),Period=GetLoadingLoopSeconds(),Gap=Period-Body;
+	if (!bRequestedActive || !bLoadingLoop || PresentedSeconds<=0. || Period<=0.) { return; }
+	double End=SuspendedLoopPhase+PresentedSeconds;
+	if (bFinishRequested) { End=FMath::Min(End,SuspendedLoopPhase>=Body?SuspendedLoopPhase:Body); }
+	CompletedLoadingCycles+=FMath::FloorToInt((End+Gap)/Period+1.e-7)-FMath::FloorToInt((SuspendedLoopPhase+Gap)/Period+1.e-7);
+	SuspendedLoopPhase=FMath::Fmod(End,Period);
+	bAtLoadingBoundary=SuspendedLoopPhase>=Body-1.e-6;
+	SuspendedAnimationTime=float(FMath::Min(SuspendedLoopPhase,Body-.0001));
+}
+
 void UHALMapLoadingTextWidget::SetLoadingPlaybackSuspended(bool bSuspended,double PresentedSeconds)
 {
 	if (!bRequestedActive || !bLoadingLoop || bPlaybackSuspended==bSuspended) { return; }
@@ -298,16 +310,10 @@ void UHALMapLoadingTextWidget::SetLoadingPlaybackSuspended(bool bSuspended,doubl
 	}
 	else
 	{
-		const double Body=GetLoadingBodySeconds(),Period=GetLoadingLoopSeconds(),Gap=Period-Body;
+		const double Period=GetLoadingLoopSeconds();
 		if (PresentedSeconds>0. && Period>0.)
 		{
-			double End=SuspendedLoopPhase+PresentedSeconds;
-			// A ready presentation stops at this round's fade. It never starts an extra round off-thread.
-			if (bFinishRequested) { End=FMath::Min(End,SuspendedLoopPhase>=Body?SuspendedLoopPhase:Body); }
-			CompletedLoadingCycles+=FMath::FloorToInt((End+Gap)/Period+1.e-7)-FMath::FloorToInt((SuspendedLoopPhase+Gap)/Period+1.e-7);
-			SuspendedLoopPhase=FMath::Fmod(End,Period);
-			bAtLoadingBoundary=SuspendedLoopPhase>=Body-1.e-6;
-			SuspendedAnimationTime=float(FMath::Min(SuspendedLoopPhase,Body-.0001));
+			AdvanceExternalLoadingPlayback(PresentedSeconds);
 			// Evaluate the handoff pose now, then leave the stale loading delta behind before resuming UMG.
 			TGuardValue<bool> ResetGuard(bResetting,true);
 			StopAnimation(PlaybackAnimation); FlushAnimations();

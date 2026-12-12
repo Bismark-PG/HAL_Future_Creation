@@ -31,6 +31,8 @@ public:
 	bool IsLoadingFinishRequested() const { return bFinishRequested; }
 	bool RequestLoadingFinish();
 	void SetLoadingPlaybackSuspended(bool bSuspended, double PresentedSeconds=0.);
+	/** Credit native-rendered time without waking MovieScene while its game-thread animation is hidden. */
+	void AdvanceExternalLoadingPlayback(double PresentedSeconds);
 	bool HasLoadingFinished() const { return !bRequestedActive || bLoadingFinished; }
 	FSimpleMulticastDelegate OnLoadingFinished;
 

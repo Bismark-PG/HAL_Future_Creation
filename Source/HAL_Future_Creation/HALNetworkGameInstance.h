@@ -19,6 +19,16 @@ class UHALPracticeRoomWidget;
 struct FHALLANRoom;
 struct FHALLANJoinAttempt;
 
+/** Measured presentation intervals for one MAP page, including loading-thread frames. */
+struct FHALLoadingFrameTiming
+{
+	int32 Frames=0,Over33ms=0,Over50ms=0,Over100ms=0;
+	int32 AnimationFrames=0,RepeatedFrames=0,MovieSections=0;
+	bool bSceneRenderedBeforeExit=false;
+	double Seconds=0.,FirstPresentMs=0.,P50ms=0.,P95ms=0.,P99ms=0.,MaxMs=0.;
+	double MaxAnimationHoldMs=0.;
+};
+
 /** Local menu travel and connection feedback. Gameplay authority stays in the match GameMode. */
 UCLASS()
 class HAL_FUTURE_CREATION_API UHALNetworkGameInstance : public UGameInstance
@@ -50,6 +60,8 @@ public:
 	const FString& GetLastHostAddress() const { return LastHostAddress; }
 	void CancelConnection();
 	void BeginTravelPresentation(bool bMatchTravel=false);
+	/** Development preview uses the same cached presentation and round barrier as real travel. Zero cancels. */
+	void PreviewLoading(float Seconds);
 
 	/** Called by the local match PlayerController once its map has begun play. */
 	void ShowMatchLobby(APlayerController* LocalController);
@@ -114,6 +126,11 @@ private:
 	void BeginTravelPresentationWithClass(TSubclassOf<UUserWidget> LoadingClass, bool bFallbackToLegacy);
 	/** Startup only: pin the configured MAP page and prepare its loading-thread frames before gameplay. */
 	bool WarmupTravelLoadingPresentation();
+	bool EnsureLoadingPresentationReady();
+	void PrepareLoadingBeforeMap(const FWorldContext& Context,const FString& Map);
+	bool FinishContinuousLoadingPresentation();
+	bool EnsureMatchSceneRendered();
+	double GetContinuousLoadingPhase() const;
 	/** Normal handoff: false while the current MAP round is still fading. Forced cleanup remains immediate. */
 	bool RequestFinishTravelPresentation();
 	void TravelLoadingFinished();
@@ -124,6 +141,7 @@ private:
 	/** Builds immutable Slate content on the game thread before MoviePlayer's loading thread starts. */
 	void PrepareTravelLoadingMovie();
 	void StartSeamlessLoadingMovie(UWorld* World);
+	void BeginContinuousLoadingFrame();
 	void RegisterTravelLoadingMovie();
 	void UnregisterTravelLoadingMovie();
 	void FinishConnection();
@@ -131,6 +149,7 @@ private:
 	void ResetMatchResources();
 	void AddMatchResourcePath(const FSoftObjectPath& Path);
 	void CollectMatchResources(const TArray<UObject*>& Roots);
+	void ProcessMatchResourceQueue(double BudgetSeconds);
 	void FailMatchResources(const FString& Reason);
 	/** Diagnostics only: true when a still-waiting preload should report its blocking stage (hal.MatchPreloadDiag). */
 	bool ShouldLogMatchPreloadWait();
@@ -143,6 +162,7 @@ private:
 	TSharedPtr<struct FStreamableHandle> MatchResourceLoad;
 	TSet<TWeakObjectPtr<UObject>> MatchResourceVisited;
 	UPROPERTY(Transient) TArray<TObjectPtr<UObject>> MatchResourceAssets;
+	UPROPERTY(Transient) TArray<TObjectPtr<UObject>> MatchResourceQueue;
 	UPROPERTY(Transient) TArray<TObjectPtr<class UTexture2D>> MatchResidentTextures;
 	bool bPracticeRoomActive = false, bReturningToEntry = false, bReturnToEntryLoadingPending = false, bHasPassedInitialAttract = false;
 	bool bConnecting=false;
@@ -154,6 +174,18 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UUserWidget> TravelLoadingWidget;
 	UPROPERTY(Transient) TArray<FHALTravelRosterSlot> TravelRosterSnapshot;
 	TSharedPtr<struct FHALTravelLoadingSlate> TravelMovieSlate;
+	TSharedPtr<struct FHALTravelLoadingSlate> ContinuousLoadingSlate;
+	TSharedPtr<struct FHALLoadingWorkBudget> LoadingWorkBudget;
+	TSharedPtr<struct FHALLoadingFrameCapture,ESPMode::ThreadSafe> LoadingFrameCapture;
+	FHALLoadingFrameTiming LastLoadingFrameTiming;
+	FDelegateHandle LoadingFrameCaptureHandle;
+	FDelegateHandle LoadingBeginFrameHandle;
+	FDelegateHandle MatchSceneDrawHandle;
+	TSharedPtr<struct FHALMatchSceneDraw,ESPMode::ThreadSafe> MatchSceneDraw;
+	FTSTicker::FDelegateHandle LoadingFinishTicker;
+	double ContinuousLoadingSyncTime=0.;
+	double LoadingPreviewFinishAt=0.;
+	bool bLoadingPresentationReady=false,bLoadingPresentationFailed=false,bPreviousWorldRenderingDisabled=false;
 	/** Transient foreground snapshot only during a blocking section; never a saved texture asset. */
 	UPROPERTY(Transient) TObjectPtr<class UTextureRenderTarget2D> TravelLoadingForeground;
 	UPROPERTY(Transient) TObjectPtr<UUserWidget> PreparedLoadingWidget;

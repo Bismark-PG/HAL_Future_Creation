@@ -1,6 +1,8 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 #include "Misc/AutomationTest.h"
 #include "../HALMapLoadingTextWidget.h"
+#include "../HALArcadeEntryWidget.h"
+#include "../HALPracticeRoomWidget.h"
 #include "../HALGameFlowWidgets.h"
 #include "../HALMatchGameState.h"
 #include "../HALPlayerController.h"
@@ -14,6 +16,7 @@
 #include "Animation/WidgetAnimation.h"
 #include "Blueprint/WidgetTree.h"
 #include "Blueprint/WidgetBlueprintGeneratedClass.h"
+#include "Blueprint/WidgetBlueprintLibrary.h"
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
 #include "Components/Image.h"
@@ -50,6 +53,7 @@
 #include "UObject/UnrealType.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/SOverlay.h"
+#include "UnrealClient.h"
 #include <limits>
 #include <atomic>
 
@@ -244,6 +248,23 @@ bool FHALMapLoadingLoopTest::RunTest(const FString&)
 		W->OnLoadingFinished.Clear(); FHALMapLoadingTextTestAccess::Restore(W.Get());
 	}
 	GI->Shutdown(); World->DestroyWorld(false); GEngine->DestroyWorldContext(World);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALMapLoadingReadyGateTest,"HAL.FutureCreation.GameFlow.MapLoadingText.ReadyGateRejectsMissingResources",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FHALMapLoadingReadyGateTest::RunTest(const FString&)
+{
+	TStrongObjectPtr<UHALNetworkGameInstance> GI(NewObject<UHALNetworkGameInstance>(GEngine)); GI->InitializeStandalone();
+	auto* World=GI->GetWorld(); auto* Context=GI->GetWorldContext();
+	TStrongObjectPtr<UGameViewportClient> Viewport(NewObject<UGameViewportClient>(GEngine));
+	Context->GameViewport=Viewport.Get();
+	FHALWidgetExtensionTestAccess::ConfigureTravel(GI.Get(),UHALGameFlowScreenWidget::StaticClass(),{});
+	AddExpectedError(TEXT("missing MAP loading text"),EAutomationExpectedErrorFlags::Contains,1);
+	TestFalse(TEXT("A configured page with missing resources never becomes ready"),FHALWidgetExtensionTestAccess::EnsureLoadingReady(GI.Get()));
+	TestFalse(TEXT("A failed loading page cannot admit a host into the room"),GI->HostMatch());
+	TestFalse(TEXT("Failure leaves the UI readiness barrier closed"),FHALWidgetExtensionTestAccess::LoadingReady(GI.Get()));
+	TestFalse(TEXT("Resource failure has a visible connection message"),GI->GetConnectionMessage().IsEmpty());
+	GI->Shutdown(); Context->GameViewport=nullptr; World->DestroyWorld(false); GEngine->DestroyWorldContext(World);
 	return true;
 }
 
@@ -590,6 +611,9 @@ bool FHALLoadingTriangleRenderTest::RunTest(const FString&)
 	if (!TestNotNull(TEXT("The authored instance loads"),Parent)) { return false; }
 	FAssetCompilingManager::Get().FinishAllCompilation();
 	if (GShaderCompilingManager) { GShaderCompilingManager->FinishAllCompilation(); }
+	// A synchronous sample also needs on-demand UI shader jobs submitted before its first draw.
+	if (auto* Resource=Parent->GetMaterialResource(GMaxRHIShaderPlatform)) { Resource->FinishCompilation(); }
+	Parent->EnsureIsComplete();
 	TStrongObjectPtr<UMaterialInstanceDynamic> Material(UMaterialInstanceDynamic::Create(Parent,GetTransientPackage()));
 	Material->SetScalarParameterValue(TEXT("UsePreviewTime"),1);
 	FSlateBrush Brush; Brush.SetResourceObject(Material.Get()); Brush.DrawAs=ESlateBrushDrawType::Image;
@@ -649,6 +673,7 @@ namespace
 	{
 		std::atomic<bool> bPlaying{false};
 		std::atomic<int32> Starts{0};
+		std::atomic<double> BlockStarted{0.};
 		// Written and read only on the render thread, or after a rendering flush.
 		double LastSample=0;
 		TArray<TArray<FColor>> Frames;
@@ -660,7 +685,9 @@ namespace
 		{
 			const double Now=FPlatformTime::Seconds();
 			const bool bMovie=bPlaying.load();
-			if ((!bMovie && ReferenceTextBlue!=INDEX_NONE) || Now-LastSample<.25 || Frames.Num()>=12) { return; }
+			if ((!bMovie && ReferenceTextBlue!=INDEX_NONE) || Now-LastSample<.1 || Frames.Num()>=12) { return; }
+			// Short bounded PostLoad scopes intentionally contain fewer than two frames. Sample genuine long blocks.
+			if (bMovie && Now-BlockStarted.load()<.1) { return; }
 			auto* Buffer=Provider.GetBackBufferResource(); if (!Buffer) { return; }
 			const auto Extent=Buffer->GetSizeXY(); if (Extent.X<64 || Extent.Y<64) { return; }
 			LastSample=Now; Size=Extent;
@@ -718,7 +745,7 @@ namespace
 				Samples->LastSample=FPlatformTime::Seconds()+.05;
 				const auto Shared=Samples;
 				CaptureHandle=FSlateApplication::Get().GetRenderer()->OnBackBufferReadyToPresent().AddLambda([Shared](SWindow& W,ISlateViewportProvider& P){ Shared->Capture(W,P); });
-				StartHandle=GetMoviePlayer()->OnMoviePlaybackStarted().AddLambda([Shared](){ ++Shared->Starts; Shared->bPlaying=true; });
+				StartHandle=GetMoviePlayer()->OnMoviePlaybackStarted().AddLambda([Shared](){ ++Shared->Starts; Shared->BlockStarted=FPlatformTime::Seconds(); Shared->bPlaying=true; });
 				FinishHandle=GetMoviePlayer()->OnMoviePlaybackFinished().AddLambda([Shared](){ Shared->bPlaying=false; });
 				TravelAt=FPlatformTime::Seconds()+1.; return false;
 			}
@@ -776,6 +803,53 @@ bool FHALLoadingRealTravelTest::RunTest(const FString&)
 
 namespace
 {
+	/** Start from the saved main menu with normal DDC, then use the actual Create Room action. */
+	class FHALLoadingEntryHostProbe : public IAutomationLatentCommand
+	{
+		FAutomationTestBase* Test;
+		double Started=FPlatformTime::Seconds(); bool bRequested=false;
+	public:
+		explicit FHALLoadingEntryHostProbe(FAutomationTestBase* InTest):Test(InTest) {}
+		bool Update() override
+		{
+			if (FPlatformTime::Seconds()-Started>90.) { Test->AddError(TEXT("Main menu Create Room did not reach a visible practice room")); return true; }
+			UWorld* World=nullptr;
+			for (const auto& Context:GEngine->GetWorldContexts()) { if (Context.WorldType==EWorldType::Game) { World=Context.World(); break; } }
+			auto* GI=World?World->GetGameInstance<UHALNetworkGameInstance>():nullptr;
+			if (!GI || !GI->GetFirstLocalPlayerController()) { return false; }
+			if (!bRequested)
+			{
+				if (!Test->TestTrue(TEXT("Start this probe on the configured production entry map"),FHALWidgetExtensionTestAccess::IsEntryWorld(World))) { return true; }
+				if (!Test->TestTrue(TEXT("Normal-cache startup prepares all loading resources before Create Room"),FHALWidgetExtensionTestAccess::LoadingReady(GI))) { return true; }
+				TArray<UUserWidget*> Widgets; UWidgetBlueprintLibrary::GetAllWidgetsOfClass(World,Widgets,UHALArcadeEntryWidget::StaticClass(),true);
+				for (auto* Widget:Widgets)
+				{
+					if (Widget->GetGameInstance()!=GI) { continue; }
+					auto* Entry=CastChecked<UHALArcadeEntryWidget>(Widget); Entry->OpenConnections();
+					bRequested=Entry->HostRoom();
+					if (!Test->TestTrue(TEXT("The saved main menu Create Room action is accepted"),bRequested)) { return true; }
+					return false;
+				}
+				return false;
+			}
+			if (FHALWidgetExtensionTestAccess::IsEntryWorld(World) || GI->IsConnecting()) { return false; }
+			auto* State=World->GetGameState<AHALMatchGameState>();
+			if (!State || !State->GetRoom() || State->GetRoom()->GetData().Phase!=EHALRoomPhase::Open) { return false; }
+			TArray<UUserWidget*> Widgets; UWidgetBlueprintLibrary::GetAllWidgetsOfClass(World,Widgets,UHALPracticeRoomWidget::StaticClass(),true);
+			if (Widgets.IsEmpty() || FHALWidgetExtensionTestAccess::TravelWidget(GI)) { return false; }
+			Test->TestEqual(TEXT("Create Room still opens the original Listen Server"),World->GetNetMode(),NM_ListenServer);
+			Test->TestTrue(TEXT("Loading resources remain ready after room entry"),FHALWidgetExtensionTestAccess::LoadingReady(GI));
+			Test->AddInfo(FString::Printf(TEXT("Production entry Create Room reached visible room %s in %.2fs"),*World->GetOutermost()->GetName(),FPlatformTime::Seconds()-Started));
+			return true;
+		}
+	};
+}
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALLoadingEntryHostTest,"HAL.FutureCreation.GameFlow.LoadingTriangleGrid.EntryHostTravel",EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+bool FHALLoadingEntryHostTest::RunTest(const FString&)
+{ FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<FHALLoadingEntryHostProbe>(this)); return true; }
+
+namespace
+{
 	// Real viewport playback and the normal authority Start action, without seeking or injecting finish events.
 	class FHALLoadingLoopTravelProbe : public IAutomationLatentCommand
 	{
@@ -789,7 +863,16 @@ namespace
 		int32 Step=0,Notifications=0,BlockingSections=0,ResumedSections=0;
 		double PausedPhase=0.,BlockedAt=0.;
 		int32 PausedCycles=0;
-		bool bSawResources=false,bSawReadyHeld=false,bPreviewFirst=true,bCheckedStartup=false;
+		bool bSawResources=false,bSawReadyHeld=false,bPreviewFirst=true,bCheckedStartup=false,bCheckFrameTimes=false;
+		double NativeFastStarted=0.; bool bNativeFastDone=false;
+		TArray<TPair<IConsoleVariable*,FString>> OriginalStreaming;
+		FDelegateHandle SceneSnapshotHandle;
+		FDelegateHandle ScenePixelsHandle;
+		bool bReadScene=false,bSceneSnapshotQueued=false;
+		TArray<FColor> ScenePixels;
+		FIntPoint SceneSize=FIntPoint::ZeroValue;
+		void CheckStreamingRestored()
+		{ for (const auto& Value:OriginalStreaming) { Test->TestEqual(TEXT("MAP loading restores every temporary streaming control"),Value.Key->GetString(),Value.Value); } }
 		void ClearPreview()
 		{
 			if (Preview) { Preview->OnLoadingFinished.Remove(Completion); Preview->UpdateActive(false); Preview->RemoveFromParent(); Preview.Reset(); }
@@ -807,10 +890,18 @@ namespace
 			RoundStarted=FPlatformTime::Seconds(); return true;
 		}
 	public:
-		explicit FHALLoadingLoopTravelProbe(FAutomationTestBase* InTest,bool bColdUI=false):Test(InTest),bPreviewFirst(!bColdUI)
-		{ if (bColdUI) { Step=4; } }
+		explicit FHALLoadingLoopTravelProbe(FAutomationTestBase* InTest,bool bColdUI=false,bool bMeasure=false,bool bScene=false):Test(InTest),bPreviewFirst(!bColdUI),bCheckFrameTimes(bMeasure),bReadScene(bScene)
+		{
+			if (bColdUI) { Step=4; }
+			for (const TCHAR* Name:{TEXT("s.UseUnifiedTimeBudgetForStreaming"),TEXT("s.AsyncLoadingTimeLimit"),TEXT("s.PriorityAsyncLoadingExtraTime"),
+				TEXT("s.LevelStreamingActorsUpdateTimeLimit"),TEXT("s.PriorityLevelStreamingActorsUpdateExtraTime"),TEXT("s.LevelStreamingComponentsRegistrationGranularity"),
+				TEXT("r.Streaming.AmortizeCPUToGPUCopy"),TEXT("r.Streaming.MaxNumTexturesToStreamPerFrame")})
+			{ if (auto* Variable=IConsoleManager::Get().FindConsoleVariable(Name)) { OriginalStreaming.Emplace(Variable,Variable->GetString()); } }
+		}
 		~FHALLoadingLoopTravelProbe()
 		{
+			UGameViewportClient::OnViewportRendered().Remove(SceneSnapshotHandle); FlushRenderingCommands();
+			UGameViewportClient::OnScreenshotCaptured().Remove(ScenePixelsHandle);
 			ClearPreview();
 			for (auto Handle:HandoffChecks) { FTSTicker::GetCoreTicker().RemoveTicker(Handle); }
 			if (GetMoviePlayer()) { GetMoviePlayer()->OnMoviePlaybackStarted().Remove(MovieStart); GetMoviePlayer()->OnMoviePlaybackFinished().Remove(MovieFinish); }
@@ -857,9 +948,24 @@ namespace
 			}
 			if (Step>=4 && !MovieStart.IsValid())
 			{
+				if (bReadScene && !SceneSnapshotHandle.IsValid())
+				{
+					ScenePixelsHandle=UGameViewportClient::OnScreenshotCaptured().AddLambda([this](int32 Width,int32 Height,const TArray<FColor>& Pixels)
+					{ SceneSize=FIntPoint(Width,Height); ScenePixels=Pixels; });
+					SceneSnapshotHandle=UGameViewportClient::OnViewportRendered().AddLambda([this](FViewport* Viewport)
+					{
+						if (bSceneSnapshotQueued || !GI.IsValid() || !FHALWidgetExtensionTestAccess::TravelWidget(GI.Get())
+							|| !FHALWidgetExtensionTestAccess::ResourcesReady(GI.Get()) || GI->GetGameViewportClient()->bDisableWorldRendering
+							|| !FHALWidgetExtensionTestAccess::LoadingFrameTiming(GI.Get()).bSceneRenderedBeforeExit
+							|| GI->GetGameViewportClient()->Viewport!=Viewport) { return; }
+						bSceneSnapshotQueued=true;
+						FScreenshotRequest::RequestScreenshot(TEXT("HALMatchBeforeLoadingExit"),false,false);
+					});
+				}
 				if (!bCheckedStartup)
 				{
 					bCheckedStartup=true;
+					Test->TestTrue(TEXT("The room is entered only after loading UI preparation and its GPU fence complete"),FHALWidgetExtensionTestAccess::LoadingReady(GI.Get()));
 					auto* Cached=Cast<UHALGameFlowScreenWidget>(FHALWidgetExtensionTestAccess::PreparedLoadingWidget(GI.Get()));
 					auto* Atlas=FHALWidgetExtensionTestAccess::LoadingAtlas(GI.Get());
 					if (!Test->TestNotNull(TEXT("Startup prepared the configured loading page before map travel"),Cached)
@@ -892,10 +998,11 @@ namespace
 					{
 						Test->TestTrue(TEXT("Real travel reuses the startup-prepared loading instance"),S==FHALWidgetExtensionTestAccess::PreparedLoadingWidget(GI.Get()));
 						Test->TestNull(TEXT("MAP blocking playback uses cached animation without a foreground capture"),FHALWidgetExtensionTestAccess::TravelForeground(GI.Get()));
+						Test->TestTrue(TEXT("A single cached playback covers viewport and blocking frames"),FHALWidgetExtensionTestAccess::ContinuousLoading(GI.Get()));
 						Text.Reset(Cast<UHALMapLoadingTextWidget>(S->GetWidgetFromName(TEXT("WBP_MapLoadingText"))));
 						if (Text)
 						{
-							PausedPhase=Text->GetLoadingLoopPhase(); BlockedAt=FPlatformTime::Seconds();
+							PausedPhase=FHALWidgetExtensionTestAccess::LoadingPhase(GI.Get()); BlockedAt=FPlatformTime::Seconds();
 							PausedCycles=FHALMapLoadingTextTestAccess::Cycles(Text.Get()); ++BlockingSections;
 						}
 					}
@@ -905,20 +1012,10 @@ namespace
 					if (Text)
 					{
 						const double Expected=FMath::Fmod(PausedPhase+FPlatformTime::Seconds()-BlockedAt,Text->GetLoadingLoopSeconds());
-						const int32 BeforeCycles=PausedCycles;
-						// Multicast order is unspecified. Observe only after every finish listener (including GI) ran.
-						HandoffChecks.Add(FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([this,Expected,BeforeCycles](float)
-						{
-							if (Text)
-							{
-								const double Difference=FMath::Abs(Text->GetLoadingLoopPhase()-Expected);
-								Test->AddInfo(FString::Printf(TEXT("Thread handoff: Expected=%.3f Actual=%.3f Cycles=%d->%d"),Expected,Text->GetLoadingLoopPhase(),BeforeCycles,FHALMapLoadingTextTestAccess::Cycles(Text.Get())));
-								Test->TestTrue(TEXT("Real blocking load advances the text using the loading-thread clock"),FMath::Min(Difference,Text->GetLoadingLoopSeconds()-Difference)<.1);
-								Test->TestTrue(TEXT("Loading-thread handoff never loses completed rounds"),FHALMapLoadingTextTestAccess::Cycles(Text.Get())>=BeforeCycles);
-								++ResumedSections;
-							}
-							return false;
-						})));
+						const double Actual=FHALWidgetExtensionTestAccess::LoadingPhase(GI.Get()),Difference=FMath::Abs(Actual-Expected);
+						Test->AddInfo(FString::Printf(TEXT("Continuous clock: Expected=%.3f Actual=%.3f"),Expected,Actual));
+						Test->TestTrue(TEXT("Blocking playback shares the viewport clock without a restart or paused section"),FMath::Min(Difference,Text->GetLoadingLoopSeconds()-Difference)<.03);
+						++ResumedSections;
 					}
 				});
 			}
@@ -926,6 +1023,25 @@ namespace
 			auto* PS=PC->GetPlayerState<AHALPlayerState>(); if (!Room || !PS) { return false; }
 			if (Step==4)
 			{
+				if (bPreviewFirst && !bNativeFastDone)
+				{
+					if (NativeFastStarted==0.)
+					{
+						GI->BeginTravelPresentation(true); NativeFastStarted=Now;
+						Test->TestTrue(TEXT("The engine keeps a positive bounded async loading budget"),IConsoleManager::Get().FindConsoleVariable(TEXT("s.AsyncLoadingTimeLimit"))->GetFloat()>0.f);
+						Test->TestFalse(TEXT("Immediate readiness also protects the first native-cached round"),FHALWidgetExtensionTestAccess::FinishTravel(GI.Get()));
+						return false;
+					}
+					if (FHALWidgetExtensionTestAccess::TravelWidget(GI.Get())) { return false; }
+					auto* Cached=Cast<UHALGameFlowScreenWidget>(FHALWidgetExtensionTestAccess::PreparedLoadingWidget(GI.Get()));
+					Test->TestEqual(TEXT("The immediately ready native presentation completes exactly one round"),FHALMapLoadingTextTestAccess::Cycles(Cached->FindLoadingText()),1);
+					Test->TestTrue(TEXT("The cached first round lasts through its full fade"),Now-NativeFastStarted>=2.35);
+					GI->BeginTravelPresentation(true); FHALWidgetExtensionTestAccess::EndTravel(GI.Get());
+					Test->TestFalse(TEXT("Forced cancellation removes the native playback"),FHALWidgetExtensionTestAccess::ContinuousLoading(GI.Get()));
+					Test->TestFalse(TEXT("Forced cancellation restores world rendering"),GI->GetGameViewportClient()->bDisableWorldRendering);
+					CheckStreamingRestored();
+					bNativeFastDone=true; Text.Reset();
+				}
 				if (Now<NextRequest || PC->IsRoomRequestPending()) { return false; } NextRequest=Now+.2;
 				auto* Catalog=Room->GetData().Catalog.LoadSynchronous(); if (!Catalog || Catalog->Vehicles.IsEmpty()) { return false; }
 				if (PS->GetRoomData().VehicleId.IsNone()) { PC->SelectRoomVehicle(Catalog->Vehicles[0].VehicleId); }
@@ -948,8 +1064,37 @@ namespace
 				|| Overlay || Room->GetData().Phase==EHALRoomPhase::Loading) { return false; }
 			Test->TestTrue(TEXT("The formal round reached real resource readiness"),bSawResources && FHALWidgetExtensionTestAccess::ResourcesReady(GI.Get()));
 			Test->TestTrue(TEXT("At least one complete text round precedes the real match handoff"),Text && FHALMapLoadingTextTestAccess::Cycles(Text.Get())>=1);
-			Test->TestTrue(TEXT("Standalone blocking sections hand animation back to live UMG"),BlockingSections>0 && ResumedSections==BlockingSections);
+			Test->TestTrue(TEXT("Only a few real blocking sections hand off the same continuous presentation"),BlockingSections>0 && BlockingSections<=8 && ResumedSections==BlockingSections);
 			Test->TestTrue(TEXT("The match acknowledges loading after the overlay has finished"),PS->GetRoomData().bClientLoaded);
+			Test->TestFalse(TEXT("World rendering is restored after MAP loading"),GI->GetGameViewportClient()->bDisableWorldRendering);
+			Test->TestTrue(TEXT("The actual Match camera draw completed on the GPU before the loading page exited"),FHALWidgetExtensionTestAccess::LoadingFrameTiming(GI.Get()).bSceneRenderedBeforeExit);
+			if (bReadScene)
+			{
+				FlushRenderingCommands();
+				Test->TestTrue(TEXT("A real scene buffer was captured while Loading still covered the match"),bSceneSnapshotQueued && ScenePixels.Num()==SceneSize.X*SceneSize.Y);
+				int32 SceneCoverage=0; for (const auto& Pixel:ScenePixels) { SceneCoverage+=Pixel.G>=Pixel.R && Pixel.G>40?1:0; }
+				Test->TestTrue(TEXT("The pre-exit buffer contains the 3D match rather than the purple loading page"),SceneCoverage>ScenePixels.Num()/20);
+				if (!ScenePixels.IsEmpty())
+				{
+					TArray64<uint8> PNG; FImageUtils::PNGCompressImageArray(SceneSize.X,SceneSize.Y,ScenePixels,PNG);
+					FFileHelper::SaveArrayToFile(PNG,*(FPaths::ProjectSavedDir()/TEXT("Diagnostics/LoadingRender_20261212/MatchBeforeLoadingExit.png")));
+				}
+			}
+			CheckStreamingRestored();
+			if (bCheckFrameTimes)
+			{
+				const auto& T=FHALWidgetExtensionTestAccess::LoadingFrameTiming(GI.Get());
+				Test->AddInfo(FString::Printf(TEXT("Full loading frame times: Frames=%d Duration=%.3fs First=%.2f P50=%.2f P95=%.2f P99=%.2f Max=%.2f >33=%d >50=%d >100=%d"),
+					T.Frames,T.Seconds,T.FirstPresentMs,T.P50ms,T.P95ms,T.P99ms,T.MaxMs,T.Over33ms,T.Over50ms,T.Over100ms));
+				Test->TestTrue(TEXT("Frame timing covers the full real preload, not a few image samples"),T.Frames>=60 && T.Seconds>=2.3);
+				Test->TestTrue(TEXT("First MAP frame appears within 100ms"),T.FirstPresentMs<=100.);
+				Test->TestTrue(TEXT("95 percent of presented frames stay within 33.34ms"),T.P95ms<=33.34);
+				Test->TestTrue(TEXT("99 percent of presented frames stay within 50ms"),T.P99ms<=50.);
+				Test->TestTrue(TEXT("No loading presentation gap exceeds 100ms"),T.Over100ms==0);
+				Test->TestTrue(TEXT("Actual rendered text frames keep advancing"),T.AnimationFrames>=60 && T.MaxAnimationHoldMs<=50.);
+				Test->AddInfo(FString::Printf(TEXT("Visible animation: Changes=%d Repeated=%d MaxHold=%.2fms MovieSections=%d SceneGPUReady=%d"),
+					T.AnimationFrames,T.RepeatedFrames,T.MaxAnimationHoldMs,T.MovieSections,int32(T.bSceneRenderedBeforeExit)));
+			}
 			Test->AddInfo(FString::Printf(TEXT("NaturalRounds=%s RealTravelRounds=%d BlockingSections=%d ReadyHeld=%d TravelSeconds=%.2f"),bPreviewFirst?TEXT("1,3"):TEXT("skipped"),Text?FHALMapLoadingTextTestAccess::Cycles(Text.Get()):0,BlockingSections,bSawReadyHeld,Now-RoundStarted));
 			return true;
 		}
@@ -961,4 +1106,55 @@ bool FHALLoadingLoopTravelTest::RunTest(const FString&)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALLoadingColdUIWarmupTest,"HAL.FutureCreation.GameFlow.LoadingTriangleGrid.ColdUIWarmupTravel",EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
 bool FHALLoadingColdUIWarmupTest::RunTest(const FString&)
 { FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<FHALLoadingLoopTravelProbe>(this,true)); return true; }
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALLoadingFrameTimeTest,"HAL.FutureCreation.GameFlow.LoadingTriangleGrid.FullLoadingFrameTimes",EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+bool FHALLoadingFrameTimeTest::RunTest(const FString&)
+{ FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<FHALLoadingLoopTravelProbe>(this,true,true)); return true; }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALProductionLoadingFlowTest,"HAL.FutureCreation.GameFlow.LoadingTriangleGrid.ProductionLoadingFlow",EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+bool FHALProductionLoadingFlowTest::RunTest(const FString&)
+{
+	FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<FHALLoadingEntryHostProbe>(this));
+	FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<FHALLoadingLoopTravelProbe>(this,true,true));
+	return true;
+}
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALMatchDrawBeforeLoadingExitTest,"HAL.FutureCreation.GameFlow.LoadingTriangleGrid.MatchDrawBeforeLoadingExit",EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+bool FHALMatchDrawBeforeLoadingExitTest::RunTest(const FString&)
+{
+	FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<FHALLoadingEntryHostProbe>(this));
+	FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<FHALLoadingLoopTravelProbe>(this,true,false,true));
+	return true;
+}
+
+namespace
+{
+	class FHALNativeLoadingPreviewProbe : public IAutomationLatentCommand
+	{
+		FAutomationTestBase* Test; TWeakObjectPtr<UHALNetworkGameInstance> GI;
+		double Started=0.;
+	public:
+		explicit FHALNativeLoadingPreviewProbe(FAutomationTestBase* InTest):Test(InTest) {}
+		bool Update() override
+		{
+			if (!GI.IsValid())
+			{
+				for (const auto& Context:GEngine->GetWorldContexts())
+				{ if (Context.WorldType==EWorldType::Game && Context.World()) { GI=Context.World()->GetGameInstance<UHALNetworkGameInstance>(); break; } }
+				if (!GI.IsValid()) { Test->AddError(TEXT("Preview needs a standalone game world")); return true; }
+				GI->PreviewLoading(6.f); Started=FPlatformTime::Seconds();
+				Test->TestTrue(TEXT("Script preview uses the real continuous cached playback"),FHALWidgetExtensionTestAccess::ContinuousLoading(GI.Get()));
+				return false;
+			}
+			if (FPlatformTime::Seconds()-Started>15.) { Test->AddError(TEXT("Preview did not finish its round")); return true; }
+			if (FHALWidgetExtensionTestAccess::TravelWidget(GI.Get())) { return false; }
+			const auto& T=FHALWidgetExtensionTestAccess::LoadingFrameTiming(GI.Get());
+			Test->TestTrue(TEXT("Pure preview never starts a MoviePlayer or a resource load"),T.MovieSections==0 && !FHALWidgetExtensionTestAccess::ResourcesActive(GI.Get()));
+			Test->TestTrue(TEXT("Preview records the actual animation draw progression"),T.AnimationFrames>60);
+			Test->AddInfo(FString::Printf(TEXT("Preview frame times: Frames=%d P95=%.2f P99=%.2f Max=%.2f Changes=%d MaxHold=%.2f"),T.Frames,T.P95ms,T.P99ms,T.MaxMs,T.AnimationFrames,T.MaxAnimationHoldMs));
+			return true;
+		}
+	};
+}
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALNativeLoadingPreviewTest,"HAL.FutureCreation.GameFlow.LoadingTriangleGrid.NativeLoadingPreview",EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+bool FHALNativeLoadingPreviewTest::RunTest(const FString&)
+{ FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<FHALNativeLoadingPreviewProbe>(this)); return true; }
 #endif

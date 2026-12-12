@@ -32,6 +32,7 @@
 #include "GameFramework/Controller.h"
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/GameStateBase.h"
+#include "GameFramework/PlayerController.h"
 #include "Components/ActorComponent.h"
 #include "Abilities/GameplayAbility.h"
 #include "UObject/Package.h"
@@ -54,10 +55,132 @@
 #include "Materials/Material.h"
 #include "MaterialShared.h"
 #include "MoviePlayer.h"
+#include "Misc/ScopeExit.h"
 #include "RenderingThread.h"
 #include "RHICommandList.h"
 #include "UObject/StrongObjectPtr.h"
 #include "Slate/WidgetRenderer.h"
+#include "Slate/SlateViewportProvider.h"
+#include "HAL/PlatformProcess.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "HAL/FileManager.h"
+#include "UnrealClient.h"
+#include "Camera/PlayerCameraManager.h"
+#include "PipelineStateCache.h"
+#if WITH_EDITOR
+#include "TextureCompiler.h"
+#include "ShaderCompiler.h"
+#endif
+
+static TAutoConsoleVariable<int32> CVarHALLoadingFrameTimes(TEXT("hal.LoadingFrameTimes"),0,
+	TEXT("Record every MAP loading presentation interval and save a local CSV. 0 off, 1 on."));
+
+/** Scoped only to an opaque MAP page. Restore the caller's values on every exit path. */
+struct FHALLoadingWorkBudget
+{
+	TArray<TPair<IConsoleVariable*,FString>> Previous;
+	template<typename T> static void SetValue(IConsoleVariable* Variable,T Value)
+	{
+		// UE 5.8 cannot implicitly replace a constructor-only value.
+		if ((Variable->GetFlags()&ECVF_SetByMask)==ECVF_SetByConstructor) { Variable->Set(Value,ECVF_SetByConstructor); }
+		else { Variable->SetWithCurrentPriority(Value); }
+	}
+	FHALLoadingWorkBudget()
+	{
+		if (auto* Unified=IConsoleManager::Get().FindConsoleVariable(TEXT("s.UseUnifiedTimeBudgetForStreaming")))
+		{ Previous.Emplace(Unified,Unified->GetString()); SetValue(Unified,0); }
+		const auto Limit=[this](const TCHAR* Name,float Max)
+		{
+			if (auto* Variable=IConsoleManager::Get().FindConsoleVariable(Name); Variable && Variable->GetFloat()>Max)
+			{ Previous.Emplace(Variable,Variable->GetString()); SetValue(Variable,Max); }
+		};
+		// Let the engine advance async packages normally; never start/stop a player for each time slice.
+		Limit(TEXT("s.AsyncLoadingTimeLimit"),2.f);
+		Limit(TEXT("s.PriorityAsyncLoadingExtraTime"),0.f);
+		Limit(TEXT("s.LevelStreamingActorsUpdateTimeLimit"),4.f);
+		Limit(TEXT("s.PriorityLevelStreamingActorsUpdateExtraTime"),0.f);
+		Limit(TEXT("s.LevelStreamingComponentsRegistrationGranularity"),10.f);
+		for (const TCHAR* Name:{TEXT("r.Streaming.AmortizeCPUToGPUCopy"),TEXT("r.Streaming.MaxNumTexturesToStreamPerFrame")})
+		{
+			if (auto* Variable=IConsoleManager::Get().FindConsoleVariable(Name))
+			{ Previous.Emplace(Variable,Variable->GetString()); SetValue(Variable,1); }
+		}
+	}
+	~FHALLoadingWorkBudget()
+	{ for (const auto& Value:Previous) { SetValue(Value.Key,*Value.Value); } }
+};
+
+static TSharedRef<FHALLoadingWorkBudget> AcquireLoadingWorkBudget()
+{
+	// Multiple local game instances share engine streaming controls. The final owner restores them.
+	static TWeakPtr<FHALLoadingWorkBudget> Shared;
+	auto Budget=Shared.Pin();
+	if (!Budget) { Budget=MakeShared<FHALLoadingWorkBudget>(); Shared=Budget; }
+	return Budget.ToSharedRef();
+}
+
+/** A fence submitted after the actual target game viewport draw, while the opaque loading page remains. */
+struct FHALMatchSceneDraw
+{
+	FGPUFenceRHIRef Fence;
+	bool bSubmitted=false,bReady=false;
+	uint64 Frame=0;
+	FDelegateHandle PresentHandle;
+	int32 RequestedTicket=0; // Game thread.
+	int32 RenderTicket=0; FGPUFenceRHIRef RenderFence; // Render thread.
+	TAtomic<int32> IssuedTicket{0};
+};
+
+/** Written only by the render-thread present callback; read after it has been detached and flushed. */
+struct FHALLoadingFrameCapture
+{
+	double Started=FPlatformTime::Seconds(),First=0.,Last=0.;
+	const SWindow* TargetWindow=nullptr;
+	int32 CurrentFrame=-1,PreviousFrame=-1,AnimationFrames=0,RepeatedFrames=0,MovieSections=0;
+	double CurrentClock=0.,FrameSince=0.,MaxAnimationHoldMs=0.;
+	TArray<double> Intervals;
+	TArray<int32> AnimationIds;
+	TArray<double> AnimationClocks;
+	FHALLoadingFrameCapture() { Intervals.Reserve(16384); }
+	void Capture(SWindow& Window,ISlateViewportProvider&)
+	{
+		if (&Window!=TargetWindow) { return; }
+		const double Now=FPlatformTime::Seconds();
+		if (First==0.) { First=Now; }
+		if (PreviousFrame>=0) { MaxAnimationHoldMs=FMath::Max(MaxAnimationHoldMs,(Now-FrameSince)*1000.); }
+		if (CurrentFrame>=0)
+		{
+			if (CurrentFrame==PreviousFrame) { ++RepeatedFrames; }
+			else { ++AnimationFrames; FrameSince=Now; }
+			MaxAnimationHoldMs=FMath::Max(MaxAnimationHoldMs,(Now-FrameSince)*1000.);
+		}
+		PreviousFrame=CurrentFrame;
+		if (Last>0.) { Intervals.Add((Now-Last)*1000.); AnimationIds.Add(CurrentFrame); AnimationClocks.Add(CurrentClock); }
+		Last=Now;
+	}
+	FHALLoadingFrameTiming Report() const
+	{
+		FHALLoadingFrameTiming Result; Result.Frames=Intervals.Num()+int32(First>0.);
+		Result.AnimationFrames=AnimationFrames; Result.RepeatedFrames=RepeatedFrames; Result.MovieSections=MovieSections;
+		Result.MaxAnimationHoldMs=MaxAnimationHoldMs;
+		Result.FirstPresentMs=(First>0.?First-Started:0.)*1000.; Result.Seconds=Last>0.?Last-Started:0.;
+		TArray<double> Sorted=Intervals; Sorted.Sort();
+		if (!Sorted.IsEmpty())
+		{
+			Result.P50ms=Sorted[FMath::CeilToInt((Sorted.Num()-1)*.50)];
+			Result.P95ms=Sorted[FMath::CeilToInt((Sorted.Num()-1)*.95)];
+			Result.P99ms=Sorted[FMath::CeilToInt((Sorted.Num()-1)*.99)]; Result.MaxMs=Sorted.Last();
+		}
+		for (double Ms:Intervals) { Result.Over33ms+=Ms>1000./30.; Result.Over50ms+=Ms>50.; Result.Over100ms+=Ms>100.; }
+		const FString Directory=FPaths::ProjectSavedDir()/TEXT("Diagnostics/LoadingFrameTimes");
+		IFileManager::Get().MakeDirectory(*Directory,true);
+		FString CSV=TEXT("frame,present_interval_ms,animation_frame,animation_clock_s\n");
+		for (int32 Index=0;Index<Intervals.Num();++Index) { CSV+=FString::Printf(TEXT("%d,%.4f,%d,%.5f\n"),Index+1,Intervals[Index],AnimationIds[Index],AnimationClocks[Index]); }
+		FFileHelper::SaveStringToFile(CSV,*(Directory/FString::Printf(TEXT("Loading_%s.csv"),*FDateTime::Now().ToString(TEXT("%Y%m%d_%H%M%S_%s")))));
+		return Result;
+	}
+};
 
 /** Runtime-only samples of the saved UMG animation. Owned/pinned by the GameInstance. */
 struct FHALLoadingTextAtlas
@@ -77,10 +200,16 @@ struct FHALTravelLoadingSlate : SCompoundWidget
 		SLATE_ARGUMENT(double,Body)
 		SLATE_ARGUMENT(double,Period)
 		SLATE_ARGUMENT(bool,Finish)
+		SLATE_ARGUMENT(TSharedPtr<FHALTravelLoadingSlate>,PlaybackClock)
 	SLATE_END_ARGS()
 	FSlateBrush Background, Foreground;
 	TSharedPtr<const FHALLoadingTextAtlas> Atlas;
+	TSharedPtr<FHALTravelLoadingSlate> PlaybackClock;
+	TSharedPtr<FHALLoadingFrameCapture,ESPMode::ThreadSafe> Capture;
 	double Started=0.,Phase=0.,Body=0.,Period=0.;
+	TAtomic<double> StopElapsed{-1.};
+	mutable TAtomic<bool> bPaintedFinish{false};
+	bool bSlowFinishReported=false;
 	bool bFinish=false;
 	void Construct(const FArguments&,const FSlateBrush& InBackground,UTextureRenderTarget2D* InForeground)
 	{
@@ -92,21 +221,43 @@ struct FHALTravelLoadingSlate : SCompoundWidget
 	void Construct(const FArguments& Args,const FSlateBrush& InBackground,TSharedRef<const FHALLoadingTextAtlas> InAtlas)
 	{
 		Background=InBackground; Atlas=InAtlas; Foreground=Atlas->Brush;
-		Phase=Args._Phase; Body=Args._Body; Period=Args._Period; bFinish=Args._Finish; Started=FPlatformTime::Seconds();
+		PlaybackClock=Args._PlaybackClock;
+		Capture=PlaybackClock?PlaybackClock->Capture:nullptr;
+		Phase=PlaybackClock?PlaybackClock->Phase:Args._Phase;
+		Body=PlaybackClock?PlaybackClock->Body:Args._Body;
+		Period=PlaybackClock?PlaybackClock->Period:Args._Period;
+		bFinish=Args._Finish; Started=FPlatformTime::Seconds();
 		ForceVolatile(true);
 		ChildSlot[SNew(SImage).Image(&Background)];
 	}
-	double Elapsed() const { return FMath::Max(0.,FPlatformTime::Seconds()-Started); }
+	double Elapsed() const { return PlaybackClock?PlaybackClock->Elapsed():FMath::Max(0.,FPlatformTime::Seconds()-Started); }
+	double StopTime() const { return PlaybackClock?PlaybackClock->StopTime():StopElapsed.Load(); }
+	void RequestFinish()
+	{
+		if (StopElapsed.Load()>=0.) { return; }
+		const double Now=Elapsed(),Time=Phase+Now,Cursor=FMath::Fmod(Time,Period);
+		StopElapsed.Store(Cursor>=Body?Now:Now+Body-Cursor);
+	}
+	bool AtFinishBoundary() const { return StopElapsed.Load()>=0. && Elapsed()>=StopElapsed.Load() && bPaintedFinish.Load(); }
 	int32 OnPaint(const FPaintArgs& Args,const FGeometry& Geometry,const FSlateRect& Clip,
 		FSlateWindowElementList& Elements,int32 Layer,const FWidgetStyle& Style,bool bEnabled) const override
 	{
 		const int32 BackgroundLayer=SCompoundWidget::OnPaint(Args,Geometry,Clip,Elements,Layer,Style,bEnabled);
 		if (Atlas)
 		{
-			const double Time=Phase+Elapsed();
-			const double Cursor=FMath::Fmod(Time,Period);
-			if (Cursor>=Body || (bFinish && (Phase>=Body || Time>=Body))) { return BackgroundLayer; }
-			const int32 Frame=FMath::Clamp(FMath::RoundToInt(Cursor*Atlas->FramesPerSecond),0,Atlas->Count-1);
+			const double Stop=StopTime();
+			const double AnimationTime=Phase+Elapsed(),Cursor=FMath::Fmod(AnimationTime,Period);
+			const int32 Frame=(Cursor>=Body || (Stop>=0. && Elapsed()>=Stop))?-1:FMath::Clamp(FMath::RoundToInt(Cursor*Atlas->FramesPerSecond),0,Atlas->Count-1);
+			if (Capture)
+			{
+				const auto Stamp=Capture;
+				// FIFO stamp belongs to this draw's render submission, not a later game-thread cursor.
+				ENQUEUE_RENDER_COMMAND(HALLoadingFrameStamp)([Stamp,Frame,AnimationTime](FRHICommandListImmediate&)
+				{ Stamp->CurrentFrame=Frame; Stamp->CurrentClock=AnimationTime; });
+			}
+			if (Stop>=0. && Elapsed()>=Stop)
+			{ (PlaybackClock?PlaybackClock.Get():this)->bPaintedFinish.Store(true); return BackgroundLayer; }
+			if (Frame<0 || (bFinish && (Phase>=Body || AnimationTime>=Body))) { return BackgroundLayer; }
 			const FVector2D Origin((Frame%Atlas->Columns)*(Atlas->FrameSize.X+2)+1,(Frame/Atlas->Columns)*(Atlas->FrameSize.Y+2)+1);
 			FSlateBrush FrameBrush=Foreground;
 			FrameBrush.SetUVRegion(FBox2d(Origin/FVector2D(Atlas->TextureSize),(Origin+FVector2D(Atlas->FrameSize))/FVector2D(Atlas->TextureSize)));
@@ -147,12 +298,15 @@ void UHALNetworkGameInstance::UnregisterTravelLoadingMovie()
 
 void UHALNetworkGameInstance::PauseTravelLoadingPlayback()
 {
+	if (LoadingFrameCapture) { ++LoadingFrameCapture->MovieSections; }
+	if (ContinuousLoadingSlate) { return; } // One clock covers viewport frames and blocking frames.
 	if (TravelMovieSlate)
 	{ if (auto* Screen=Cast<UHALGameFlowScreenWidget>(TravelLoadingWidget)) { Screen->SetLoadingPlaybackSuspended(true); } }
 }
 
 void UHALNetworkGameInstance::ResumeTravelLoadingPlayback()
 {
+	if (ContinuousLoadingSlate) { return; }
 	if (auto* Screen=Cast<UHALGameFlowScreenWidget>(TravelLoadingWidget))
 	{
 		if (auto* Text=Screen->FindLoadingText())
@@ -170,10 +324,27 @@ void UHALNetworkGameInstance::StartSeamlessLoadingMovie(UWorld* World)
 	}
 }
 
+void UHALNetworkGameInstance::BeginContinuousLoadingFrame()
+{
+	if (!ContinuousLoadingSlate) { return; }
+	ProcessMatchResourceQueue(.002);
+	if (LoadingPreviewFinishAt>0. && FPlatformTime::Seconds()>=LoadingPreviewFinishAt) { RequestFinishTravelPresentation(); }
+}
+
 void UHALNetworkGameInstance::PrepareTravelLoadingMovie()
 {
 	check(IsInGameThread());
 	if (!TravelLoadingWidget || !TravelOverlay || !FSlateApplication::IsInitialized()) { return; }
+	if (ContinuousLoadingSlate)
+	{
+		// Each hierarchy owns its widget; only immutable resources and the atomic playback clock are shared.
+		if (!TravelMovieSlate || TravelMovieSlate->PlaybackClock!=ContinuousLoadingSlate)
+		{ TravelMovieSlate=SNew(FHALTravelLoadingSlate,ContinuousLoadingSlate->Background,LoadingTextAtlas.ToSharedRef()).PlaybackClock(ContinuousLoadingSlate); }
+		FLoadingScreenAttributes Attributes; Attributes.WidgetLoadingScreen=TravelMovieSlate;
+		Attributes.bMoviesAreSkippable=false; Attributes.bAllowEngineTick=false;
+		GetMoviePlayer()->SetupLoadingScreen(Attributes);
+		return;
+	}
 	auto* Image=Cast<UImage>(TravelLoadingWidget->GetWidgetFromName(TEXT("IMG_Background")));
 	auto* Material=Image?Cast<UMaterialInterface>(Image->GetBrush().GetResourceObject()):nullptr;
 	if (!Material || !Material->IsUIMaterial()) { return; }
@@ -320,6 +491,19 @@ void UHALNetworkGameInstance::BeginTravelPresentation(bool bMatchTravel)
 {
 	BeginTravelPresentationWithClass(bMatchTravel?MatchTravelLoadingClass:TSubclassOf<UUserWidget>(),true);
 }
+void UHALNetworkGameInstance::PreviewLoading(float Seconds)
+{
+	if (Seconds<=0.) { if (LoadingPreviewFinishAt>0.) { EndTravelPresentation(); } return; }
+	if (TravelOverlay || bMatchResourcesActive || bConnecting || !EnsureLoadingPresentationReady()) { return; }
+	BeginTravelPresentation(true);
+	if (ContinuousLoadingSlate) { LoadingPreviewFinishAt=FPlatformTime::Seconds()+FMath::Clamp(Seconds,.1f,120.f); }
+}
+#if !UE_BUILD_SHIPPING
+static FAutoConsoleCommandWithWorldAndArgs CVarHALLoadingPreview(TEXT("hal.LoadingPreview"),
+	TEXT("Preview the actual MAP loading playback path for N seconds (default 12). 0 stops. Does not travel."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args,UWorld* World)
+	{ if (auto* GI=World?World->GetGameInstance<UHALNetworkGameInstance>():nullptr) { GI->PreviewLoading(Args.IsEmpty()?12.f:FCString::Atof(*Args[0])); } }));
+#endif
 void UHALNetworkGameInstance::BeginTravelPresentationWithClass(TSubclassOf<UUserWidget> LoadingClass,bool bFallbackToLegacy)
 {
 	if (TravelOverlay || !GetGameViewportClient()) { return; }
@@ -335,8 +519,37 @@ void UHALNetworkGameInstance::BeginTravelPresentationWithClass(TSubclassOf<UUser
 			TravelLoadingWidget->TakeWidget();
 			if (TravelLoadingWidget==PreparedLoadingWidget)
 			{ if (auto* Screen=Cast<UHALGameFlowScreenWidget>(TravelLoadingWidget)) { Screen->UpdateActive(true); } }
+			TSharedRef<SWidget> Content=TravelLoadingWidget->TakeWidget();
+			if (TravelLoadingWidget==PreparedLoadingWidget && bLoadingPresentationReady && LoadingTextAtlas)
+			{
+				auto* Screen=CastChecked<UHALGameFlowScreenWidget>(TravelLoadingWidget);
+				auto* Text=Screen->FindLoadingText();
+				auto* Image=Cast<UImage>(Screen->GetWidgetFromName(TEXT("IMG_Background")));
+				if (Text && Image)
+				{
+					FSlateBrush Brush=Image->GetBrush(); Brush.TintColor=FSlateColor(Image->GetColorAndOpacity());
+					ContinuousLoadingSlate=SNew(FHALTravelLoadingSlate,Brush,LoadingTextAtlas.ToSharedRef()).Phase(Text->GetLoadingLoopPhase())
+						.Body(Text->GetLoadingBodySeconds()).Period(Text->GetLoadingLoopSeconds()).Finish(false);
+					Text->SetLoadingPlaybackSuspended(true); ContinuousLoadingSyncTime=0.;
+					Content=ContinuousLoadingSlate.ToSharedRef();
+					bPreviousWorldRenderingDisabled=GetGameViewportClient()->bDisableWorldRendering;
+					GetGameViewportClient()->bDisableWorldRendering=true;
+					LoadingWorkBudget=AcquireLoadingWorkBudget();
+					LoadingBeginFrameHandle=FCoreDelegates::OnSamplingInput.AddUObject(this,&ThisClass::BeginContinuousLoadingFrame);
+					LastLoadingFrameTiming={};
+					if (CVarHALLoadingFrameTimes.GetValueOnGameThread()!=0)
+					{
+						LoadingFrameCapture=MakeShared<FHALLoadingFrameCapture,ESPMode::ThreadSafe>();
+						LoadingFrameCapture->TargetWindow=GetGameViewportClient()->GetWindow().Get();
+						ContinuousLoadingSlate->Capture=LoadingFrameCapture;
+						const auto Capture=LoadingFrameCapture;
+						LoadingFrameCaptureHandle=FSlateApplication::Get().GetRenderer()->OnBackBufferReadyToPresent().AddLambda(
+							[Capture](SWindow& Window,ISlateViewportProvider& Provider){ Capture->Capture(Window,Provider); });
+					}
+				}
+			}
 			TravelOverlay=SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
-				.Padding(0).BorderBackgroundColor(HALArcade::Ink())[TravelLoadingWidget->TakeWidget()];
+				.Padding(0).BorderBackgroundColor(HALArcade::Ink())[Content];
 			GetGameViewportClient()->AddViewportWidgetContent(TravelOverlay.ToSharedRef(),1000);
 			if (TravelWidget) { TravelWidget->StartPresentation(); }
 			return;
@@ -352,6 +565,20 @@ void UHALNetworkGameInstance::BeginTravelPresentationWithClass(TSubclassOf<UUser
 		+SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)[HALArcade::Text(TEXT("Your vehicle will be ready shortly."),17,HALArcade::Muted())]];
 	GetGameViewportClient()->AddViewportWidgetContent(TravelOverlay.ToSharedRef(),1000);
 }
+bool UHALNetworkGameInstance::EnsureLoadingPresentationReady()
+{
+	WarmupTravelLoadingPresentation();
+	if (bLoadingPresentationReady) { return true; }
+	const FString Message=bLoadingPresentationFailed?TEXT("Loading screen preparation failed. Please restart the game."):TEXT("Preparing the loading screen. Please try again shortly.");
+	if (ConnectionMessage.ToString()!=Message) { SetConnectionMessage(Message); }
+	return false;
+}
+
+void UHALNetworkGameInstance::PrepareLoadingBeforeMap(const FWorldContext& Context,const FString&)
+{
+	if (Context.OwningGameInstance==this) { WarmupTravelLoadingPresentation(); }
+}
+
 void UHALNetworkGameInstance::OnStart()
 {
 	Super::OnStart();
@@ -365,40 +592,69 @@ void UHALNetworkGameInstance::OnStart()
 
 bool UHALNetworkGameInstance::WarmupTravelLoadingPresentation()
 {
-	if (PreparedLoadingWidget || !FApp::CanEverRender() || IsRunningDedicatedServer() || !MatchTravelLoadingClass
-		|| MatchTravelLoadingClass->HasAnyClassFlags(CLASS_Abstract|CLASS_Deprecated|CLASS_NewerVersionExists)
-		|| !MatchTravelLoadingClass->IsChildOf(UHALGameFlowScreenWidget::StaticClass())) { return true; }
-	if (!FSlateApplication::IsInitialized() || !GetGameViewportClient()) { return false; }
+	if (bLoadingPresentationReady || bLoadingPresentationFailed) { return true; }
+	if (!FApp::CanEverRender() || IsRunningDedicatedServer() || !MatchTravelLoadingClass
+		|| !MatchTravelLoadingClass->IsChildOf(UHALGameFlowScreenWidget::StaticClass())) { bLoadingPresentationReady=true; return true; }
+	if (!FSlateApplication::IsInitialized() || !GetGameViewportClient() || !GetWorld()) { return false; }
 	FVector2D Size; GetGameViewportClient()->GetViewportSize(Size);
-	if (Size.X<=0 || Size.Y<=0) { return false; }
+	// The first Browse can precede the first window layout. Cache the authored logical layout independently.
+	if (Size.X<=0 || Size.Y<=0) { Size=FVector2D(1920,1080); }
 	const double Started=FPlatformTime::Seconds();
+	const auto Failed=[this](const TCHAR* Reason)
+	{
+		bLoadingPresentationFailed=true;
+		if (auto* FailedScreen=Cast<UHALGameFlowScreenWidget>(PreparedLoadingWidget)) { FailedScreen->UpdateActive(false); }
+		PreparedLoadingSlate.Reset(); PreparedLoadingWidget=nullptr;
+		LoadingTextAtlas.Reset(); LoadingTextAtlasTexture=nullptr;
+		UE_LOG(LogTemp,Error,TEXT("Loading UI preparation failed: %s. Room entry is blocked."),Reason);
+		return true;
+	};
+	if (MatchTravelLoadingClass->HasAnyClassFlags(CLASS_Abstract|CLASS_Deprecated|CLASS_NewerVersionExists)) { return Failed(TEXT("invalid configured class")); }
 	PreparedLoadingWidget=CreateWidget<UUserWidget>(this,MatchTravelLoadingClass);
-	if (!PreparedLoadingWidget) { return true; }
+	if (!PreparedLoadingWidget) { return Failed(TEXT("could not create configured page")); }
 	PreparedLoadingWidget->SetPlayerContext(FLocalPlayerContext());
 	PreparedLoadingSlate=PreparedLoadingWidget->TakeWidget();
 	auto* Screen=CastChecked<UHALGameFlowScreenWidget>(PreparedLoadingWidget);
 	auto* Text=Screen->FindLoadingText();
-	if (!Text) { PreparedLoadingSlate.Reset(); PreparedLoadingWidget=nullptr; return true; }
+	if (!Text) { PreparedLoadingSlate.Reset(); PreparedLoadingWidget=nullptr; return Failed(TEXT("missing MAP loading text")); }
+	auto* BackgroundImage=Cast<UImage>(Screen->GetWidgetFromName(TEXT("IMG_Background")));
+	auto* BackgroundMaterial=BackgroundImage?Cast<UMaterialInterface>(BackgroundImage->GetBrush().GetResourceObject()):nullptr;
+	if (!BackgroundMaterial || !BackgroundMaterial->IsUIMaterial()) { return Failed(TEXT("missing loading background material")); }
 	Screen->UpdateActive(true);
-	Screen->WarmupLoadingPresentation([&]()
+	const bool bWarmDraw=Screen->WarmupLoadingPresentation([&]()
 	{
-#if WITH_EDITOR
 		// Standalone can still be compiling UI shaders. Finish only this page's UI materials, never the map's jobs.
 		TSet<UMaterialInterface*> Materials;
 		Screen->WidgetTree->ForEachWidgetAndDescendants([&](UWidget* Widget)
 		{ if (auto* Image=Cast<UImage>(Widget)) { if (auto* Material=Cast<UMaterialInterface>(Image->GetBrush().GetResourceObject()); Material && Material->IsUIMaterial()) { Materials.Add(Material); } } });
+#if WITH_EDITOR
+		// Resolve the cached map first, then submit its on-demand jobs. FinishCompilation alone can have
+		// no submitted work to wait for. Only these UI materials must be complete before the first draw.
 		for (auto* Material:Materials)
 		{
 			auto* Resource=Material->GetMaterialResource(GMaxRHIShaderPlatform);
 			if (!Resource && Material->GetMaterial()) { Resource=Material->GetMaterial()->GetMaterialResource(GMaxRHIShaderPlatform); }
 			if (Resource) { Resource->FinishCompilation(); }
+			Material->EnsureIsComplete();
 		}
 #endif
+		TArray<UTexture*> Textures;
+		for (auto* Material:Materials)
+		{
+			TArray<UTexture*> Used; Material->GetUsedTextures(Used);
+			for (auto* Texture:Used) { Textures.AddUnique(Texture); }
+		}
+#if WITH_EDITOR
+		FTextureCompilingManager::Get().FinishCompilation(Textures);
+#endif
+		for (auto* Texture:Textures) { if (Texture && !Texture->GetResource()) { Texture->UpdateResource(); } }
+		FlushRenderingCommands();
 		// Full text is unclipped here, so this draw also prepares the LOADING font glyphs and UI draw state.
 		FWidgetRenderer Renderer(true,true);
 		TStrongObjectPtr<UTextureRenderTarget2D> Target(Renderer.DrawWidget(PreparedLoadingSlate.ToSharedRef(),Size));
 		FlushRenderingCommands();
 	});
+	if (!bWarmDraw) { return Failed(TEXT("could not prepare the original animation")); }
 	auto* Slot=Cast<UCanvasPanelSlot>(Text->Slot);
 	auto* Root=Cast<USizeBox>(Text->GetRootWidget());
 	if (Root && Text->GetLoadingBodySeconds()>0.)
@@ -426,7 +682,7 @@ bool UHALNetworkGameInstance::WarmupTravelLoadingPresentation()
 		{
 			auto* Source=FrameTarget->GameThread_GetRenderTargetResource();
 			auto* Destination=LoadingTextAtlasTexture->GameThread_GetRenderTargetResource();
-			Text->CachePlaybackFrames([&](int32 Frame,float)
+			const bool bCached=Text->CachePlaybackFrames([&](int32 Frame,float)
 			{
 				Renderer.DrawWidget(FrameTarget.Get(),Text->TakeWidget(),Atlas.LogicalSize,0.f);
 				FRHICopyTextureInfo Copy;
@@ -442,10 +698,38 @@ bool UHALNetworkGameInstance::WarmupTravelLoadingPresentation()
 					Commands.Transition(FRHITransitionInfo(Dst,ERHIAccess::CopyDest,ERHIAccess::SRVMask));
 				});
 			});
+			// A GPU fence alone can also complete an empty draw. Validate that both original words actually rendered.
+			Text->WarmupPresentation([&]() { Renderer.DrawWidget(FrameTarget.Get(),Text->TakeWidget(),Atlas.LogicalSize,0.f); });
+			FlushRenderingCommands();
+			TArray<FColor> WordPixels; FReadSurfaceDataFlags ReadFlags; ReadFlags.SetLinearToGamma(false);
+			const bool bRead=FrameTarget->GameThread_GetRenderTargetResource()->ReadPixels(WordPixels,ReadFlags);
+			bool bMapPixels=false,bLoadingPixels=false;
+			for (int32 Index=0;Index<WordPixels.Num();++Index)
+			{
+				if (WordPixels[Index].A<=4) { continue; }
+				const int32 X=Index%Atlas.FrameSize.X;
+				bMapPixels|=X<Atlas.FrameSize.X/3; bLoadingPixels|=X>Atlas.FrameSize.X/2;
+			}
 			Atlas.Brush.SetResourceObject(LoadingTextAtlasTexture); Atlas.Brush.DrawAs=ESlateBrushDrawType::Image;
 			Atlas.Brush.ImageSize=FVector2D(Atlas.TextureSize);
 			FSlateApplication::Get().GetRenderer()->GetResourceHandle(Atlas.Brush,FVector2f(Atlas.TextureSize),1.f);
+			// Exercise the exact premultiplied texture/background pipeline before accepting room entry.
+			FSlateBrush Background=BackgroundImage->GetBrush(); Background.TintColor=FSlateColor(BackgroundImage->GetColorAndOpacity());
+			auto Native=SNew(FHALTravelLoadingSlate,Background,LoadingTextAtlas.ToSharedRef()).Phase(1.8)
+				.Body(Text->GetLoadingBodySeconds()).Period(Text->GetLoadingLoopSeconds()).Finish(false);
+			TStrongObjectPtr<UTextureRenderTarget2D> NativeTarget(Renderer.DrawWidget(Native,Size));
+			const FGPUFenceRHIRef ReadyFence=RHICreateGPUFence(TEXT("HALLoadingUIReady"));
+			ENQUEUE_RENDER_COMMAND(HALLoadingUIReady)([ReadyFence](FRHICommandListImmediate& Commands)
+			{ Commands.WriteGPUFence(ReadyFence); Commands.ImmediateFlush(EImmediateFlushType::FlushRHIThread); });
 			FlushRenderingCommands();
+			const double Deadline=FPlatformTime::Seconds()+10.;
+			while (!ReadyFence->Poll() && FPlatformTime::Seconds()<Deadline) { FPlatformProcess::SleepNoStats(.001f); }
+			bLoadingPresentationReady=bCached && bRead && bMapPixels && bLoadingPixels && NativeTarget.IsValid() && ReadyFence->Poll();
+			if (!bLoadingPresentationReady)
+			{
+				UE_LOG(LogTemp,Warning,TEXT("Loading UI validation: Cached=%d Read=%d MAP=%d LOADING=%d Native=%d Fence=%d Frame=%dx%d"),
+					int32(bCached),int32(bRead),int32(bMapPixels),int32(bLoadingPixels),int32(NativeTarget.IsValid()),int32(ReadyFence->Poll()),Atlas.FrameSize.X,Atlas.FrameSize.Y);
+			}
 		}
 		else
 		{
@@ -455,6 +739,7 @@ bool UHALNetworkGameInstance::WarmupTravelLoadingPresentation()
 	}
 	Screen->UpdateActive(false);
 	PreparedLoadingWidget->SetPlayerContext(FLocalPlayerContext());
+	if (!bLoadingPresentationReady) { return Failed(TEXT("frame cache or GPU fence was not ready")); }
 	UE_LOG(LogTemp,Display,TEXT("Loading UI startup ready: %.1fms Frames=%d Atlas=%dx%d %.1fMiB MatchPreloadActive=%d"),
 		(FPlatformTime::Seconds()-Started)*1000.,LoadingTextAtlas?LoadingTextAtlas->Count:0,
 		LoadingTextAtlasTexture?LoadingTextAtlasTexture->SizeX:0,LoadingTextAtlasTexture?LoadingTextAtlasTexture->SizeY:0,
@@ -486,6 +771,7 @@ bool UHALNetworkGameInstance::RequestFinishTravelPresentation()
 		EndTravelPresentation();
 		return true;
 	}
+	if (ContinuousLoadingSlate) { return EnsureMatchSceneRendered() && FinishContinuousLoadingPresentation(); }
 	if (auto* Screen=Cast<UHALGameFlowScreenWidget>(TravelLoadingWidget))
 	{
 		bTravelFinishRequested=true;
@@ -515,8 +801,117 @@ bool UHALNetworkGameInstance::RequestFinishTravelPresentation()
 void UHALNetworkGameInstance::TravelLoadingFinished()
 { if (bTravelFinishRequested) { EndTravelPresentation(); } }
 
+double UHALNetworkGameInstance::GetContinuousLoadingPhase() const
+{ return ContinuousLoadingSlate?FMath::Fmod(ContinuousLoadingSlate->Phase+ContinuousLoadingSlate->Elapsed(),ContinuousLoadingSlate->Period):0.; }
+
+bool UHALNetworkGameInstance::EnsureMatchSceneRendered()
+{
+	if (!bMatchResourcesActive) { return true; } // Pure preview / legacy local presentation.
+	if (!bMatchResourcesReady) { return false; }
+	auto* World=GetWorld(); auto* Viewport=GetGameViewportClient();
+	auto* PC=World?World->GetFirstPlayerController():nullptr;
+	if (!World || UWorld::RemovePIEPrefix(World->GetOutermost()->GetName())!=MatchResourceMap || World->IsInSeamlessTravel()
+		|| !Viewport || !Viewport->Viewport || Viewport->Viewport->GetSizeXY().GetMin()<=0
+		|| !PC || !PC->IsLocalController() || !PC->GetLocalPlayer() || !PC->PlayerCameraManager || !PC->GetViewTarget()) { return false; }
+	if (!MatchSceneDraw) { MatchSceneDraw=MakeShared<FHALMatchSceneDraw,ESPMode::ThreadSafe>(); }
+	if (!MatchSceneDrawHandle.IsValid())
+	{
+		// Draw the real Match camera beneath the loading page, before asking the current text round to finish.
+		Viewport->bDisableWorldRendering=false;
+		const TWeakPtr<FHALMatchSceneDraw,ESPMode::ThreadSafe> WeakDraw=MatchSceneDraw;
+		const SWindow* Window=Viewport->GetWindow().Get();
+		MatchSceneDraw->PresentHandle=FSlateApplication::Get().GetRenderer()->OnBackBufferReadyToPresent().AddLambda(
+			[WeakDraw,Window](SWindow& Presented,ISlateViewportProvider&)
+			{
+				const auto Draw=WeakDraw.Pin();
+				if (&Presented!=Window || !Draw || Draw->RenderTicket<=Draw->IssuedTicket.Load()) { return; }
+				// Scene rendering can be submitted after the game-thread viewport callback. Fence only at
+				// this window's actual present boundary, after the scene and its opaque UI have been drawn.
+				auto& Commands=FRHICommandListExecutor::GetImmediateCommandList();
+				// Normal viewport submission flushes this queue. Poll on later game frames instead of
+				// forcing the loading renderer to synchronously wait for the RHI thread here.
+				Commands.WriteGPUFence(Draw->RenderFence);
+				Draw->IssuedTicket.Store(Draw->RenderTicket);
+			});
+		MatchSceneDrawHandle=UGameViewportClient::OnViewportRendered().AddWeakLambda(this,[this](FViewport* DrawnViewport)
+		{
+			auto* Current=GetGameViewportClient();
+			if (!MatchSceneDraw || MatchSceneDraw->bSubmitted || !Current || Current->Viewport!=DrawnViewport || Current->bDisableWorldRendering) { return; }
+			auto* DrawWorld=Current->GetWorld();
+			if (!DrawWorld || UWorld::RemovePIEPrefix(DrawWorld->GetOutermost()->GetName())!=MatchResourceMap
+				|| !FSlateApplication::Get().GetPlatformApplication()->IsAllowedToRender()) { return; }
+			// A proxy skipped for pending PSOs is not a ready scene. Let subsequent real view draws finish them.
+			if (PipelineStateCache::GetNumActivePipelinePrecompileTasks()>0) { return; }
+			// A new immutable fence for each attempt: D3D12 fences cannot be issued twice without resetting.
+			const FGPUFenceRHIRef Fence=RHICreateGPUFence(TEXT("HALMatchSceneDrawn"));
+			MatchSceneDraw->Fence=Fence; MatchSceneDraw->bSubmitted=true; MatchSceneDraw->Frame=GFrameCounter;
+			const int32 Ticket=++MatchSceneDraw->RequestedTicket; const auto Draw=MatchSceneDraw;
+			ENQUEUE_RENDER_COMMAND(HALMatchSceneTicket)([Draw,Fence,Ticket](FRHICommandListImmediate&)
+			{ Draw->RenderFence=Fence; Draw->RenderTicket=Ticket; });
+		});
+	}
+	if (!MatchSceneDraw->bSubmitted || MatchSceneDraw->IssuedTicket.Load()!=MatchSceneDraw->RequestedTicket || !MatchSceneDraw->Fence->Poll()) { return false; }
+	// First visibility can request shaders/PSOs that the resource-only preload could not know about.
+	bool bRenderWorkPending=PipelineStateCache::GetNumActivePipelinePrecompileTasks()>0;
+#if WITH_EDITOR
+	bRenderWorkPending|=GShaderCompilingManager && GShaderCompilingManager->IsCompiling();
+#endif
+	if (bRenderWorkPending) { MatchSceneDraw->bSubmitted=false; return false; }
+	if (!MatchSceneDraw->bReady)
+	{
+		MatchSceneDraw->bReady=true;
+		LastLoadingFrameTiming.bSceneRenderedBeforeExit=true;
+		UE_LOG(LogTemp,Display,TEXT("Match scene drawn under loading: Map=%s Frame=%llu GPUComplete=1"),*MatchResourceMap,MatchSceneDraw->Frame);
+	}
+	return true;
+}
+
+bool UHALNetworkGameInstance::FinishContinuousLoadingPresentation()
+{
+	auto* Screen=CastChecked<UHALGameFlowScreenWidget>(TravelLoadingWidget);
+	auto* Text=Screen->FindLoadingText();
+	if (!bTravelFinishRequested)
+	{
+		if (CVarHALLoadingFrameTimes.GetValueOnGameThread()) { UE_LOG(LogTemp,Display,TEXT("Loading finish: synchronizing native loop barrier.")); }
+		// Bring the existing loop barrier to the actually displayed cursor before requesting this round's exit.
+		ContinuousLoadingSyncTime=ContinuousLoadingSlate->Elapsed();
+		Text->AdvanceExternalLoadingPlayback(ContinuousLoadingSyncTime);
+		Screen->RequestLoadingFinish(); bTravelFinishRequested=true;
+		ContinuousLoadingSlate->RequestFinish();
+		if (CVarHALLoadingFrameTimes.GetValueOnGameThread())
+		{ UE_LOG(LogTemp,Display,TEXT("Loading finish: Elapsed=%.3f Stop=%.3f"),ContinuousLoadingSyncTime,ContinuousLoadingSlate->StopTime()); }
+	}
+	if (!ContinuousLoadingSlate->AtFinishBoundary())
+	{
+		if (!ContinuousLoadingSlate->bSlowFinishReported && ContinuousLoadingSlate->Elapsed()>ContinuousLoadingSlate->StopTime()+.5)
+		{
+			ContinuousLoadingSlate->bSlowFinishReported=true;
+			if (CVarHALLoadingFrameTimes.GetValueOnGameThread()) { UE_LOG(LogTemp,Display,TEXT("Loading finish waiting for its transparent paint: Painted=%d"),int32(ContinuousLoadingSlate->bPaintedFinish.Load())); }
+		}
+		if (!LoadingFinishTicker.IsValid())
+		{
+			LoadingFinishTicker=FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this,[this](float)
+			{
+				if (!ContinuousLoadingSlate) { LoadingFinishTicker.Reset(); return false; }
+				return !FinishContinuousLoadingPresentation();
+			}));
+		}
+		return false;
+	}
+	Text->AdvanceExternalLoadingPlayback(FMath::Max(0.,ContinuousLoadingSlate->StopElapsed.Load()-ContinuousLoadingSyncTime)+.00001);
+	Screen->RequestLoadingFinish();
+	EndTravelPresentation(); return true;
+}
+
 void UHALNetworkGameInstance::EndTravelPresentation()
 {
+	if (ContinuousLoadingSlate && CVarHALLoadingFrameTimes.GetValueOnGameThread()) { UE_LOG(LogTemp,Display,TEXT("Loading finish: stopping movie before UMG cleanup.")); }
+	FCoreDelegates::OnSamplingInput.Remove(LoadingBeginFrameHandle); LoadingBeginFrameHandle.Reset();
+	FTSTicker::GetCoreTicker().RemoveTicker(LoadingFinishTicker); LoadingFinishTicker.Reset();
+	UGameViewportClient::OnViewportRendered().Remove(MatchSceneDrawHandle); MatchSceneDrawHandle.Reset();
+	if (MatchSceneDraw && FSlateApplication::IsInitialized())
+	{ FSlateApplication::Get().GetRenderer()->OnBackBufferReadyToPresent().Remove(MatchSceneDraw->PresentHandle); }
+	LoadingPreviewFinishAt=0.;
 	bTravelFinishRequested=false;
 	if (TravelMovieSlate && GetMoviePlayer())
 	{
@@ -534,6 +929,20 @@ void UHALNetworkGameInstance::EndTravelPresentation()
 	if (TravelOverlay && GetGameViewportClient()) { GetGameViewportClient()->RemoveViewportWidgetContent(TravelOverlay.ToSharedRef()); }
 	TravelOverlay.Reset();
 	TravelLoadingWidget=nullptr;
+	if (ContinuousLoadingSlate && GetGameViewportClient())
+	{ GetGameViewportClient()->bDisableWorldRendering=bPreviousWorldRenderingDisabled; }
+	ContinuousLoadingSlate.Reset(); LoadingWorkBudget.Reset();
+	if (LoadingFrameCaptureHandle.IsValid() && FSlateApplication::IsInitialized())
+	{
+		FSlateApplication::Get().GetRenderer()->OnBackBufferReadyToPresent().Remove(LoadingFrameCaptureHandle);
+		LoadingFrameCaptureHandle.Reset(); FlushRenderingCommands();
+		LastLoadingFrameTiming=LoadingFrameCapture->Report(); const auto& T=LastLoadingFrameTiming;
+		UE_LOG(LogTemp,Display,TEXT("Loading frame times: Frames=%d Seconds=%.3f First=%.2fms P50=%.2fms P95=%.2fms P99=%.2fms Max=%.2fms Over33=%d Over50=%d Over100=%d AnimationFrames=%d Repeated=%d MaxHold=%.2fms MovieSections=%d"),
+			T.Frames,T.Seconds,T.FirstPresentMs,T.P50ms,T.P95ms,T.P99ms,T.MaxMs,T.Over33ms,T.Over50ms,T.Over100ms,T.AnimationFrames,T.RepeatedFrames,T.MaxAnimationHoldMs,T.MovieSections);
+	}
+	if (MatchSceneDraw) { LastLoadingFrameTiming.bSceneRenderedBeforeExit=MatchSceneDraw->bReady; }
+	LoadingFrameCapture.Reset();
+	MatchSceneDraw.Reset();
 }
 
 void UHALNetworkGameInstance::AddMatchResourcePath(const FSoftObjectPath& Path)
@@ -617,10 +1026,16 @@ void UHALNetworkGameInstance::BeginMatchResources(const FString& DestinationURL)
 
 void UHALNetworkGameInstance::CollectMatchResources(const TArray<UObject*>& Roots)
 {
-	TArray<UObject*> Queue=Roots;
-	for (int32 Index=0;Index<Queue.Num();++Index)
+	for (auto* Root:Roots) { MatchResourceQueue.Add(Root); }
+	ProcessMatchResourceQueue(ContinuousLoadingSlate?.002:DBL_MAX);
+}
+void UHALNetworkGameInstance::ProcessMatchResourceQueue(double BudgetSeconds)
+{
+	const double Deadline=FPlatformTime::Seconds()+BudgetSeconds;
+	auto& Queue=MatchResourceQueue;
+	while (!Queue.IsEmpty() && FPlatformTime::Seconds()<Deadline)
 	{
-		UObject* Object=Queue[Index];
+		UObject* Object=Queue.Pop(EAllowShrinking::No);
 		if (!IsValid(Object) || Object->IsEditorOnly() || MatchResourceVisited.Contains(Object)) { continue; }
 		MatchResourceVisited.Add(Object);
 		if (auto* Class=Cast<UClass>(Object))
@@ -690,6 +1105,7 @@ bool UHALNetworkGameInstance::UpdateMatchResources(APlayerController* PC)
 		}
 		MatchResourceLoad.Reset(); MatchLoadingPaths.Reset(); CollectMatchResources(Loaded);
 	}
+	if (!MatchResourceQueue.IsEmpty()) { return false; }
 	if (!bMatchRosterCollected && MatchCatalogPath.ResolveObject())
 	{
 		const auto* Catalog=Cast<UHALVehicleCatalog>(MatchCatalogPath.ResolveObject());
@@ -740,6 +1156,7 @@ bool UHALNetworkGameInstance::UpdateMatchResources(APlayerController* PC)
 		}
 		CollectMatchResources(Roots); bMatchWorldCollected=true;
 	}
+	if (!MatchResourceQueue.IsEmpty()) { return false; }
 	if (FApp::CanEverRender())
 	{
 		bool bTexturesReady=true;
@@ -749,6 +1166,7 @@ bool UHALNetworkGameInstance::UpdateMatchResources(APlayerController* PC)
 		const bool bTextureTimedOut=MatchTextureWaitLimitSeconds>0 && TextureWaited>=MatchTextureWaitLimitSeconds;
 		const bool bDiag=bTextureTimedOut || ShouldLogMatchPreloadWait();
 		int32 NotReady=0; FString Detail;
+		int32 MipRequestBudget=ContinuousLoadingSlate?1:MAX_int32;
 		auto Note=[&](const UTexture2D* Texture,const FString& Why)
 		{ if (bDiag && ++NotReady<=10) { Detail+=FString::Printf(TEXT("\n    %s: %s"),*Texture->GetPathName(),*Why); } };
 		for (UTexture2D* Texture:MatchResidentTextures)
@@ -762,7 +1180,8 @@ bool UHALNetworkGameInstance::UpdateMatchResources(APlayerController* PC)
 			const int32 Wanted=FMath::Max(0,int32(State.MaxNumLODs)-Texture->NumCinematicMipLevels);
 			if (State.IsValid() && State.bSupportsStreaming && State.NumResidentLODs<Wanted)
 			{
-				Texture->StreamIn(Wanted,true); bTexturesReady=false;
+				if (MipRequestBudget>0) { Texture->StreamIn(Wanted,true); --MipRequestBudget; }
+				bTexturesReady=false;
 				Note(Texture,FString::Printf(TEXT("resident mips %d/%d (%dx%d)"),int32(State.NumResidentLODs),Wanted,Texture->GetSizeX(),Texture->GetSizeY()));
 			}
 		}
@@ -786,7 +1205,7 @@ void UHALNetworkGameInstance::ResetMatchResources()
 {
 	if (MatchResourceLoad) { MatchResourceLoad->CancelHandle(); MatchResourceLoad.Reset(); }
 	for (UTexture2D* Texture:MatchResidentTextures) { HALMatchLoading::Release(Texture); }
-	MatchResidentTextures.Reset(); MatchResourceAssets.Reset(); MatchResourceVisited.Reset();
+	MatchResidentTextures.Reset(); MatchResourceAssets.Reset(); MatchResourceVisited.Reset(); MatchResourceQueue.Reset();
 	MatchResourcePaths.Reset(); MatchPendingPaths.Reset(); MatchLoadingPaths.Reset(); MatchVehicleIds.Reset();
 	MatchCatalogPath.Reset(); MatchResourceMap.Reset(); MatchResourceError.Reset();
 	bMatchResourcesActive=bMatchResourcesReady=bMatchWorldCollected=bMatchRosterCollected=false;
