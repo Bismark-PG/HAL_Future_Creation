@@ -35,6 +35,7 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialExpressionScalarParameter.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInstanceConstant.h"
 #include "MoviePlayer.h"
 #include "HAL/PlatformTime.h"
 #include "Misc/ScopeLock.h"
@@ -607,7 +608,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALLoadingTriangleRenderTest,"HAL.FutureCreati
 bool FHALLoadingTriangleRenderTest::RunTest(const FString&)
 {
 	if (!FSlateApplication::IsInitialized() || GUsingNullRHI) { AddError(TEXT("An initialized RHI is required")); return false; }
-	auto* Parent=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/UI/Materials/LoadingTriangleGrid/MI_UI_Loading_TriangleGrid.MI_UI_Loading_TriangleGrid"));
+	auto* Parent=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/UI/Materials/MI_UI_Loading_TriangleGrid.MI_UI_Loading_TriangleGrid"));
 	if (!TestNotNull(TEXT("The authored instance loads"),Parent)) { return false; }
 	FAssetCompilingManager::Get().FinishAllCompilation();
 	if (GShaderCompilingManager) { GShaderCompilingManager->FinishAllCompilation(); }
@@ -618,7 +619,7 @@ bool FHALLoadingTriangleRenderTest::RunTest(const FString&)
 	Material->SetScalarParameterValue(TEXT("UsePreviewTime"),1);
 	FSlateBrush Brush; Brush.SetResourceObject(Material.Get()); Brush.DrawAs=ESlateBrushDrawType::Image;
 	FWidgetRenderer Renderer(true,true);
-	const FString Directory=FPaths::ProjectSavedDir()/TEXT("Diagnostics/LoadingTriangleGrid_20261210/Render");
+	const FString Directory=FPaths::ProjectSavedDir()/TEXT("Diagnostics/TriangleGridMask_20261213/RenderAndLoop");
 	IFileManager::Get().MakeDirectory(*Directory,true);
 	const auto Render=[&](FIntPoint Size,float Time,const TCHAR* Name)
 	{
@@ -664,6 +665,128 @@ bool FHALLoadingTriangleRenderTest::RunTest(const FString&)
 	bool BrightensOnly=true; const auto ReferencePixel=Base[0];
 	for (const auto& Pixel:A) { BrightensOnly&=Pixel.R>=ReferencePixel.R && Pixel.G>=ReferencePixel.G && Pixel.B>=ReferencePixel.B; }
 	TestTrue(TEXT("Screen blending never darkens the original background"),BrightensOnly);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALTriangleGridMaskTest,"HAL.FutureCreation.GameFlow.LoadingTriangleGrid.MaskAndEquilateralGeometry",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FHALTriangleGridMaskTest::RunTest(const FString&)
+{
+	if (!FSlateApplication::IsInitialized() || GUsingNullRHI) { AddError(TEXT("An initialized RHI is required")); return false; }
+	auto* Parent=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/UI/Materials/M_UI_Loading_TriangleGrid.M_UI_Loading_TriangleGrid"));
+	if (!TestNotNull(TEXT("The relocated parent material loads"),Parent)) { return false; }
+	TestEqual(TEXT("Opacity is enabled on the UI material"),Parent->GetBlendMode(),BLEND_Translucent);
+	TestFalse(TEXT("The connected opacity is not bypassed by an inline constant"),Parent->GetMaterial()->GetEditorOnlyData()->Opacity.UseConstant!=0);
+	bool bMaskDefault=true; FGuid ParameterGuid;
+	TestTrue(TEXT("UseMask is a static bool parameter"),Parent->GetStaticSwitchParameterValue(FMaterialParameterInfo(TEXT("UseMask")),bMaskDefault,ParameterGuid));
+	TestFalse(TEXT("Masking defaults off"),bMaskDefault);
+	UTexture* DefaultMask=nullptr;
+	TestTrue(TEXT("The default mask parameter exists"),Parent->GetTextureParameterValue(FMaterialParameterInfo(TEXT("MaskTexture")),DefaultMask));
+	TestNotNull(TEXT("The default mask is a white texture"),DefaultMask);
+	TStrongObjectPtr<UMaterialInstanceConstant> Enabled(NewObject<UMaterialInstanceConstant>());
+	Enabled->SetParentEditorOnly(Parent);
+	Enabled->SetStaticSwitchParameterValueEditorOnly(FMaterialParameterInfo(TEXT("UseMask")),true);
+	Enabled->UpdateStaticPermutation(); Enabled->PostEditChange();
+	FAssetCompilingManager::Get().FinishAllCompilation();
+	if (GShaderCompilingManager) { GShaderCompilingManager->FinishAllCompilation(); }
+	for (auto* Source:{Parent,static_cast<UMaterialInterface*>(Enabled.Get())})
+	{
+		if (auto* Resource=Source->GetMaterialResource(GMaxRHIShaderPlatform)) { Resource->FinishCompilation(); }
+		Source->EnsureIsComplete();
+	}
+	TStrongObjectPtr<UMaterialInstanceDynamic> Off(UMaterialInstanceDynamic::Create(Parent,GetTransientPackage()));
+	TStrongObjectPtr<UMaterialInstanceDynamic> On(UMaterialInstanceDynamic::Create(Enabled.Get(),GetTransientPackage()));
+	for (auto* Instance:{Off.Get(),On.Get()})
+	{
+		Instance->SetScalarParameterValue(TEXT("UsePreviewTime"),1);
+		Instance->SetScalarParameterValue(TEXT("PreviewTime"),.375f);
+		Instance->SetScalarParameterValue(TEXT("TriangleSize"),.35f);
+		Instance->SetScalarParameterValue(TEXT("BrightnessIntensity"),1);
+	}
+	FWidgetRenderer Renderer(true,true);
+	const FString Directory=FPaths::ProjectSavedDir()/TEXT("Diagnostics/TriangleGridMask_20261213/Render");
+	IFileManager::Get().MakeDirectory(*Directory,true);
+	FGeometry LastGeometry;
+	const auto Render=[&](UMaterialInterface* Source,FIntPoint Size,const TCHAR* Name,const FSlateRenderTransform& Transform=FSlateRenderTransform())
+	{
+		FSlateBrush Brush; Brush.SetResourceObject(Source); Brush.DrawAs=ESlateBrushDrawType::Image;
+		auto Image=SNew(SImage).Image(&Brush).RenderTransform(Transform).RenderTransformPivot(FVector2D(.5,.5));
+		TStrongObjectPtr<UTextureRenderTarget2D> Target(Renderer.DrawWidget(Image,FVector2D(Size)));
+		FlushRenderingCommands(); LastGeometry=Image->GetCachedGeometry();
+		TArray<FColor> Pixels; FReadSurfaceDataFlags Flags; Flags.SetLinearToGamma(false);
+		TestTrue(TEXT("Mask geometry GPU readback succeeds"),Target->GameThread_GetRenderTargetResource()->ReadPixels(Pixels,Flags));
+		if (Name)
+		{ TArray64<uint8> PNG; FImageUtils::PNGCompressImageArray(Size.X,Size.Y,Pixels,PNG); FFileHelper::SaveArrayToFile(PNG,*(Directory/Name)); }
+		return Pixels;
+	};
+	const FIntPoint MaskSize(600,360);
+	const auto Full=Render(Off.Get(),MaskSize,TEXT("Default_Full.png"));
+	const auto White=Render(On.Get(),MaskSize,TEXT("UseMask_White.png"));
+	TestTrue(TEXT("Enabling the default white mask keeps the exact full image"),Full==White);
+	TArray<FColor> MaskPixels; MaskPixels.SetNumUninitialized(64*64);
+	for (int32 Y=0;Y<64;++Y) for (int32 X=0;X<64;++X)
+	{
+		const bool bInside=X>=FMath::CeilToInt(16.f*(1.f-(Y+.5f)/64.f));
+		// A white cutout exercises alpha; an opaque black strip independently exercises red.
+		MaskPixels[Y*64+X]=X>=60?FColor(0,0,0,255):FColor(255,255,255,bInside?255:0);
+	}
+	TStrongObjectPtr<UTexture2D> Mask(UTexture2D::CreateTransient(64,64,PF_B8G8R8A8));
+	Mask->SRGB=true; Mask->Filter=TF_Nearest; Mask->AddressX=TA_Clamp; Mask->AddressY=TA_Clamp;
+	void* MaskData=Mask->GetPlatformData()->Mips[0].BulkData.Lock(LOCK_READ_WRITE);
+	FMemory::Memcpy(MaskData,MaskPixels.GetData(),MaskPixels.Num()*sizeof(FColor));
+	Mask->GetPlatformData()->Mips[0].BulkData.Unlock(); Mask->UpdateResource();
+	On->SetTextureParameterValue(TEXT("MaskTexture"),Mask.Get());
+	const auto Cutout=Render(On.Get(),MaskSize,TEXT("Trapezoid_Mask.png"));
+	bool bTransparent=true,bUnchanged=true; int32 HiddenSamples=0,ShownSamples=0;
+	for (int32 Y=5;Y<MaskSize.Y-5;Y+=7) for (int32 X=5;X<MaskSize.X-5;X+=7)
+	{
+		const float U=(X+.5f)/MaskSize.X*64, V=(Y+.5f)/MaskSize.Y*64;
+		// A sample exactly between nearest-filtered texels can round to either side on the GPU.
+		if (FMath::Abs(U-FMath::RoundToFloat(U))<1.e-4f || FMath::Abs(V-FMath::RoundToFloat(V))<1.e-4f) { continue; }
+		const auto& Texel=MaskPixels[FMath::FloorToInt(V)*64+FMath::FloorToInt(U)];
+		const int32 Index=Y*MaskSize.X+X;
+		if (Texel.A==0 || Texel.R==0) { ++HiddenSamples; bTransparent&=Cutout[Index].A==0; }
+		else { ++ShownSamples; bUnchanged&=Cutout[Index]==Full[Index]; }
+	}
+	TestTrue(TEXT("Both black and transparent mask regions become transparent"),bTransparent && HiddenSamples>100);
+	TestTrue(TEXT("Visible mask regions retain the original triangle colours and positions"),bUnchanged && ShownSamples>100);
+	Off->SetTextureParameterValue(TEXT("MaskTexture"),Mask.Get());
+	TestTrue(TEXT("UseMask=false ignores a nonwhite mask"),Full==Render(Off.Get(),MaskSize,nullptr));
+
+	const auto CheckGeometry=[&](FIntPoint Size,const FSlateRenderTransform& Transform,const TCHAR* Name)
+	{
+		const auto Pixels=Render(Off.Get(),Size,Name,Transform);
+		const auto LocalSize=LastGeometry.GetLocalSize();
+		const FVector2D Origin=LastGeometry.LocalToAbsolute(FVector2D::ZeroVector);
+		const FVector2D PixelU=FVector2D(LastGeometry.LocalToAbsolute(FVector2D(LocalSize.X,0)))-Origin;
+		const FVector2D PixelV=FVector2D(LastGeometry.LocalToAbsolute(FVector2D(0,LocalSize.Y)))-Origin;
+		const FVector2D Right=PixelU.GetSafeNormal(); FVector2D Down(-Right.Y,Right.X);
+		if (FVector2D::DotProduct(Down,PixelV)<0.) { Down=-Down; }
+		const FVector2D Center=LastGeometry.LocalToAbsolute(FVector2D(LocalSize)*.5);
+		const double Side=PixelV.Size()*.35;
+		TMap<FIntVector,FColor> Facets; TSet<uint32> Colors; int32 Samples=0; bool bConsistent=true;
+		for (int32 Y=4;Y<Size.Y;Y+=7) for (int32 X=4;X<Size.X;X+=7)
+		{
+			const FVector2D Point(X+.5,Y+.5); const FVector2D Local=LastGeometry.AbsoluteToLocal(Point);
+			if (Local.X<LocalSize.X*.03 || Local.X>LocalSize.X*.97 || Local.Y<LocalSize.Y*.03 || Local.Y>LocalSize.Y*.97) { continue; }
+			const FVector2D Delta=Point-Center;
+			const double PX=FVector2D::DotProduct(Delta,Right)/Side, PY=FVector2D::DotProduct(Delta,Down)/Side;
+			const double LX=PX-PY/FMath::Sqrt(3.), LY=PY/(FMath::Sqrt(3.)*.5);
+			const int32 CellX=FMath::FloorToInt(LX), CellY=FMath::FloorToInt(LY);
+			const double U=LX-CellX,V=LY-CellY;
+			if (FMath::Min(FMath::Min(U,1.-U),FMath::Min(V,1.-V))<.075 || FMath::Abs(U+V-1.)<.075) { continue; }
+			const FIntVector Key(CellX,CellY,U+V>1.?1:0); const FColor Pixel=Pixels[Y*Size.X+X];
+			if (const auto* Reference=Facets.Find(Key)) { bConsistent&=Pixel==*Reference; }
+			else { Facets.Add(Key,Pixel); Colors.Add(Pixel.ToPackedARGB()); }
+			++Samples;
+		}
+		TestTrue(*FString::Printf(TEXT("%s matches equilateral triangle interiors"),Name),bConsistent && Samples>100 && Facets.Num()>4 && Colors.Num()>3);
+	};
+	CheckGeometry({600,360},FSlateRenderTransform(),TEXT("Geometry_Wide.png"));
+	CheckGeometry({360,600},FSlateRenderTransform(),TEXT("Geometry_Tall.png"));
+	CheckGeometry({800,180},FSlateRenderTransform(),TEXT("Geometry_UltraWide.png"));
+	const float Angle=FMath::DegreesToRadians(27.f), C=FMath::Cos(Angle), S=FMath::Sin(Angle);
+	CheckGeometry({600,360},FSlateRenderTransform(FMatrix2x2(C,S,-S,C)),TEXT("Geometry_Rotated.png"));
+	CheckGeometry({600,360},FSlateRenderTransform(FMatrix2x2(.8f,.45f,.1f,1.1f)),TEXT("Geometry_Sheared.png"));
 	return true;
 }
 

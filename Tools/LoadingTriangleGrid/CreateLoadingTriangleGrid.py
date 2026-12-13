@@ -5,13 +5,14 @@ before changing only IMG_Background's brush and tint. Reports stay in ignored Sa
 """
 import hashlib
 import json
+import runpy
 from pathlib import Path
 import unreal
 
 ROOT = Path(unreal.Paths.project_dir()).resolve()
 OUT = ROOT / 'Saved/Diagnostics/LoadingTriangleGrid_20261210'
 OUT.mkdir(parents=True, exist_ok=True)
-DEST = '/Game/UI/Materials/LoadingTriangleGrid'
+DEST = '/Game/UI/Materials'
 WIDGET = '/Game/UI/GameFlow/Screens/MatchFlow/WBP_GF_Loading'
 MAT = unreal.MaterialEditingLibrary
 ASSET = unreal.EditorAssetLibrary
@@ -76,7 +77,7 @@ try:
                         'slot': image.get_editor_property('slot').get_editor_property('layout_data').export_text()}
     material = ensure(DEST + '/M_UI_Loading_TriangleGrid', unreal.Material, unreal.MaterialFactoryNew())
     material.set_editor_property('material_domain', unreal.MaterialDomain.MD_UI)
-    material.set_editor_property('blend_mode', unreal.BlendMode.BLEND_OPAQUE)
+    material.set_editor_property('blend_mode', unreal.BlendMode.BLEND_TRANSLUCENT)
     for _ in range(16):
         expressions = list(MAT.get_material_expressions(material))
         if not expressions:
@@ -104,6 +105,8 @@ try:
         wire(node(material, unreal.MaterialExpressionVectorParameter, -500, 750 + index * 150,
                   parameter_name=name, default_value=color(hex_rgb), group='02 Appearance'), custom, name, 'RGB')
     assert MAT.connect_material_property(custom, '', unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+    runpy.run_path(str(ROOT / 'Tools/LoadingTriangleGrid/UpdateTriangleGridMask.py'),
+                   run_name='hal_triangle_grid_mask')['configure_mask'](material)
     MAT.recompile_material(material)
     instance = ensure(DEST + '/MI_UI_Loading_TriangleGrid', unreal.MaterialInstanceConstant,
                       unreal.MaterialInstanceConstantFactoryNew())

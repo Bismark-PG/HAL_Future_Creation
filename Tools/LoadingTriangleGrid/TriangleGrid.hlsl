@@ -1,7 +1,18 @@
-// Pixel derivatives measure the actual Image aspect, including DPI/window resizing.
-float aspect = length(ddy(UV)) / max(length(ddx(UV)), 1.e-7);
+// Recover the full UV-to-pixel basis. Component-gradient lengths alone do not
+// compensate a rotated or sheared UMG Image. The mask never changes these UVs.
+float2 uvDx = ddx(UV);
+float2 uvDy = ddy(UV);
+float determinant = uvDx.x * uvDy.y - uvDy.x * uvDx.y;
+float safeDeterminant = (determinant < 0.0 ? -1.0 : 1.0) * max(abs(determinant), 1.e-12);
+float2 pixelU = float2(uvDy.y, -uvDx.y) / safeDeterminant;
+float2 pixelV = float2(-uvDy.x, uvDx.x) / safeDeterminant;
+float2 right = pixelU / max(length(pixelU), 1.e-5);
+float2 down = float2(-right.y, right.x);
+down *= dot(down, pixelV) < 0.0 ? -1.0 : 1.0;
+float2 pixelPosition = (UV.x - 0.5) * pixelU + (UV.y - 0.5) * pixelV;
 float side = max(TriangleSize, 0.02);
-float2 p = (UV - 0.5) * float2(aspect, 1.0) / side;
+float2 p = float2(dot(pixelPosition, right), dot(pixelPosition, down))
+         / (max(length(pixelV), 1.e-5) * side);
 // A triangular lattice, split across each parallelogram's shared diagonal.
 float2 lattice = float2(p.x - p.y / 1.7320508075688772, p.y / 0.8660254037844386);
 int2 cell = int2(floor(lattice));
@@ -27,5 +38,5 @@ float seconds = lerp(RealSeconds, PreviewTime, saturate(UsePreviewTime));
 float angle = 6.283185307179586 * (frac(seconds / loopSeconds) * cycles + phase);
 float pulse = pow(saturate(0.5 + 0.5 * sin(angle)), 2.5);
 float alpha = lerp(0.12, 0.50, peakRandom) * max(BrightnessIntensity, 0.0) * pulse;
-// Screen blending is internal: the UI material outputs the entire opaque background.
+// Screen blending is internal. The separate UseMask branch controls only opacity.
 return 1.0 - (1.0 - saturate(BaseColor)) * (1.0 - saturate(HighlightColor) * saturate(alpha));

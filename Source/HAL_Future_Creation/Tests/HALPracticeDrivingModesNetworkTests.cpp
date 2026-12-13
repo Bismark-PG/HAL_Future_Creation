@@ -8,6 +8,7 @@
 #include "../HALPlayerController.h"
 #include "../HALPlayerState.h"
 #include "../HALPracticeRoomWidget.h"
+#include "../HALMenuButtonWidget.h"
 #include "../HALRoomComponent.h"
 #include "../TestVehiclePawn.h"
 #include "Blueprint/WidgetBlueprintLibrary.h"
@@ -87,7 +88,9 @@ namespace
 				{ return P && P != Self && P->GetPlayerName() == Name; });
 			};
 			auto* Panel = Cast<UUserWidget>(Room->GetWidgetFromName(TEXT("PracticeMenuWidget")));
-			auto* Option = Panel ? Cast<UButton>(Panel->GetWidgetFromName(TEXT("DrivingModeButton"))) : nullptr;
+			auto* ModeWidget = Panel ? Cast<UHALMenuButtonWidget>(Panel->GetWidgetFromName(TEXT("BTN_PadSettings"))) : nullptr;
+			auto* Option = ModeWidget ? Cast<UButton>(ModeWidget->GetFocusTarget())
+				: Panel ? Cast<UButton>(Panel->GetWidgetFromName(TEXT("DrivingModeButton"))) : nullptr;
 			auto* Selection = Cast<UUserWidget>(Room->GetWidgetFromName(TEXT("VehicleSelectionWidget")));
 			auto* Confirm = Selection ? Cast<UButton>(Selection->GetWidgetFromName(TEXT("ConfirmButton"))) : nullptr;
 			UHALDrivingModeSelectWidget* Dialog = nullptr;

@@ -1,6 +1,7 @@
 #include "HALPracticeRoomWidget.h"
 #include "HALDrivingControls.h"
 #include "HALDrivingModeSelectWidget.h"
+#include "HALMenuButtonWidget.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Button.h"
 #include "Components/TextBlock.h"
@@ -115,6 +116,12 @@ bool UHALPracticeRoomWidget::CanChangeDrivingOption() const
 }
 void UHALPracticeRoomWidget::RefreshDrivingOption()
 {
+	if (DrivingOptionWidget)
+	{
+		DrivingOptionWidget->SetIsEnabled(CanChangeDrivingOption());
+		const FText Label = DrivingOptionLabel();
+		if (!DrivingOptionWidget->GetActionName().EqualTo(Label)) { DrivingOptionWidget->SetActionName(Label); }
+	}
 	if (DrivingOptionButton) { DrivingOptionButton->SetIsEnabled(CanChangeDrivingOption()); }
 	if (DrivingOptionText)
 	{
@@ -133,6 +140,26 @@ void UHALPracticeRoomWidget::AddDrivingOptionToMenu()
 	// The authored practice and match menu share the same button stack.
 	auto* Menu = Cast<UUserWidget>(GetWidgetFromName(TEXT("PracticeMenuWidget")));
 	if (!Menu) { Menu = LocalMenuScreen; }
+	ClearDrivingOptionBindings();
+	if (!Menu) { return; }
+	if (auto* Option = Cast<UHALMenuButtonWidget>(Menu->GetWidgetFromName(TEXT("BTN_PadSettings"))))
+	{
+		DrivingOptionMenu = Menu;
+		DrivingOptionWidget = Option;
+		if (const auto* Resume = Cast<UHALMenuButtonWidget>(Menu->GetWidgetFromName(TEXT("BTN_Resume"))))
+		{ DrivingMenuResumeButton = Cast<UButton>(Resume->GetFocusTarget()); }
+		Option->OnClicked.AddUniqueDynamic(this,&ThisClass::ToggleDrivingOption);
+		// Retained legacy controls must not participate in layout, input or navigation.
+		for (const FName Name : {FName(TEXT("StartMatchButton")), FName(TEXT("ResumeButton")),
+			FName(TEXT("ChangeVehicleButton")), FName(TEXT("LeaveButton")), FName(TEXT("DrivingModeButton")),
+			FName(TEXT("練習に戻るテキスト"))})
+		{
+			if (auto* Legacy = Menu->GetWidgetFromName(Name))
+			{ Legacy->SetIsEnabled(false); Legacy->SetVisibility(ESlateVisibility::Collapsed); }
+		}
+		RefreshDrivingOption();
+		return;
+	}
 	auto* Resume = Menu ? Cast<UButton>(Menu->GetWidgetFromName(TEXT("ResumeButton"))) : nullptr;
 	if (!Resume && Menu) { Resume = Cast<UButton>(Menu->GetWidgetFromName(TEXT("Btn_Resume"))); }
 	if (!Resume) { return; }
@@ -172,9 +199,17 @@ void UHALPracticeRoomWidget::AddDrivingOptionToMenu()
 	Button->OnClicked.AddUniqueDynamic(this,&ThisClass::ToggleDrivingOption);
 	RefreshDrivingOption();
 }
+void UHALPracticeRoomWidget::ClearDrivingOptionBindings()
+{
+	if (DrivingOptionWidget) { DrivingOptionWidget->OnClicked.RemoveDynamic(this,&ThisClass::ToggleDrivingOption); }
+	if (DrivingOptionButton) { DrivingOptionButton->OnClicked.RemoveDynamic(this,&ThisClass::ToggleDrivingOption); }
+	DrivingOptionWidget = nullptr; DrivingOptionButton = nullptr; DrivingOptionText = nullptr;
+	DrivingOptionMenu = nullptr; DrivingMenuResumeButton = nullptr;
+}
 void UHALPracticeRoomWidget::NativeDestruct()
 {
 	DismissDrivingModeDialog();
+	ClearDrivingOptionBindings();
 	ClearRoomScreens();
 	if (GetWorld()) { GetWorld()->GetTimerManager().ClearTimer(InputRefreshTimer); }
 	if (FSlateApplication::IsInitialized()) { FSlateApplication::Get().OnApplicationActivationStateChanged().RemoveAll(this); }

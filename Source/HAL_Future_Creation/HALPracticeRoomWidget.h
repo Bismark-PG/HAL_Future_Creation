@@ -44,6 +44,7 @@ public:
 		FSlateWindowElementList& Elements, int32 Layer, const FWidgetStyle& Style, bool bParentEnabled) const override;
 private:
 	friend struct FHALRoomScreenTestAccess;
+	friend struct FHALPracticeMenuTestAccess;
 	bool IsRoomChild(const UUserWidget* Child) const;
 	void ApplyRoomPresentation(const FHALRoomView& View);
 	void DeliverRoomView(const FHALRoomView& View);
@@ -55,6 +56,7 @@ private:
 	void ClearRoomScreens();
 	void RegisterDesignerScreens();
 	void AddDrivingOptionToMenu();
+	void ClearDrivingOptionBindings();
 	bool CanChangeDrivingOption() const;
 	void RefreshDrivingOption();
 	/** Optional local modal shown after vehicle selection and before submitting readiness. */
@@ -67,6 +69,7 @@ private:
 	UPROPERTY(Transient) TObjectPtr<class UButton> DrivingMenuResumeButton;
 	UPROPERTY(Transient) TObjectPtr<UUserWidget> DrivingOptionMenu;
 	UPROPERTY(Transient) TObjectPtr<class UButton> DrivingOptionButton;
+	UPROPERTY(Transient) TObjectPtr<class UHALMenuButtonWidget> DrivingOptionWidget;
 	UPROPERTY(Transient) TObjectPtr<class UTextBlock> DrivingOptionText;
 	UPROPERTY(Transient) TMap<EHALRoomScreen, TObjectPtr<UUserWidget>> RoomScreens;
 	UPROPERTY(Transient) TObjectPtr<UUserWidget> LocalMenuScreen;
