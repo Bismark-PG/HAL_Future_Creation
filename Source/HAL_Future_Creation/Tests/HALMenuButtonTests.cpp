@@ -82,6 +82,7 @@ struct FHALPracticeMenuTestAccess
 {
 	static void Bind(UHALPracticeRoomWidget* Room) { Room->AddDrivingOptionToMenu(); }
 	static void Clear(UHALPracticeRoomWidget* Room) { Room->ClearDrivingOptionBindings(); }
+	static void Present(UHALPracticeRoomWidget* Room,const FHALRoomView& View) { Room->DeliverRoomView(View); }
 	static UHALMenuButtonWidget* Option(UHALPracticeRoomWidget* Room) { return Room->DrivingOptionWidget; }
 	static UButton* Resume(UHALPracticeRoomWidget* Room) { return Room->DrivingMenuResumeButton; }
 };
@@ -184,6 +185,98 @@ bool FHALPracticeMenuDrivingOptionTest::RunTest(const FString&)
 		if (Option) { TestFalse(TEXT("Teardown removes the driving binding"),Option->OnClicked.IsAlreadyBound(Room,&UHALPracticeRoomWidget::ToggleDrivingOption)); }
 	}
 	GI->Shutdown(); World->DestroyWorld(false); GEngine->DestroyWorldContext(World);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALPracticeMenuPhaseTest,"HAL.FutureCreation.GameFlow.PracticeMenu.PracticeAndMatchPresentation",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FHALPracticeMenuPhaseTest::RunTest(const FString&)
+{
+	auto* Class=LoadClass<UHALPracticeRoomWidget>(nullptr,TEXT("/Game/UI/GameFlow/WBP_GF_Room.WBP_GF_Room_C"));
+	if (!TestNotNull(TEXT("Authored room"),Class)) { return false; }
+	auto* GI=NewObject<UHALNetworkGameInstance>(GEngine); GI->InitializeStandalone(); auto* World=GI->GetWorld();
+	auto* Room=CreateWidget<UHALPracticeRoomWidget>(GI,Class);
+	auto* Menu=Cast<UUserWidget>(Room->GetWidgetFromName(TEXT("PracticeMenuWidget")));
+	auto* Start=Menu?Cast<UHALMenuButtonWidget>(Menu->GetWidgetFromName(TEXT("BTN_StartMatch"))):nullptr;
+	auto* Resume=Menu?Cast<UHALMenuButtonWidget>(Menu->GetWidgetFromName(TEXT("BTN_Resume"))):nullptr;
+	auto* RoomType=Menu?Cast<UTextBlock>(Menu->GetWidgetFromName(TEXT("TXT_RoomType"))):nullptr;
+	if (!TestNotNull(TEXT("Start action"),Start) || !TestNotNull(TEXT("Resume action"),Resume) || !TestNotNull(TEXT("Room type label"),RoomType))
+	{ GI->Shutdown(); World->DestroyWorld(false); GEngine->DestroyWorldContext(World); return false; }
+	TSharedPtr<SWidget> Slate=Menu->TakeWidget();
+	auto* StartSlot=Start->Slot.Get(); auto* ResumeSlot=Resume->Slot.Get();
+	const auto Font=RoomType->GetFont();
+	const auto ResumeFont=FHALMenuButtonTestAccess::Label(Resume)->GetFont();
+	auto* Icon=Resume->GetFunctionIcon();
+	auto* FocusTarget=Resume->GetFocusTarget();
+	int32 ResumeClicks=0;
+	TStrongObjectPtr<UHALMenuButtonWidget> Listener(NewObject<UHALMenuButtonWidget>());
+	FHALMenuButtonTestAccess::Build(Listener.Get());
+	Listener->OnNativeClicked.AddLambda([&ResumeClicks]{ ++ResumeClicks; });
+	if (auto* Property=FindFProperty<FMulticastDelegateProperty>(Menu->GetClass(),TEXT("OnResumeRequested")))
+	{ FScriptDelegate Delegate; Delegate.BindUFunction(Listener.Get(),TEXT("HandleClicked")); Property->AddDelegate(Delegate,Menu); }
+	else { AddError(TEXT("Existing Resume dispatcher missing")); }
+	FHALRoomView View; View.bRoomAvailable=true; View.bMenuVisible=true;
+	View.LocalPhase=EHALRoomPlayerPhase::Ready; View.bCanResume=true; View.bCanLeave=true;
+	for (const bool Host:{true,false})
+	{
+		View.bHost=Host; View.Phase=EHALRoomPhase::Open; View.bCanStart=Host;
+		FHALPracticeMenuTestAccess::Present(Room,View);
+		TestEqual(TEXT("Practice shows Start only for host"),Start->GetVisibility(),Host?ESlateVisibility::Visible:ESlateVisibility::Collapsed);
+		TestEqual(TEXT("Practice Start retains availability"),Start->GetIsEnabled(),Host);
+		TestEqual(TEXT("Practice Resume text"),Resume->GetActionName().ToString(),FString(TEXT("練習に戻る")));
+		TestEqual(TEXT("Practice header"),RoomType->GetText().ToString(),FString(TEXT("PRACTICE ROOM")));
+		View.Phase=EHALRoomPhase::Playing; View.bCanStart=false;
+		for (const bool Open:{true,false,true})
+		{
+			View.bMenuVisible=Open;
+			// An older Blueprint may temporarily re-show the host action before the native final view.
+			Start->SetVisibility(ESlateVisibility::Visible); Start->SetIsEnabled(true);
+			FHALPracticeMenuTestAccess::Present(Room,View);
+			TestEqual(TEXT("Match Start stays collapsed for both identities and reopen"),Start->GetVisibility(),ESlateVisibility::Collapsed);
+			TestFalse(TEXT("Match Start cannot receive activation or navigation"),CastChecked<UButton>(Start->GetFocusTarget())->GetIsEnabled());
+			TestEqual(TEXT("Match Resume text"),Resume->GetActionName().ToString(),FString(TEXT("試合に戻る")));
+			TestEqual(TEXT("Match header"),RoomType->GetText().ToString(),FString(TEXT("IN MATCH")));
+		}
+		CastChecked<UButton>(Resume->GetFocusTarget())->OnClicked.Broadcast();
+		TestEqual(TEXT("Resume keeps its original dispatcher after text changes"),ResumeClicks,Host?1:2);
+		TestTrue(TEXT("Stage changes keep the inner focus target"),Resume->GetFocusTarget()==FocusTarget);
+		View.Phase=EHALRoomPhase::Open; View.bCanStart=Host;
+		FHALPracticeMenuTestAccess::Present(Room,View);
+		TestEqual(TEXT("Returning restores host visibility"),Start->GetVisibility(),Host?ESlateVisibility::Visible:ESlateVisibility::Collapsed);
+		TestEqual(TEXT("Returning restores practice Resume text"),Resume->GetActionName().ToString(),FString(TEXT("練習に戻る")));
+		TestEqual(TEXT("Returning restores practice header"),RoomType->GetText().ToString(),FString(TEXT("PRACTICE ROOM")));
+	}
+	View.bHost=true; View.bCanStart=false;
+	FHALPracticeMenuTestAccess::Present(Room,View);
+	TestEqual(TEXT("Unready host still sees practice Start"),Start->GetVisibility(),ESlateVisibility::Visible);
+	TestFalse(TEXT("Unready host cannot start"),Start->GetIsEnabled());
+	View.bCanStart=true;
+	for (const auto Phase:{EHALRoomPhase::Locked,EHALRoomPhase::Loading,EHALRoomPhase::Countdown,EHALRoomPhase::Results,EHALRoomPhase::Returning})
+	{
+		View.Phase=Phase;
+		FHALPracticeMenuTestAccess::Present(Room,View);
+		TestEqual(TEXT("Start is excluded throughout non-practice phases"),Start->GetVisibility(),ESlateVisibility::Collapsed);
+	}
+	View.Phase=EHALRoomPhase::Playing;
+	FHALPracticeMenuTestAccess::Clear(Room); FHALPracticeMenuTestAccess::Bind(Room);
+	FHALPracticeMenuTestAccess::Present(Room,View);
+	TestEqual(TEXT("Rebinding a retained match menu restores match text"),Resume->GetActionName().ToString(),FString(TEXT("試合に戻る")));
+	TestTrue(TEXT("Start layout slot preserved"),Start->Slot==StartSlot);
+	TestTrue(TEXT("Resume layout slot preserved"),Resume->Slot==ResumeSlot);
+	TestTrue(TEXT("Header font preserved"),RoomType->GetFont()==Font);
+	TestTrue(TEXT("Resume font preserved"),FHALMenuButtonTestAccess::Label(Resume)->GetFont()==ResumeFont);
+	TestTrue(TEXT("Resume icon preserved"),Resume->GetFunctionIcon()==Icon);
+	auto* RecreatedRoom=CreateWidget<UHALPracticeRoomWidget>(GI,Class);
+	auto* RecreatedMenu=CastChecked<UUserWidget>(RecreatedRoom->GetWidgetFromName(TEXT("PracticeMenuWidget")));
+	TSharedPtr<SWidget> RecreatedSlate=RecreatedMenu->TakeWidget();
+	FHALPracticeMenuTestAccess::Present(RecreatedRoom,View);
+	TestEqual(TEXT("A new menu opened during Playing uses match Resume text"),
+		CastChecked<UHALMenuButtonWidget>(RecreatedMenu->GetWidgetFromName(TEXT("BTN_Resume")))->GetActionName().ToString(),FString(TEXT("試合に戻る")));
+	TestEqual(TEXT("A new match menu uses the match header"),
+		CastChecked<UTextBlock>(RecreatedMenu->GetWidgetFromName(TEXT("TXT_RoomType")))->GetText().ToString(),FString(TEXT("IN MATCH")));
+	TestEqual(TEXT("A new match menu has no Start row"),RecreatedMenu->GetWidgetFromName(TEXT("BTN_StartMatch"))->GetVisibility(),ESlateVisibility::Collapsed);
+	FHALPracticeMenuTestAccess::Clear(RecreatedRoom); RecreatedSlate.Reset();
+	FHALPracticeMenuTestAccess::Clear(Room);
+	Slate.Reset(); GI->Shutdown(); World->DestroyWorld(false); GEngine->DestroyWorldContext(World);
 	return true;
 }
 

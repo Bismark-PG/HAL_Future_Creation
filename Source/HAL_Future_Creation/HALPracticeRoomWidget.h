@@ -59,6 +59,7 @@ private:
 	void ClearDrivingOptionBindings();
 	bool CanChangeDrivingOption() const;
 	void RefreshDrivingOption();
+	void RefreshPracticeMenuPresentation(const FHALRoomView& View);
 	/** Optional local modal shown after vehicle selection and before submitting readiness. */
 	UPROPERTY(EditDefaultsOnly, Category="UI|Room") TSubclassOf<class UHALDrivingModeSelectWidget> DrivingModeSelectClass;
 	UPROPERTY(Transient) TObjectPtr<UHALDrivingModeSelectWidget> DrivingModeDialog;

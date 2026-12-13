@@ -134,6 +134,30 @@ void UHALPracticeRoomWidget::ToggleDrivingOption()
 	if (auto* Driving = UHALDrivingControls::For(GetOwningPlayer())) { Driving->Toggle(); }
 	RefreshDrivingOption();
 }
+void UHALPracticeRoomWidget::RefreshPracticeMenuPresentation(const FHALRoomView& View)
+{
+	if (!DrivingOptionMenu || !DrivingOptionWidget) { return; }
+	// Run after the existing Blueprint view so its host-only visibility cannot reopen Start during a match.
+	if (auto* Start = Cast<UHALMenuButtonWidget>(DrivingOptionMenu->GetWidgetFromName(TEXT("BTN_StartMatch"))))
+	{
+		const bool bShowStart = View.bRoomAvailable && View.Phase == EHALRoomPhase::Open && View.bHost;
+		Start->SetIsEnabled(bShowStart && View.bCanStart);
+		Start->SetVisibility(bShowStart ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+	}
+	const bool bInMatch = View.Phase == EHALRoomPhase::Playing;
+	if (auto* Resume = Cast<UHALMenuButtonWidget>(DrivingOptionMenu->GetWidgetFromName(TEXT("BTN_Resume"))))
+	{
+		const FText Label = bInMatch ? NSLOCTEXT("HALPracticeMenu", "ResumeMatch", "試合に戻る")
+			: NSLOCTEXT("HALPracticeMenu", "ResumePractice", "練習に戻る");
+		if (!Resume->GetActionName().EqualTo(Label)) { Resume->SetActionName(Label); }
+	}
+	if (auto* RoomType = Cast<UTextBlock>(DrivingOptionMenu->GetWidgetFromName(TEXT("TXT_RoomType"))))
+	{
+		const FText Label = bInMatch ? NSLOCTEXT("HALPracticeMenu", "InMatch", "IN MATCH")
+			: NSLOCTEXT("HALPracticeMenu", "PracticeRoom", "PRACTICE ROOM");
+		if (!RoomType->GetText().EqualTo(Label)) { RoomType->SetText(Label); }
+	}
+}
 void UHALPracticeRoomWidget::AddDrivingOptionToMenu()
 {
 	if (!UsesDesignerLayout()) { return; }
@@ -158,6 +182,7 @@ void UHALPracticeRoomWidget::AddDrivingOptionToMenu()
 			{ Legacy->SetIsEnabled(false); Legacy->SetVisibility(ESlateVisibility::Collapsed); }
 		}
 		RefreshDrivingOption();
+		RefreshPracticeMenuPresentation(GetRoomView());
 		return;
 	}
 	auto* Resume = Menu ? Cast<UButton>(Menu->GetWidgetFromName(TEXT("ResumeButton"))) : nullptr;
