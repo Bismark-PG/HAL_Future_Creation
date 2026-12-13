@@ -3,6 +3,7 @@
 #include "../HALMenuButtonWidget.h"
 #include "../HALPracticeRoomWidget.h"
 #include "../HALNetworkGameInstance.h"
+#include "Animation/WidgetAnimation.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Button.h"
 #include "Components/HorizontalBox.h"
@@ -277,6 +278,81 @@ bool FHALPracticeMenuPhaseTest::RunTest(const FString&)
 	FHALPracticeMenuTestAccess::Clear(RecreatedRoom); RecreatedSlate.Reset();
 	FHALPracticeMenuTestAccess::Clear(Room);
 	Slate.Reset(); GI->Shutdown(); World->DestroyWorld(false); GEngine->DestroyWorldContext(World);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALPracticeMenuOpenAnimationTest,"HAL.FutureCreation.GameFlow.PracticeMenu.OpenAnimation",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FHALPracticeMenuOpenAnimationTest::RunTest(const FString&)
+{
+	auto* RoomClass = LoadClass<UHALPracticeRoomWidget>(nullptr, TEXT("/Game/UI/GameFlow/WBP_GF_Room.WBP_GF_Room_C"));
+	if (!TestNotNull(TEXT("Authored room"), RoomClass)) { return false; }
+	auto* GI = NewObject<UHALNetworkGameInstance>(GEngine);
+	GI->InitializeStandalone();
+	auto* World = GI->GetWorld();
+	auto* Room = CreateWidget<UHALPracticeRoomWidget>(GI, RoomClass);
+	auto* Menu = CastChecked<UUserWidget>(Room->GetWidgetFromName(TEXT("PracticeMenuWidget")));
+	TSharedPtr<SWidget> Slate = Menu->TakeWidget();
+	const auto* Property = FindFProperty<FObjectPropertyBase>(Menu->GetClass(), TEXT("ANIM_PracticeMenu_Open"));
+	auto* Animation = Property ? Cast<UWidgetAnimation>(Property->GetObjectPropertyValue_InContainer(Menu)) : nullptr;
+	auto* Content = Menu->GetWidgetFromName(TEXT("CP_MenuContent"));
+	auto* Dim = Menu->GetWidgetFromName(TEXT("IMG_ScreenDim"));
+	auto* Plate = Menu->GetWidgetFromName(TEXT("IMG_MenuPlate"));
+	if (TestNotNull(TEXT("Authored animation"), Animation) && TestNotNull(TEXT("Menu content"), Content)
+		&& TestNotNull(TEXT("Screen dim"), Dim) && TestNotNull(TEXT("Menu plate"), Plate))
+	{
+		const auto RestingPlateTransform = Plate->GetRenderTransform();
+		FHALRoomView View;
+		View.bRoomAvailable = true;
+		View.LocalPhase = EHALRoomPlayerPhase::Ready;
+		View.bCanResume = true;
+		View.bMenuVisible = true;
+		View.Phase = EHALRoomPhase::Playing;
+		FHALPracticeMenuTestAccess::Present(Room, View);
+		TestFalse(TEXT("A fresh match menu never starts the animation"), Menu->IsAnimationPlaying(Animation));
+		TestEqual(TEXT("A fresh match menu shows its content immediately"), Content->GetRenderOpacity(), 1.f);
+		TestTrue(TEXT("A fresh match menu uses the authored final dim"), FMath::IsNearlyEqual(Dim->GetRenderOpacity(), .55f));
+
+		View.Phase = EHALRoomPhase::Open;
+		FHALPracticeMenuTestAccess::Present(Room, View);
+		TestTrue(TEXT("Opening in practice starts the authored animation"), Menu->IsAnimationPlaying(Animation));
+		TestEqual(TEXT("The first frame keeps the delayed content hidden"), Content->GetRenderOpacity(), 0.f);
+		Menu->SetAnimationCurrentTime(Animation, .25f);
+		const float Time = Menu->GetAnimationCurrentTime(Animation);
+		TestTrue(TEXT("The test moved the playhead off the opening frame"), Time > 0.f);
+		TestTrue(TEXT("The practice opener moves the plate"), Plate->GetRenderTransform() != RestingPlateTransform);
+		View.bHost = true;
+		FHALPracticeMenuTestAccess::Present(Room, View);
+		TestEqual(TEXT("Room updates do not rewind an open menu"), Menu->GetAnimationCurrentTime(Animation), Time);
+
+		View.Phase = EHALRoomPhase::Playing;
+		FHALPracticeMenuTestAccess::Present(Room, View);
+		TestFalse(TEXT("Entering the match stops a practice opening in progress"), Menu->IsAnimationPlaying(Animation));
+		TestEqual(TEXT("Interrupted animation restores content opacity"), Content->GetRenderOpacity(), 1.f);
+		TestTrue(TEXT("Interrupted animation restores the authored dim"), FMath::IsNearlyEqual(Dim->GetRenderOpacity(), .55f));
+		TestTrue(TEXT("Interrupted animation restores the layout"), Plate->GetRenderTransform() == RestingPlateTransform);
+		View.bMenuVisible = false;
+		FHALPracticeMenuTestAccess::Present(Room, View);
+		View.bMenuVisible = true;
+		FHALPracticeMenuTestAccess::Present(Room, View);
+		TestFalse(TEXT("Reopening during the match still skips playback"), Menu->IsAnimationPlaying(Animation));
+
+		View.Phase = EHALRoomPhase::Open;
+		FHALPracticeMenuTestAccess::Present(Room, View);
+		TestTrue(TEXT("Returning to practice restores playback"), Menu->IsAnimationPlaying(Animation));
+		View.bMenuVisible = false;
+		FHALPracticeMenuTestAccess::Present(Room, View);
+		View.bMenuVisible = true;
+		FHALPracticeMenuTestAccess::Present(Room, View);
+		TestTrue(TEXT("Reopening in practice plays again"), Menu->IsAnimationPlaying(Animation));
+		View.bMenuVisible = false;
+		FHALPracticeMenuTestAccess::Present(Room, View);
+		TestFalse(TEXT("Closing practice cancels active playback"), Menu->IsAnimationPlaying(Animation));
+	}
+	FHALPracticeMenuTestAccess::Clear(Room);
+	Slate.Reset();
+	GI->Shutdown();
+	World->DestroyWorld(false);
+	GEngine->DestroyWorldContext(World);
 	return true;
 }
 

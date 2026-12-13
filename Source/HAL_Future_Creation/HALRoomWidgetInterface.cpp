@@ -241,6 +241,7 @@ void UHALPracticeRoomWidget::DeliverRoomView(const FHALRoomView& View)
 		DrivingOptionMenu->SetVisibility(View.bMenuVisible ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
 		if (View.bMenuVisible) { SetMenuFocusTarget(DrivingMenuResumeButton); }
 	}
+	UpdatePracticeMenuOpenAnimation(View);
 	UpdateSelectionPresentation(View);
 }
 void UHALPracticeRoomWidget::UpdateSelectionPresentation(const FHALRoomView& View)

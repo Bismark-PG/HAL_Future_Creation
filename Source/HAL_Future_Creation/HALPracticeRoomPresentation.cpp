@@ -2,11 +2,19 @@
 #include "HALDrivingControls.h"
 #include "HALDrivingModeSelectWidget.h"
 #include "HALMenuButtonWidget.h"
+#include "Animation/WidgetAnimation.h"
+#include "Animation/WidgetAnimationState.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Button.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
+#include "MovieScene.h"
+#include "MovieSceneCommonHelpers.h"
+#include "MovieSceneTimeHelpers.h"
+#include "Sections/MovieSceneFloatSection.h"
+#include "Tracks/MovieSceneFloatTrack.h"
+#include "UObject/UnrealType.h"
 #include "HALCameraMath.h"
 #include "HALArcadeStyle.h"
 #include "HALPlayerController.h"
@@ -158,6 +166,76 @@ void UHALPracticeRoomWidget::RefreshPracticeMenuPresentation(const FHALRoomView&
 		if (!RoomType->GetText().EqualTo(Label)) { RoomType->SetText(Label); }
 	}
 }
+namespace
+{
+	void ApplyPracticeMenuOpacity(UUserWidget& Menu, const UWidgetAnimation& Animation, bool bAtEnd)
+	{
+		const UMovieScene* Scene = Animation.GetMovieScene();
+		if (!Scene) { return; }
+		const auto Range = Scene->GetPlaybackRange();
+		if (Range.IsEmpty() || Range.GetLowerBound().IsOpen() || Range.GetUpperBound().IsOpen()) { return; }
+
+		// The content fade starts later than the plate slide. Seed its first value before playback,
+		// and show the authored final opacity when the opening is skipped, stopped or finished.
+		const FFrameNumber Frame = bAtEnd ? UE::MovieScene::DiscreteExclusiveUpper(Range) - 1
+			: UE::MovieScene::DiscreteInclusiveLower(Range);
+		for (const FWidgetAnimationBinding& Binding : Animation.GetBindings())
+		{
+			const FMovieSceneBinding* SceneBinding = Scene->FindBinding(Binding.AnimationGuid);
+			UWidget* Widget = Menu.GetWidgetFromName(Binding.WidgetName);
+			if (!SceneBinding || !Widget) { continue; }
+
+			for (const UMovieSceneTrack* Track : SceneBinding->GetTracks())
+			{
+				const auto* FloatTrack = Cast<UMovieSceneFloatTrack>(Track);
+				if (!FloatTrack || FloatTrack->GetPropertyName() != TEXT("RenderOpacity")) { continue; }
+
+				const auto* Section = Cast<UMovieSceneFloatSection>(MovieSceneHelpers::FindNearestSectionAtTime(FloatTrack->GetAllSections(), Frame));
+				float Opacity;
+				if (Section && Section->GetChannel().Evaluate(Frame, Opacity)) { Widget->SetRenderOpacity(Opacity); }
+			}
+		}
+	}
+}
+
+void UHALPracticeRoomWidget::UpdatePracticeMenuOpenAnimation(const FHALRoomView& View)
+{
+	if (!DrivingOptionMenu || !PracticeMenuOpenAnimation) { return; }
+	const bool bOpen = View.bRoomAvailable && View.Phase == EHALRoomPhase::Open
+		&& View.bMenuVisible && DrivingOptionMenu->IsVisible();
+	if (bOpen == bPracticeMenuWasOpen) { return; }
+	if (!bOpen)
+	{
+		StopPracticeMenuOpenAnimation();
+		return;
+	}
+
+	bPracticeMenuWasOpen = true;
+	UUserWidget* Menu = DrivingOptionMenu;
+	UWidgetAnimation* Animation = PracticeMenuOpenAnimation;
+	ApplyPracticeMenuOpacity(*Menu, *Animation, /*bAtEnd=*/false);
+	const auto Playback = Menu->PlayAnimation(Animation, 0.f, 1, EUMGSequencePlayMode::Forward, 1.f, true);
+	if (auto* State = Playback.GetAnimationState())
+	{
+		State->GetOnWidgetAnimationFinished().AddWeakLambda(Menu, [Menu](FWidgetAnimationState& Finished)
+		{
+			ApplyPracticeMenuOpacity(*Menu, *Finished.GetAnimation(), /*bAtEnd=*/true);
+		});
+		Menu->FlushAnimations();
+	}
+	else { ApplyPracticeMenuOpacity(*Menu, *Animation, /*bAtEnd=*/true); }
+}
+
+void UHALPracticeRoomWidget::StopPracticeMenuOpenAnimation()
+{
+	bPracticeMenuWasOpen = false;
+	if (DrivingOptionMenu && PracticeMenuOpenAnimation && DrivingOptionMenu->IsAnimationPlaying(PracticeMenuOpenAnimation))
+	{
+		DrivingOptionMenu->StopAnimation(PracticeMenuOpenAnimation);
+		DrivingOptionMenu->FlushAnimations();
+	}
+}
+
 void UHALPracticeRoomWidget::AddDrivingOptionToMenu()
 {
 	if (!UsesDesignerLayout()) { return; }
@@ -170,6 +248,11 @@ void UHALPracticeRoomWidget::AddDrivingOptionToMenu()
 	{
 		DrivingOptionMenu = Menu;
 		DrivingOptionWidget = Option;
+		if (const auto* AnimationProperty = FindFProperty<FObjectPropertyBase>(Menu->GetClass(), TEXT("ANIM_PracticeMenu_Open")))
+		{
+			PracticeMenuOpenAnimation = Cast<UWidgetAnimation>(AnimationProperty->GetObjectPropertyValue_InContainer(Menu));
+			if (PracticeMenuOpenAnimation) { ApplyPracticeMenuOpacity(*Menu, *PracticeMenuOpenAnimation, /*bAtEnd=*/true); }
+		}
 		if (const auto* Resume = Cast<UHALMenuButtonWidget>(Menu->GetWidgetFromName(TEXT("BTN_Resume"))))
 		{ DrivingMenuResumeButton = Cast<UButton>(Resume->GetFocusTarget()); }
 		Option->OnClicked.AddUniqueDynamic(this,&ThisClass::ToggleDrivingOption);
@@ -226,6 +309,8 @@ void UHALPracticeRoomWidget::AddDrivingOptionToMenu()
 }
 void UHALPracticeRoomWidget::ClearDrivingOptionBindings()
 {
+	StopPracticeMenuOpenAnimation();
+	PracticeMenuOpenAnimation = nullptr;
 	if (DrivingOptionWidget) { DrivingOptionWidget->OnClicked.RemoveDynamic(this,&ThisClass::ToggleDrivingOption); }
 	if (DrivingOptionButton) { DrivingOptionButton->OnClicked.RemoveDynamic(this,&ThisClass::ToggleDrivingOption); }
 	DrivingOptionWidget = nullptr; DrivingOptionButton = nullptr; DrivingOptionText = nullptr;

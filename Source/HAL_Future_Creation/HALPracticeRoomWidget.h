@@ -60,6 +60,8 @@ private:
 	bool CanChangeDrivingOption() const;
 	void RefreshDrivingOption();
 	void RefreshPracticeMenuPresentation(const FHALRoomView& View);
+	void UpdatePracticeMenuOpenAnimation(const FHALRoomView& View);
+	void StopPracticeMenuOpenAnimation();
 	/** Optional local modal shown after vehicle selection and before submitting readiness. */
 	UPROPERTY(EditDefaultsOnly, Category="UI|Room") TSubclassOf<class UHALDrivingModeSelectWidget> DrivingModeSelectClass;
 	UPROPERTY(Transient) TObjectPtr<UHALDrivingModeSelectWidget> DrivingModeDialog;
@@ -69,6 +71,8 @@ private:
 	void DismissDrivingModeDialog();
 	UPROPERTY(Transient) TObjectPtr<class UButton> DrivingMenuResumeButton;
 	UPROPERTY(Transient) TObjectPtr<UUserWidget> DrivingOptionMenu;
+	UPROPERTY(Transient) TObjectPtr<class UWidgetAnimation> PracticeMenuOpenAnimation;
+	bool bPracticeMenuWasOpen = false;
 	UPROPERTY(Transient) TObjectPtr<class UButton> DrivingOptionButton;
 	UPROPERTY(Transient) TObjectPtr<class UHALMenuButtonWidget> DrivingOptionWidget;
 	UPROPERTY(Transient) TObjectPtr<class UTextBlock> DrivingOptionText;
