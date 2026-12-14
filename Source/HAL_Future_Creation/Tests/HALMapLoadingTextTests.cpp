@@ -37,6 +37,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "MoviePlayer.h"
+#include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
 #include "Misc/ScopeLock.h"
 #include "RHICommandList.h"
@@ -923,6 +924,210 @@ namespace
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALLoadingRealTravelTest,"HAL.FutureCreation.GameFlow.LoadingTriangleGrid.RealMapTravel",EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
 bool FHALLoadingRealTravelTest::RunTest(const FString&)
 { FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<FHALLoadingRealTravelProbe>(this)); return true; }
+
+namespace
+{
+	struct FReturnTitleMovieFrames
+	{
+		std::atomic<double> MovieStarted{0.};
+		FIntPoint Size = FIntPoint::ZeroValue;
+		TArray<TArray<FColor>> Pixels;
+		double LastCapture = 0.;
+
+		void Capture(ISlateViewportProvider& Provider)
+		{
+			const double Started = MovieStarted.load();
+			const double Now = FPlatformTime::Seconds();
+			// Compare frames after the entrance, while the game thread is still blocked.
+			if (Started <= 0. || Now - Started < .45 || Now - LastCapture < .15 || Pixels.Num() >= 5) { return; }
+			auto* Buffer = Provider.GetBackBufferResource();
+			if (!Buffer) { return; }
+			const FIntPoint Extent = Buffer->GetSizeXY();
+			if (Extent.X < 64 || Extent.Y < 64 || (Pixels.Num() && Size != Extent)) { return; }
+			FReadSurfaceDataFlags Flags;
+			Flags.SetLinearToGamma(false);
+			TArray<FColor> Frame;
+			FRHICommandListExecutor::GetImmediateCommandList().ReadSurfaceData(
+				Buffer, FIntRect(FIntPoint::ZeroValue, Extent), Frame, Flags);
+			if (Frame.Num() == Extent.X * Extent.Y)
+			{
+				Size = Extent;
+				Pixels.Add(MoveTemp(Frame));
+				LastCapture = Now;
+			}
+		}
+	};
+
+	class FReturnTitleMovieProbe : public IAutomationLatentCommand
+	{
+		FAutomationTestBase& Test;
+		TWeakObjectPtr<UHALNetworkGameInstance> GI;
+		TSharedRef<FReturnTitleMovieFrames, ESPMode::ThreadSafe> Frames =
+			MakeShared<FReturnTitleMovieFrames, ESPMode::ThreadSafe>();
+		FDelegateHandle StartHandle, FinishHandle, DelayHandle, CaptureHandle;
+		double Deadline = FPlatformTime::Seconds() + 90.;
+		double RequestedAt = 0.;
+		float FrozenProgress = -1.f;
+		bool bReturnedFromMovie = false;
+		bool bCheckedViewport = false;
+		bool bRequested = false;
+
+	public:
+		explicit FReturnTitleMovieProbe(FAutomationTestBase& InTest) : Test(InTest) {}
+
+		~FReturnTitleMovieProbe()
+		{
+			FCoreUObjectDelegates::PreLoadMapWithContext.Remove(DelayHandle);
+			if (auto* Player = GetMoviePlayer())
+			{
+				Player->OnMoviePlaybackStarted().Remove(StartHandle);
+				Player->OnMoviePlaybackFinished().Remove(FinishHandle);
+			}
+			if (CaptureHandle.IsValid())
+			{
+				FSlateApplication::Get().GetRenderer()->OnBackBufferReadyToPresent().Remove(CaptureHandle);
+				FlushRenderingCommands();
+			}
+		}
+
+		bool Update() override
+		{
+			if (!bRequested)
+			{
+				for (const auto& Context : GEngine->GetWorldContexts())
+				{
+					if (Context.WorldType == EWorldType::Game && Context.World())
+					{
+						GI = Context.World()->GetGameInstance<UHALNetworkGameInstance>();
+						break;
+					}
+				}
+				if (!GI.IsValid() || FHALWidgetExtensionTestAccess::IsEntryWorld(GI->GetWorld()) || !IsMoviePlayerEnabled())
+				{
+					Test.AddError(TEXT("Run in a standalone practice map with MoviePlayer enabled"));
+					return true;
+				}
+				FAssetCompilingManager::Get().FinishAllCompilation();
+				if (GShaderCompilingManager) { GShaderCompilingManager->FinishAllCompilation(); }
+				StartHandle = GetMoviePlayer()->OnMoviePlaybackStarted().AddLambda([this]()
+				{
+					if (const auto* Widget = Cast<UHALTravelLoadingWidget>(FHALWidgetExtensionTestAccess::TravelWidget(GI.Get())))
+					{
+						FrozenProgress = Widget->GetDisplayedProgress();
+						const auto* Bar = Widget->GetWidgetFromName(TEXT("CP_LoadingProgress"));
+						const double Handoff = FPlatformTime::Seconds() - RequestedAt;
+						Test.TestTrue(TEXT("Travel hands off before the viewport introduction has finished"),
+							Bar && Bar->GetRenderOpacity() < 1.f && Handoff < .40);
+						Test.AddInfo(FString::Printf(TEXT("Return title movie handoff in %.3fs"), Handoff));
+						Frames->MovieStarted.store(FPlatformTime::Seconds());
+					}
+				});
+				FinishHandle = GetMoviePlayer()->OnMoviePlaybackFinished().AddLambda([this]()
+				{
+					if (Frames->MovieStarted.exchange(0.) <= 0.) { return; }
+					if (const auto* Widget = Cast<UHALTravelLoadingWidget>(FHALWidgetExtensionTestAccess::TravelWidget(GI.Get())))
+					{
+						Test.TestEqual(TEXT("The progress curve was frozen during the blocked handoff"),
+							Widget->GetDisplayedProgress(), FrozenProgress);
+						bReturnedFromMovie = true;
+					}
+				});
+				DelayHandle = FCoreUObjectDelegates::PreLoadMapWithContext.AddLambda(
+					[this](const FWorldContext& Context, const FString&)
+					{
+						if (Context.OwningGameInstance == GI.Get() && Frames->MovieStarted.load() > 0.)
+						{
+							// Hold only this test's game thread long enough for independent movie presents.
+							FPlatformProcess::SleepNoStats(1.25f);
+						}
+					});
+				CaptureHandle = FSlateApplication::Get().GetRenderer()->OnBackBufferReadyToPresent().AddLambda(
+					[Samples = Frames](SWindow&, ISlateViewportProvider& Provider) { Samples->Capture(Provider); });
+				bRequested = true;
+				RequestedAt = FPlatformTime::Seconds();
+				GI->ReturnToEntry(FText::GetEmpty());
+				return false;
+			}
+
+			if (FPlatformTime::Seconds() > Deadline)
+			{
+				Test.AddError(TEXT("The return-to-title presentation did not finish"));
+				return true;
+			}
+			if (bReturnedFromMovie && !bCheckedViewport && GI.IsValid())
+			{
+				const auto* Widget = FHALWidgetExtensionTestAccess::TravelWidget(GI.Get());
+				const auto* Bar = Widget ? Widget->GetWidgetFromName(TEXT("CP_LoadingProgress")) : nullptr;
+				if (Bar)
+				{
+					Test.TestTrue(TEXT("The viewport returns at the shared clock's completed introduction"),
+						FMath::IsNearlyEqual(Bar->GetRenderOpacity(), 1.f));
+					bCheckedViewport = true;
+				}
+			}
+			if (!GI.IsValid() || !GI->GetWorld() || !FHALWidgetExtensionTestAccess::IsEntryWorld(GI->GetWorld())
+				|| FHALWidgetExtensionTestAccess::TravelWidget(GI.Get()))
+			{
+				return false;
+			}
+
+			FlushRenderingCommands();
+			Test.TestTrue(TEXT("Actual return travel used MoviePlayer and resumed the viewport"), bReturnedFromMovie);
+			Test.TestTrue(TEXT("The visible viewport was sampled after the movie handoff"), bCheckedViewport);
+			if (!Test.TestTrue(TEXT("Multiple movie frames presented after the introduction"), Frames->Pixels.Num() >= 2))
+			{
+				return true;
+			}
+			const auto& First = Frames->Pixels[0];
+			const auto& Last = Frames->Pixels.Last();
+			const int32 Width = Frames->Size.X;
+			const int32 Height = Frames->Size.Y;
+			const FString Output = FPaths::ProjectSavedDir() / TEXT("Diagnostics/TitleLoadingProgressMigration_20261214");
+			for (const int32 Index : {0, Frames->Pixels.Num() - 1})
+			{
+				TArray64<uint8> PNG;
+				FImageUtils::PNGCompressImageArray(Width, Height, Frames->Pixels[Index], PNG);
+				FFileHelper::SaveArrayToFile(PNG, *(Output / FString::Printf(TEXT("ReturnMovie_Frame_%d.png"), Index)));
+			}
+			int32 BackgroundChanges = 0;
+			int32 CenterChanges = 0;
+			int32 FillPixelsFirst = 0;
+			int32 FillPixelsLast = 0;
+			const auto IsFill = [](FColor Pixel) { return Pixel.R > 150 && Pixel.G < 60 && Pixel.B > 70; };
+			for (int32 Y = 0; Y < Height; ++Y)
+			{
+				for (int32 X = 0; X < Width; ++X)
+				{
+					const int32 Index = Y * Width + X;
+					const bool bChanged = First[Index] != Last[Index];
+					if (X < Width / 6 && Y < Height / 5) { BackgroundChanges += bChanged; }
+					if (X > Width / 3 && X < Width * 3 / 5 && Y > Height / 4 && Y < Height * 2 / 3)
+					{
+						const auto IsDarkRing = [](FColor Pixel) { return Pixel.R < 150 && Pixel.B > Pixel.R + 10; };
+						CenterChanges += bChanged && (IsDarkRing(First[Index]) || IsDarkRing(Last[Index]));
+					}
+					FillPixelsFirst += IsFill(First[Index]);
+					FillPixelsLast += IsFill(Last[Index]);
+				}
+			}
+			Test.AddInfo(FString::Printf(TEXT("Stable movie frames %d, background changes %d, ring changes %d, fixed fill pixels %d/%d"),
+				Frames->Pixels.Num(), BackgroundChanges, CenterChanges, FillPixelsFirst, FillPixelsLast));
+			Test.TestTrue(TEXT("The triangle grid animates while the game thread is blocked"), BackgroundChanges > 0);
+			Test.TestTrue(TEXT("Dark radial arcs rotate while the game thread is blocked"), CenterChanges > 20);
+			Test.TestTrue(TEXT("The frozen loading-bar fill renders identically in the movie frames"),
+				FillPixelsFirst > 0 && FillPixelsFirst == FillPixelsLast);
+			return true;
+		}
+	};
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALReturnTitleMovieTest, "HAL.FutureCreation.GameFlow.ReturnTitleMovie",
+	EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+bool FHALReturnTitleMovieTest::RunTest(const FString&)
+{
+	FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<FReturnTitleMovieProbe>(*this));
+	return true;
+}
 
 namespace
 {

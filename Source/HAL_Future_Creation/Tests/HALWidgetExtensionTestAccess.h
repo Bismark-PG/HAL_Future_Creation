@@ -10,6 +10,7 @@ struct FHALWidgetExtensionTestAccess
 		GI->RoomScreenClass=Custom?UHALContractSelectionWidget::StaticClass():nullptr;
 		GI->PauseScreenClass=Custom?UHALContractPauseWidget::StaticClass():nullptr; }
 	static UClass* Entry(UHALNetworkGameInstance* GI) { return GI->ResolveEntryScreen(); }
+	static UClass* ReturnLoadingClass(const UHALNetworkGameInstance* GI) { return GI ? GI->RoomToEntryLoadingClass.Get() : nullptr; }
 	static bool IsEntryWorld(UWorld* World)
 	{
 		const auto* GI=World->GetGameInstance<UHALNetworkGameInstance>();

@@ -6,6 +6,7 @@
 #include "Blueprint/UserWidget.h"
 #include "HALTravelLoadingWidget.generated.h"
 
+class UMaterialInstanceDynamic;
 class UProgressBar;
 class UTextBlock;
 class UTexture2D;
@@ -119,9 +120,16 @@ protected:
 	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
 
 private:
+	void ResolveMaterialProgressWidgets();
 	void ApplyTextStyle();
 	float EvaluateStaggeredCurve(float Alpha) const;
 	void ApplyProgressVisual(float NewProgress);
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> MaterialProgress;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> MaterialProgressText;
 
 	bool bPresenting = false;
 	bool bHoldActive = false;

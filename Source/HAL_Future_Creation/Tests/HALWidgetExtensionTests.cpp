@@ -5,7 +5,10 @@
 #include "../HALMatchHUDWidget.h"
 #include "../HALMatchFinishWidget.h"
 #include "Engine/Font.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "Misc/ConfigCacheIni.h"
+#include "Misc/ScopeExit.h"
 #include "Sound/SoundBase.h"
 #include "../HALVehicleCatalog.h"
 #include "../TestVehiclePawn.h"
@@ -13,6 +16,8 @@
 #include "UObject/StrongObjectPtr.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Button.h"
+#include "Components/Image.h"
+#include "Components/ProgressBar.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/WidgetSwitcher.h"
@@ -214,6 +219,104 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	GI->Shutdown();
 	TestEqual(TEXT("Shutdown removes the fallback overlay"),Overlay->GetChildren()->Num(),0);
 	Context->GameViewport=nullptr; World->DestroyWorld(false); GEngine->DestroyWorldContext(World);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALReturnToTitleMaterialProgressTest,
+	"HAL.FutureCreation.GameFlow.UIIntegration.ReturnToTitleMaterialProgress",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FHALReturnToTitleMaterialProgressTest::RunTest(const FString&)
+{
+	FString InstancePath;
+	GConfig->GetString(TEXT("/Script/EngineSettings.GameMapsSettings"), TEXT("GameInstanceClass"), InstancePath, GEngineIni);
+	const auto* InstanceClass = LoadClass<UHALNetworkGameInstance>(nullptr, *InstancePath);
+	auto* LoadingClass = InstanceClass ? FHALWidgetExtensionTestAccess::ReturnLoadingClass(
+		InstanceClass->GetDefaultObject<UHALNetworkGameInstance>()) : nullptr;
+	if (!TestTrue(TEXT("The configured return-to-title class derives from the travel widget"),
+		LoadingClass && LoadingClass->IsChildOf<UHALTravelLoadingWidget>()))
+	{
+		return false;
+	}
+
+	auto* GI = NewObject<UHALNetworkGameInstance>(GEngine);
+	GI->InitializeStandalone();
+	auto* World = GI->GetWorld();
+	ON_SCOPE_EXIT
+	{
+		GI->Shutdown();
+		World->DestroyWorld(false);
+		GEngine->DestroyWorldContext(World);
+	};
+
+	auto* Loading = CreateWidget<UHALTravelLoadingWidget>(GI, LoadingClass);
+	if (!TestNotNull(TEXT("The return-to-title widget initializes"), Loading))
+	{
+		return false;
+	}
+	auto* Image = Cast<UImage>(Loading->GetWidgetFromName(TEXT("IMG_LoadingProgress")));
+	const auto* Label = Cast<UTextBlock>(Loading->GetWidgetFromName(TEXT("TXT_Loading")));
+	if (!TestNotNull(TEXT("The saved material image is present"), Image)
+		|| !TestNotNull(TEXT("The saved loading label is present"), Label))
+	{
+		return false;
+	}
+
+	const TSharedRef<SWidget> Slate = Loading->TakeWidget();
+	Loading->ExtraHoldMinSeconds = Loading->ExtraHoldMaxSeconds = 0.2f;
+	Loading->CompletionFlashSeconds = 0.16f;
+	Loading->StartPresentation();
+
+	const auto* MID = Cast<UMaterialInstanceDynamic>(Image->GetBrush().GetResourceObject());
+	if (!TestNotNull(TEXT("Starting automatically applies a per-widget material instance"), MID))
+	{
+		return false;
+	}
+	// The Blueprint may retain the old layout for editing until the team deletes it.
+	if (const auto* OldGroup = Loading->GetWidgetFromName(TEXT("BarScaleBox")))
+	{
+		TestEqual(TEXT("The migrated page collapses the old loading bar"), OldGroup->GetVisibility(), ESlateVisibility::Collapsed);
+	}
+
+	const FName ProgressName(TEXT("Progress"));
+	const auto ReadProgress = [MID, ProgressName]()
+	{
+		float Progress = -1.f;
+		MID->GetScalarParameterValue(FMaterialParameterInfo(ProgressName), Progress);
+		return Progress;
+	};
+	TestEqual(TEXT("The image starts at five percent"), ReadProgress(), 0.05f);
+	TestEqual(TEXT("The new label starts at five percent"), Label->GetText().ToString(), FString(TEXT("LOADING 5%")));
+	Slate->Tick(FGeometry(), 0.1, 0.1f);
+	TestTrue(TEXT("Waiting advances the material"), ReadProgress() > 0.05f);
+	TestEqual(TEXT("The material uses the existing displayed progress"), ReadProgress(), Loading->GetDisplayedProgress());
+	TestEqual(TEXT("The label uses the existing rounded percent"), Label->GetText().ToString(),
+		FString::Printf(TEXT("LOADING %d%%"), Loading->GetDisplayedPercent()));
+
+	bool bFinished = false;
+	Loading->BeginFinishHold([&bFinished]() { bFinished = true; });
+	Slate->Tick(FGeometry(), 0.2, 0.1f);
+	TestFalse(TEXT("The existing finish hold still runs"), bFinished);
+	for (int32 Step = 3; Step <= 5; ++Step)
+	{
+		Slate->Tick(FGeometry(), Step * 0.1, 0.1f);
+	}
+	TestTrue(TEXT("The existing finish callback still runs"), bFinished);
+	TestEqual(TEXT("Completion fills the material"), ReadProgress(), 1.f);
+	TestEqual(TEXT("Completion updates the new label"), Label->GetText().ToString(), FString(TEXT("LOADING 100%")));
+	Loading->CancelPresentation();
+	Loading->StartPresentation();
+	TestEqual(TEXT("Restart resets the same material"), ReadProgress(), 0.05f);
+
+	auto* Legacy = CreateWidget<UHALTravelLoadingWidget>(GI);
+	auto* Root = Legacy->WidgetTree->ConstructWidget<UVerticalBox>();
+	Legacy->WidgetTree->RootWidget = Root;
+	Legacy->LoadingProgressBar = Legacy->WidgetTree->ConstructWidget<UProgressBar>();
+	Legacy->PercentText = Legacy->WidgetTree->ConstructWidget<UTextBlock>();
+	Root->AddChild(Legacy->LoadingProgressBar);
+	Root->AddChild(Legacy->PercentText);
+	Legacy->StartPresentation();
+	TestEqual(TEXT("Legacy pages still update their native progress bar"), Legacy->LoadingProgressBar->GetPercent(), 0.05f);
+	TestEqual(TEXT("Legacy pages still display only the percent"), Legacy->PercentText->GetText().ToString(), FString(TEXT("5%")));
 	return true;
 }
 

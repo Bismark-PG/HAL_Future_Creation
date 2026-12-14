@@ -3,8 +3,16 @@
 #include "HALTravelLoadingWidget.h"
 
 #include "HALNetworkGameInstance.h"
+#include "Components/Image.h"
+#include "Components/PanelWidget.h"
 #include "Components/ProgressBar.h"
 #include "Components/TextBlock.h"
+#include "Materials/MaterialInstanceDynamic.h"
+
+namespace
+{
+	const FName ProgressParameter(TEXT("Progress"));
+}
 
 int32 UHALTravelLoadingWidget::GetDisplayedPercent() const
 {
@@ -53,9 +61,44 @@ void UHALTravelLoadingWidget::StartPresentation()
 
 	HoldStartProgress = 0.05f;
 	LastBroadcastPercent = -1;
+	ResolveMaterialProgressWidgets();
 	ApplyTextStyle();
 	ApplyProgressVisual(HoldStartProgress);
 	OnTravelPresentationStarted();
+}
+
+void UHALTravelLoadingWidget::ResolveMaterialProgressWidgets()
+{
+	if (MaterialProgress)
+	{
+		return;
+	}
+
+	const auto* Panel = Cast<UPanelWidget>(GetWidgetFromName(TEXT("CP_LoadingProgress")));
+	auto* Image = Cast<UImage>(GetWidgetFromName(TEXT("IMG_LoadingProgress")));
+	auto* Label = Cast<UTextBlock>(GetWidgetFromName(TEXT("TXT_Loading")));
+	if (!Panel || !Image || !Label || Image->GetParent() != Panel || Label->GetParent() != Panel)
+	{
+		return;
+	}
+
+	const auto* SourceMaterial = Cast<UMaterialInterface>(Image->GetBrush().GetResourceObject());
+	float DefaultProgress;
+	if (!SourceMaterial || !SourceMaterial->IsUIMaterial()
+		|| !SourceMaterial->GetScalarParameterValue(FMaterialParameterInfo(ProgressParameter), DefaultProgress))
+	{
+		return;
+	}
+
+	MaterialProgress = Image->GetDynamicMaterial();
+	if (MaterialProgress)
+	{
+		MaterialProgressText = Label;
+		if (auto* LegacyGroup = GetWidgetFromName(TEXT("BarScaleBox")))
+		{
+			LegacyGroup->SetVisibility(ESlateVisibility::Collapsed);
+		}
+	}
 }
 
 void UHALTravelLoadingWidget::BeginFinishHold(TFunction<void()> InOnHoldFinished)
@@ -104,7 +147,7 @@ void UHALTravelLoadingWidget::NativePreConstruct()
 
 void UHALTravelLoadingWidget::ApplyTextStyle()
 {
-	if (bOverridePercentTextColor && PercentText)
+	if (!MaterialProgressText && bOverridePercentTextColor && PercentText)
 	{
 		PercentText->SetColorAndOpacity(FSlateColor(PercentTextColor));
 	}
@@ -175,13 +218,25 @@ void UHALTravelLoadingWidget::ApplyProgressVisual(float NewProgress)
 	DisplayedProgress = FMath::Clamp(NewProgress, 0.f, 1.f);
 	const int32 Percent = GetDisplayedPercent();
 
-	if (LoadingProgressBar)
+	if (MaterialProgress)
+	{
+		MaterialProgress->SetScalarParameterValue(ProgressParameter, DisplayedProgress);
+	}
+	else if (LoadingProgressBar)
 	{
 		LoadingProgressBar->SetPercent(DisplayedProgress);
 	}
-	if (PercentText && Percent != LastBroadcastPercent)
+	if (Percent != LastBroadcastPercent)
 	{
-		PercentText->SetText(FText::FromString(FString::Printf(TEXT("%d%%"), Percent)));
+		if (MaterialProgressText)
+		{
+			MaterialProgressText->SetText(FText::Format(
+				NSLOCTEXT("HALTravelLoading", "MaterialProgressLabel", "LOADING {0}%"), Percent));
+		}
+		else if (PercentText)
+		{
+			PercentText->SetText(FText::FromString(FString::Printf(TEXT("%d%%"), Percent)));
+		}
 	}
 	if (Percent != LastBroadcastPercent || DisplayedProgress >= 1.f)
 	{

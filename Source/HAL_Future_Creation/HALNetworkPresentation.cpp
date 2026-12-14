@@ -46,11 +46,14 @@
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/SOverlay.h"
+#include "Blueprint/WidgetLayoutLibrary.h"
+#include "Components/CanvasPanel.h"
 #include "Components/Image.h"
 #include "Components/CanvasPanelSlot.h"
 #include "Components/SizeBox.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Layout/ArrangedChildren.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/Material.h"
 #include "MaterialShared.h"
@@ -192,6 +195,226 @@ struct FHALLoadingTextAtlas
 	float FramesPerSecond=60.f;
 };
 
+/** The viewport and MoviePlayer sample the same wall clock. MoviePlayer only paints prepared Slate resources. */
+struct FHALReturnTitlePlayback
+{
+	enum { Background, Ring, Lines, Title, Progress, LayerCount };
+	struct FLayer
+	{
+		TWeakObjectPtr<UWidget> Widget;
+		TStrongObjectPtr<UTextureRenderTarget2D> Snapshot;
+		FSlateBrush Brush;
+		FVector2D Position = FVector2D::ZeroVector;
+		FVector2D Size = FVector2D::ZeroVector;
+		FLinearColor Tint = FLinearColor::White;
+		float AuthoredOpacity = 1.f;
+	};
+
+	FLayer Layers[LayerCount];
+	FSlateBrush Backdrop = *FCoreStyle::Get().GetBrush("WhiteBrush");
+	FVector2D LayoutSize = FVector2D::ZeroVector;
+	FVector2D RingScale = FVector2D::UnitVector;
+	FVector2D RingPivot = FVector2D(.5, .5);
+	double StartedAt = FPlatformTime::Seconds();
+	bool bReady = false;
+	static constexpr double IntroSeconds = .40;
+
+	static float Alpha(int32 Index, double Elapsed)
+	{
+		static constexpr double Start[] = {0., .08, .16, .22, .28};
+		static constexpr double End[] = {.15, .28, .30, .34, IntroSeconds};
+		return FMath::Clamp(static_cast<float>((Elapsed - Start[Index]) / (End[Index] - Start[Index])), 0.f, 1.f);
+	}
+
+	static float IntroRingScale(double Elapsed)
+	{
+		return FMath::InterpEaseOut(.94f, 1.f, Alpha(Ring, Elapsed), 2.f);
+	}
+
+	double Elapsed() const { return FPlatformTime::Seconds() - StartedAt; }
+
+	bool Initialize(UUserWidget& Screen)
+	{
+		const auto* Root = Cast<UCanvasPanel>(Screen.GetRootWidget());
+		static const FName Names[] = {
+			TEXT("IMG_TriangleGrid"), TEXT("OV_OrbitSystem"), TEXT("OV_LineAccents"),
+			TEXT("VB_TitleContent"), TEXT("CP_LoadingProgress")
+		};
+		for (int32 Index = 0; Index < LayerCount; ++Index)
+		{
+			auto* Widget = Screen.GetWidgetFromName(Names[Index]);
+			if (!Root || !Widget || Widget->GetParent() != Root) { return false; }
+			Layers[Index].Widget = Widget;
+			Layers[Index].AuthoredOpacity = Widget->GetRenderOpacity();
+		}
+
+		const auto* BackgroundImage = Cast<UImage>(Layers[Background].Widget.Get());
+		const auto* RingImage = Cast<UImage>(Screen.GetWidgetFromName(TEXT("IMG_RadialRing")));
+		if (!BackgroundImage || !RingImage || RingImage->GetParent() != Layers[Ring].Widget.Get()) { return false; }
+		const UImage* Images[] = {BackgroundImage, RingImage};
+		for (int32 Index = Background; Index <= Ring; ++Index)
+		{
+			const auto* Image = Images[Index];
+			const auto* Material = Cast<UMaterialInterface>(Image->GetBrush().GetResourceObject());
+			if (!Material || !Material->IsUIMaterial()) { return false; }
+			Layers[Index].Brush = Image->GetBrush();
+			Layers[Index].Tint = Image->GetColorAndOpacity() * Layers[Index].Brush.GetTint(FWidgetStyle());
+		}
+		Layers[Ring].Tint.A *= RingImage->GetRenderOpacity();
+		RingScale = Layers[Ring].Widget->GetRenderTransform().Scale;
+		RingPivot = Layers[Ring].Widget->GetRenderTransformPivot();
+		Backdrop.TintColor = FSlateColor(HALArcade::Ink());
+		StartedAt = FPlatformTime::Seconds();
+		ApplyToViewport(0.);
+		return true;
+	}
+
+	void ApplyToViewport(double Time) const
+	{
+		check(IsInGameThread());
+		for (int32 Index = 0; Index < LayerCount; ++Index)
+		{
+			if (auto* Widget = Layers[Index].Widget.Get())
+			{
+				Widget->SetRenderOpacity(Layers[Index].AuthoredOpacity * Alpha(Index, Time));
+			}
+		}
+		if (auto* Widget = Layers[Ring].Widget.Get())
+		{
+			Widget->SetRenderScale(RingScale * IntroRingScale(Time));
+		}
+	}
+
+	static void PrimeMaterialDraws(const UUserWidget& Screen)
+	{
+		const auto* RingImage = Cast<UImage>(Screen.GetWidgetFromName(TEXT("IMG_RadialRing")));
+		const auto* ProgressImage = Cast<UImage>(Screen.GetWidgetFromName(TEXT("IMG_LoadingProgress")));
+		if (!RingImage || !ProgressImage) { return; }
+		const FSlateBrush* Brushes[] = {&RingImage->GetBrush(), &ProgressImage->GetBrush()};
+		const FVector2D Size(64, 64);
+		FWidgetRenderer Renderer(true, true);
+		TStrongObjectPtr<UTextureRenderTarget2D> Target(FWidgetRenderer::CreateTargetFor(Size, TF_Bilinear, true));
+		if (!Target.IsValid()) { return; }
+		const double Started = FPlatformTime::Seconds();
+		for (const auto* Brush : Brushes)
+		{
+#if WITH_EDITOR
+			if (auto* Material = Cast<UMaterialInterface>(Brush->GetResourceObject()))
+			{
+				auto* Resource = Material->GetMaterialResource(GMaxRHIShaderPlatform);
+				if (!Resource && Material->GetMaterial())
+				{
+					Resource = Material->GetMaterial()->GetMaterialResource(GMaxRHIShaderPlatform);
+				}
+				if (Resource) { Resource->FinishCompilation(); }
+				Material->EnsureIsComplete();
+			}
+#endif
+			// Get both Slate material pipelines ready while starting the game. A short return can
+			// reach MoviePlayer before the viewport has drawn either image during its introduction.
+			Renderer.DrawWidget(Target.Get(), SNew(SImage).Image(Brush), Size, 0.f);
+		}
+		FlushRenderingCommands();
+		UE_LOG(LogTemp, Verbose, TEXT("Return-to-title materials prepared at startup in %.3fs"),
+			FPlatformTime::Seconds() - Started);
+	}
+
+	bool Capture(UUserWidget& Screen, FVector2D LogicalSize, FVector2D PixelSize)
+	{
+		check(IsInGameThread());
+		bReady = false;
+		if (LogicalSize.X <= 0 || LogicalSize.Y <= 0 || PixelSize.X <= 0 || PixelSize.Y <= 0) { return false; }
+		const auto Root = Screen.GetRootWidget()->TakeWidget();
+		Root->SlatePrepass(1.f);
+		FArrangedChildren Arranged(EVisibility::All);
+		Root->ArrangeChildren(FGeometry::MakeRoot(FVector2f(LogicalSize), FSlateLayoutTransform()), Arranged);
+		struct FCaptureLayer { UWidget* Widget; TSharedRef<SWidget> Slate; };
+		TArray<FCaptureLayer, TInlineAllocator<LayerCount>> CaptureLayers;
+		for (FLayer& Layer : Layers)
+		{
+			auto* Widget = Layer.Widget.Get();
+			if (!Widget) { return false; }
+			const auto Slate = Widget->TakeWidget();
+			const int32 Child = Arranged.IndexOfByPredicate([&Slate](const FArrangedWidget& Item)
+			{
+				return Item.Widget == Slate;
+			});
+			if (Child == INDEX_NONE) { return false; }
+			const auto& Geometry = Arranged[Child].Geometry;
+			const auto Rect = Geometry.GetLayoutBoundingRect();
+			Layer.Position = FVector2D(Rect.Left, Rect.Top);
+			Layer.Size = FVector2D(Geometry.GetLocalSize());
+			if (Layer.Size.X <= 0 || Layer.Size.Y <= 0) { return false; }
+			CaptureLayers.Add({Widget, Slate});
+		}
+
+		LayoutSize = LogicalSize;
+		const float PixelScale = FMath::Min(PixelSize.X / LogicalSize.X, PixelSize.Y / LogicalSize.Y);
+		FWidgetRenderer Renderer(true, true);
+		ON_SCOPE_EXIT { FlushRenderingCommands(); };
+		for (int32 Index = Lines; Index < LayerCount; ++Index)
+		{
+			auto& Layer = Layers[Index];
+			auto* Widget = CaptureLayers[Index].Widget;
+			const float PreviousOpacity = Widget->GetRenderOpacity();
+			Widget->SetRenderOpacity(Layer.AuthoredOpacity);
+			ON_SCOPE_EXIT { Widget->SetRenderOpacity(PreviousOpacity); };
+			const FVector2D DrawSize(FMath::CeilToInt(Layer.Size.X * PixelScale),
+				FMath::CeilToInt(Layer.Size.Y * PixelScale));
+			if (!Layer.Snapshot.IsValid() || Layer.Snapshot->SizeX != DrawSize.X || Layer.Snapshot->SizeY != DrawSize.Y)
+			{
+				Layer.Snapshot.Reset(FWidgetRenderer::CreateTargetFor(DrawSize, TF_Bilinear, true));
+			}
+			if (!Layer.Snapshot.IsValid()) { return false; }
+			// Capturing the group's own Slate tree preserves the current fill and label at handoff.
+			Renderer.DrawWidget(Layer.Snapshot.Get(), CaptureLayers[Index].Slate, PixelScale, DrawSize, 0.f);
+			Layer.Brush.SetResourceObject(Layer.Snapshot.Get());
+			Layer.Brush.DrawAs = ESlateBrushDrawType::Image;
+			Layer.Brush.ImageSize = FVector2f(DrawSize);
+		}
+		for (FLayer& Layer : Layers)
+		{
+			FSlateApplication::Get().GetRenderer()->GetResourceHandle(Layer.Brush, FVector2f(Layer.Size), PixelScale);
+		}
+		bReady = true;
+		return true;
+	}
+
+	int32 Paint(const FGeometry& Geometry, FSlateWindowElementList& Elements, int32 BaseLayer) const
+	{
+		FSlateDrawElement::MakeBox(Elements, BaseLayer, Geometry.ToPaintGeometry(), &Backdrop,
+			ESlateDrawEffect::None, Backdrop.TintColor.GetSpecifiedColor());
+		const double Time = Elapsed();
+		const FVector2D LayoutScale = FVector2D(Geometry.GetLocalSize()) / LayoutSize;
+		for (int32 Index = 0; Index < LayerCount; ++Index)
+		{
+			const auto& Layer = Layers[Index];
+			const float ProgressAlpha = Alpha(Index, Time);
+			if (ProgressAlpha <= 0.f) { continue; }
+			FVector2D Position = Layer.Position * LayoutScale;
+			FVector2D Size = Layer.Size * LayoutScale;
+			if (Index == Ring)
+			{
+				const FVector2D Scaled = Layer.Size * FMath::Min(LayoutScale.X, LayoutScale.Y)
+					* RingScale * IntroRingScale(Time);
+				Position += (Size - Scaled) * RingPivot;
+				Size = Scaled;
+			}
+
+			const bool bSnapshot = Index >= Lines;
+			FLinearColor Tint = Layer.Tint;
+			if (bSnapshot) { Tint *= ProgressAlpha; }
+			else { Tint.A *= ProgressAlpha * Layer.AuthoredOpacity; }
+			const auto Effects = bSnapshot
+				? ESlateDrawEffect::PreMultipliedAlpha | ESlateDrawEffect::NoGamma
+				: ESlateDrawEffect::None;
+			FSlateDrawElement::MakeBox(Elements, BaseLayer + Index + 1, Geometry.ToPaintGeometry(
+				FVector2f(Size), FSlateLayoutTransform(FVector2f(Position))), &Layer.Brush, Effects, Tint);
+		}
+		return BaseLayer + LayerCount;
+	}
+};
+
 /** Only immutable brushes cross to the loading thread; no UMG tick, bindings or UObject callbacks. */
 struct FHALTravelLoadingSlate : SCompoundWidget
 {
@@ -203,6 +426,7 @@ struct FHALTravelLoadingSlate : SCompoundWidget
 		SLATE_ARGUMENT(TSharedPtr<FHALTravelLoadingSlate>,PlaybackClock)
 	SLATE_END_ARGS()
 	FSlateBrush Background, Foreground;
+	TUniquePtr<FHALReturnTitlePlayback> ReturnTitle;
 	TSharedPtr<const FHALLoadingTextAtlas> Atlas;
 	TSharedPtr<FHALTravelLoadingSlate> PlaybackClock;
 	TSharedPtr<FHALLoadingFrameCapture,ESPMode::ThreadSafe> Capture;
@@ -211,6 +435,11 @@ struct FHALTravelLoadingSlate : SCompoundWidget
 	mutable TAtomic<bool> bPaintedFinish{false};
 	bool bSlowFinishReported=false;
 	bool bFinish=false;
+	void Construct(const FArguments&, TUniquePtr<FHALReturnTitlePlayback> InReturnTitle)
+	{
+		ReturnTitle = MoveTemp(InReturnTitle);
+		ForceVolatile(true);
+	}
 	void Construct(const FArguments&,const FSlateBrush& InBackground,UTextureRenderTarget2D* InForeground)
 	{
 		Background=InBackground;
@@ -242,6 +471,7 @@ struct FHALTravelLoadingSlate : SCompoundWidget
 	int32 OnPaint(const FPaintArgs& Args,const FGeometry& Geometry,const FSlateRect& Clip,
 		FSlateWindowElementList& Elements,int32 Layer,const FWidgetStyle& Style,bool bEnabled) const override
 	{
+		if (ReturnTitle && ReturnTitle->bReady) { return ReturnTitle->Paint(Geometry, Elements, Layer); }
 		const int32 BackgroundLayer=SCompoundWidget::OnPaint(Args,Geometry,Clip,Elements,Layer,Style,bEnabled);
 		if (Atlas)
 		{
@@ -307,6 +537,11 @@ void UHALNetworkGameInstance::PauseTravelLoadingPlayback()
 void UHALNetworkGameInstance::ResumeTravelLoadingPlayback()
 {
 	if (ContinuousLoadingSlate) { return; }
+	if (TravelMovieSlate && TravelMovieSlate->ReturnTitle)
+	{
+		TravelMovieSlate->ReturnTitle->ApplyToViewport(TravelMovieSlate->ReturnTitle->Elapsed());
+		return;
+	}
 	if (auto* Screen=Cast<UHALGameFlowScreenWidget>(TravelLoadingWidget))
 	{
 		if (auto* Text=Screen->FindLoadingText())
@@ -343,6 +578,33 @@ void UHALNetworkGameInstance::PrepareTravelLoadingMovie()
 		FLoadingScreenAttributes Attributes; Attributes.WidgetLoadingScreen=TravelMovieSlate;
 		Attributes.bMoviesAreSkippable=false; Attributes.bAllowEngineTick=false;
 		GetMoviePlayer()->SetupLoadingScreen(Attributes);
+		return;
+	}
+	if (TravelMovieSlate && TravelMovieSlate->ReturnTitle)
+	{
+		auto& Playback = *TravelMovieSlate->ReturnTitle;
+		if (const auto* Viewport = GetGameViewportClient())
+		{
+			FVector2D PixelSize;
+			Viewport->GetViewportSize(PixelSize);
+			FVector2D LogicalSize(TravelOverlay->GetTickSpaceGeometry().GetLocalSize());
+			if (LogicalSize.X <= 0 || LogicalSize.Y <= 0)
+			{
+				LogicalSize = PixelSize / FMath::Max(UWidgetLayoutLibrary::GetViewportScale(Viewport), UE_KINDA_SMALL_NUMBER);
+			}
+			if (Playback.Capture(*TravelLoadingWidget, LogicalSize, PixelSize))
+			{
+				UE_LOG(LogTemp, Verbose, TEXT("Return-to-title movie prepared: layout %s, viewport %s, intro %.3fs"),
+					*LogicalSize.ToString(), *PixelSize.ToString(), Playback.Elapsed());
+				FLoadingScreenAttributes Attributes;
+				Attributes.WidgetLoadingScreen = TravelMovieSlate;
+				Attributes.bMoviesAreSkippable = false;
+				Attributes.bAllowEngineTick = false;
+				GetMoviePlayer()->SetupLoadingScreen(Attributes);
+				return;
+			}
+		}
+		UE_LOG(LogTemp, Warning, TEXT("Return-to-title MoviePlayer could not capture the current layout."));
 		return;
 	}
 	auto* Image=Cast<UImage>(TravelLoadingWidget->GetWidgetFromName(TEXT("IMG_Background")));
@@ -552,6 +814,25 @@ void UHALNetworkGameInstance::BeginTravelPresentationWithClass(TSubclassOf<UUser
 				.Padding(0).BorderBackgroundColor(HALArcade::Ink())[Content];
 			GetGameViewportClient()->AddViewportWidgetContent(TravelOverlay.ToSharedRef(),1000);
 			if (TravelWidget) { TravelWidget->StartPresentation(); }
+			if (TravelWidget && LoadingClass == RoomToEntryLoadingClass)
+			{
+				auto Intro = MakeUnique<FHALReturnTitlePlayback>();
+				if (Intro->Initialize(*TravelWidget))
+				{
+					TravelMovieSlate = SNew(FHALTravelLoadingSlate, MoveTemp(Intro));
+					const TWeakPtr<FHALTravelLoadingSlate> WeakMovie = TravelMovieSlate;
+					TravelOverlay->RegisterActiveTimer(0.f, FWidgetActiveTimerDelegate::CreateLambda(
+						[WeakMovie](double, float)
+						{
+							const auto Movie = WeakMovie.Pin();
+							if (!Movie) { return EActiveTimerReturnType::Stop; }
+							const double Time = Movie->ReturnTitle->Elapsed();
+							Movie->ReturnTitle->ApplyToViewport(Time);
+							return Time < FHALReturnTitlePlayback::IntroSeconds
+								? EActiveTimerReturnType::Continue : EActiveTimerReturnType::Stop;
+						}));
+				}
+			}
 			return;
 		}
 	}
@@ -582,6 +863,13 @@ void UHALNetworkGameInstance::PrepareLoadingBeforeMap(const FWorldContext& Conte
 void UHALNetworkGameInstance::OnStart()
 {
 	Super::OnStart();
+	if (bRegisteredTravelMovie && FApp::CanEverRender() && RoomToEntryLoadingClass && GetWorld())
+	{
+		if (const auto* TitlePage = CreateWidget<UUserWidget>(this, RoomToEntryLoadingClass))
+		{
+			FHALReturnTitlePlayback::PrimeMaterialDraws(*TitlePage);
+		}
+	}
 	if (!WarmupTravelLoadingPresentation())
 	{
 		// Some startup/PIE paths create the viewport after OnStart. This ticker exists only until that first draw.
@@ -913,7 +1201,7 @@ void UHALNetworkGameInstance::EndTravelPresentation()
 	{ FSlateApplication::Get().GetRenderer()->OnBackBufferReadyToPresent().Remove(MatchSceneDraw->PresentHandle); }
 	LoadingPreviewFinishAt=0.;
 	bTravelFinishRequested=false;
-	if (TravelMovieSlate && GetMoviePlayer())
+	if (TravelMovieSlate && GetMoviePlayer() && (!TravelMovieSlate->ReturnTitle || TravelMovieSlate->ReturnTitle->bReady))
 	{
 		if (GetMoviePlayer()->IsMovieCurrentlyPlaying())
 		{ GetMoviePlayer()->StopMovie(); GetMoviePlayer()->WaitForMovieToFinish(false); }
