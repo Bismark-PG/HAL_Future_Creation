@@ -1,5 +1,6 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 #include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
 #include "../HALPickupPad.h"
 #include "../HALMatchBallLifecycle.h"
 #include "../HALMatchGameState.h"
@@ -248,12 +249,52 @@ bool FHALPickupSupplyMapTest::RunTest(const FString&)
 	TestFalse(TEXT("An unlisted map without an arena gets no drops"),FHALPickupSupplyTestAccess::HasTimer(F.Supply));
 	F.State->SetMatchPhase(EHALMatchPhase::Finished);
 	auto& Extra=GetMutableDefault<UHALPickupSupplySettings>()->ExtraMaps; const auto Saved=Extra;
-	Extra.Add(TSoftObjectPtr<UWorld>(FSoftObjectPath(F.World->GetOutermost()->GetName()+TEXT(".")+F.World->GetName())));
+	ON_SCOPE_EXIT { GetMutableDefault<UHALPickupSupplySettings>()->ExtraMaps=Saved; };
+	FHALPickupExtraMap Entry;
+	Entry.Map=TSoftObjectPtr<UWorld>(FSoftObjectPath(F.World->GetOutermost()->GetName()+TEXT(".")+F.World->GetName()));
+	Extra.Add(Entry);
 	F.State->SetMatchPhase(EHALMatchPhase::Playing);
 	TestTrue(TEXT("A listed map gets drops"),FHALPickupSupplyTestAccess::HasTimer(F.Supply));
 	FHALPickupSupplyTestAccess::Begin(F.Supply);
 	TestEqual(TEXT("Without an arena and without players there is nowhere to land"),F.Items().Num(),0);
-	Extra=Saved;
+	F.State->SetMatchPhase(EHALMatchPhase::Finished);
+
+	// A copy of a match map borrows that map's arena: same floor, thrown from outside the real edge.
+	auto& Arenas=GetMutableDefault<UHALMatchBallSettings>()->Arenas;
+	FHALMatchBallArena Original;
+	Original.MatchMap=TSoftObjectPtr<UWorld>(FSoftObjectPath(TEXT("/Game/Maps/PickupSupplyOriginal.PickupSupplyOriginal")));
+	Original.PrimaryBallClass=TSoftClassPtr<ABasicBallActor>(FSoftObjectPath(TEXT("/Game/Blueprints/Balls/BP_BasicBall.BP_BasicBall_C")));
+	Original.PlayableRadius=ArenaRadius; Arenas.Add(Original);
+	Extra.Last().ArenaOf=Original.MatchMap;
+	F.State->SetMatchPhase(EHALMatchPhase::Playing);
+	FHALPickupSupplyTestAccess::Begin(F.Supply);
+	const auto Items=F.Items();
+	if (TestEqual(TEXT("A borrowed arena takes drops without players"),Items.Num(),1))
+	{
+		TestTrue(TEXT("Lands inside the borrowed arena"),FVector::Dist2D(Items[0]->GetActorLocation(),FVector::ZeroVector)<=ArenaRadius-F.Config->EdgeMargin+1.);
+		TestTrue(TEXT("Thrown from outside the borrowed arena"),FVector::Dist2D(Items[0]->GetDelivery().Origin,FVector::ZeroVector)>=ArenaRadius+F.Config->LaunchOutside-1.);
+	}
+
+	// A fixed side holds for every landing spot, including those on the far side of the arena.
+	Extra.Last().bFixedEntrySide=true; Extra.Last().EntrySideYaw=0.f;
+	bool bFarLanding=false;
+	for (int32 Seed=0;Seed<40;++Seed)
+	{
+		FHALPickupSupplyTestAccess::Seed(F.Supply,Seed);
+		FVector Ground,Launch;
+		if (!TestTrue(TEXT("Fixed side still finds a spot"),FHALPickupSupplyTestAccess::Choose(F.Supply,{},Ground,Launch))) { break; }
+		bFarLanding|=Ground.X<-500.;
+		TestTrue(TEXT("Always thrown from the +X side, within the spread"),
+			FMath::Abs(FMath::RadiansToDegrees(FMath::Atan2(Launch.Y,Launch.X)))<=F.Config->LaunchSpread+.1);
+		TestTrue(TEXT("Still from outside the arena"),Launch.Size2D()>=ArenaRadius+F.Config->LaunchOutside-1.);
+	}
+	TestTrue(TEXT("Some drops cross the arena"),bFarLanding);
+
+	// The shipped pickup test map is such a copy.
+	const auto* Test=Saved.FindByPredicate([](const FHALPickupExtraMap& Each)
+	{ return Each.Map.ToSoftObjectPath().GetLongPackageName()==TEXT("/Game/Maps/PickupTest/PickupTest"); });
+	TestTrue(TEXT("PickupTest borrows a registered arena"),Test && F.PreviousArenas.ContainsByPredicate([Test](const FHALMatchBallArena& Each)
+	{ return Each.IsValid() && Each.MatchMap.ToSoftObjectPath()==Test->ArenaOf.ToSoftObjectPath(); }));
 	return true;
 }
 #endif
