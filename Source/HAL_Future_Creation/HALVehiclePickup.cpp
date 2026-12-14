@@ -4,6 +4,7 @@
 #include "HALGameplayTags.h"
 #include "HALHealthAttributeSet.h"
 #include "HALMovementAttributeSet.h"
+#include "HALPickupPad.h"
 #include "HALImpactReceiverComponent.h"
 #include "HALPickupEffects.h"
 #include "HALPickupProjectionComponent.h"
@@ -14,6 +15,7 @@
 #include "Components/TextRenderComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/Controller.h"
+#include "GameFramework/GameStateBase.h"
 #include "GameFramework/PlayerState.h"
 #include "Kismet/GameplayStatics.h"
 #include "NiagaraFunctionLibrary.h"
@@ -36,6 +38,11 @@ namespace
 		case EHALVehiclePickupKind::ImpactImmunity: return FColor(255, 180, 30);
 		default: return FColor(255, 70, 210);
 		}
+	}
+	double ServerNow(const UWorld* World)
+	{
+		const auto* State = World ? World->GetGameState() : nullptr;
+		return State ? State->GetServerWorldTimeSeconds() : World ? World->GetTimeSeconds() : 0.;
 	}
 	const TCHAR* PickupName(EHALVehiclePickupKind Kind)
 	{
@@ -82,7 +89,9 @@ bool FHALVehiclePickupConfig::IsValid() const
 
 AHALVehiclePickup::AHALVehiclePickup()
 {
-	bReplicates = true; SetReplicateMovement(true); PrimaryActorTick.bCanEverTick = false;
+	bReplicates = true; SetReplicateMovement(true);
+	// Only a supply drop in the air ticks, to move its look along the throw; rules never run on Tick.
+	PrimaryActorTick.bCanEverTick = true; PrimaryActorTick.bStartWithTickEnabled = false;
 	Bounds = CreateDefaultSubobject<USphereComponent>(TEXT("PickupBounds")); SetRootComponent(Bounds);
 	Bounds->SetAbsolute(false, false, true); Bounds->SetWorldScale3D(FVector::OneVector);
 	Bounds->SetSphereRadius(Settings.Radius);
@@ -114,7 +123,7 @@ void AHALVehiclePickup::UpdateAppearance()
 	Projection->SetGroundRadius(Bounds->GetUnscaledSphereRadius());
 	Projection->SetKind(ProjectionKind(Settings.Kind)); Projection->SetProjectionShown(!IsCollected());
 	// Nothing is built where nothing renders or no material is configured; the placeholders stay in that case.
-	const bool bPlaceholder = !IsCollected() && !(bProjectionReplacesPlaceholder && Projection->GetPanel());
+	const bool bPlaceholder = !IsCollected() && !IsInFlight() && !(bProjectionReplacesPlaceholder && Projection->GetPanel());
 	Visual->SetVisibility(bPlaceholder, true); Label->SetVisibility(bPlaceholder, true);
 }
 void AHALVehiclePickup::OnConstruction(const FTransform& Transform) { Super::OnConstruction(Transform); UpdateAppearance(); }
@@ -124,11 +133,61 @@ bool AHALVehiclePickup::ConfigurePickup(const FHALVehiclePickupConfig& Config)
 	if (!HasAuthority() || bReady || HasActorBegunPlay() || !Config.IsValid()) { return false; }
 	Settings = Config; UpdateAppearance(); return true;
 }
+bool AHALVehiclePickup::BeginDelivery(const FVector& Origin, float Seconds, float ArcHeight)
+{
+	if (!HasAuthority() || bReady || HasActorBegunPlay() || Origin.ContainsNaN() || !FMath::IsFinite(Seconds) || Seconds < .05f
+		|| Seconds > 30.f || !FMath::IsFinite(ArcHeight) || ArcHeight < 0.f || ArcHeight > 50000.f) { return false; }
+	Delivery.Origin = Origin; Delivery.Seconds = Seconds; Delivery.ArcHeight = ArcHeight; Delivery.bLanded = false;
+	Delivery.StartedAt = ServerNow(GetWorld());
+	return true;
+}
+FVector AHALVehiclePickup::FlightPoint(const FVector& Origin, const FVector& Landing, float ArcHeight, double Alpha)
+{
+	const double A = FMath::Clamp(Alpha, 0., 1.);
+	// Even sideways speed and a symmetric bump: the same parabola a thrown ball draws.
+	return FMath::Lerp(Origin, Landing, A) + FVector::UpVector * (4. * ArcHeight * A * (1. - A));
+}
+void AHALVehiclePickup::Land()
+{
+	if (!HasAuthority() || !IsInFlight() || IsActorBeingDestroyed()) { return; }
+	Delivery.bLanded = true; OnRep_Delivery(); ForceNetUpdate();
+	if (IsCollected() || !Settings.IsValid()) { return; }
+	// Only now can it be taken: a car already parked on the spot gets it on touchdown.
+	Bounds->SetCollisionEnabled(ECollisionEnabled::QueryOnly); bReady = true; RefreshCandidates();
+}
+void AHALVehiclePickup::OnRep_Delivery()
+{
+	if (GetNetMode() == NM_DedicatedServer) { return; }
+	const bool bFlying = IsInFlight() && !IsCollected();
+	SetActorTickEnabled(bFlying);
+	if (bFlying)
+	{
+		// Shares the supply's sound profile; a phase cue plays once however often this is called.
+		HALSound::Phase(this, EHALMatchSound::SupplyIncoming, Delivery.StartedAt, GetActorLocation(),
+			GetDefault<UHALPickupSupplySettings>()->Supply.LoadSynchronous());
+	}
+	UpdateFlightPresentation(); UpdateAppearance();
+}
+void AHALVehiclePickup::UpdateFlightPresentation()
+{
+	if (GetNetMode() == NM_DedicatedServer) { return; }
+	if (!IsInFlight() || IsCollected()) { Projection->SetIncoming(false); return; }
+	const double Alpha = Delivery.Seconds > 0.f ? FMath::Clamp((ServerNow(GetWorld()) - Delivery.StartedAt) / Delivery.Seconds, 0., 1.) : 1.;
+	const FVector Landing = GetActorLocation();
+	const float StartScale = FMath::Clamp(GetDefault<UHALPickupProjectionSettings>()->LandingRingStartScale, 1.f, 4.f);
+	Projection->SetIncoming(true, FlightPoint(Delivery.Origin, Landing, Delivery.ArcHeight, Alpha) - Landing,
+		FMath::Lerp(StartScale, 1.f, float(Alpha)));
+}
+void AHALVehiclePickup::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	UpdateFlightPresentation();
+}
 void AHALVehiclePickup::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(AHALVehiclePickup, Settings); DOREPLIFETIME(AHALVehiclePickup, Collection);
-	DOREPLIFETIME(AHALVehiclePickup, bDebugDraw);
+	DOREPLIFETIME(AHALVehiclePickup, bDebugDraw); DOREPLIFETIME(AHALVehiclePickup, Delivery);
 }
 void AHALVehiclePickup::BeginPlay()
 {
@@ -139,7 +198,15 @@ void AHALVehiclePickup::BeginPlay()
 		Bounds->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		UE_LOG(LogTemp, Warning, TEXT("%s: invalid pickup configuration; disabled."), *GetNameSafe(this));
 	}
+	else if (IsInFlight())
+	{
+		// Thrown in: nothing can take it before it lands.
+		Bounds->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		GetWorldTimerManager().SetTimer(LandTimer, this, &ThisClass::Land,
+			FMath::Max(.001, Delivery.StartedAt + Delivery.Seconds - ServerNow(GetWorld())));
+	}
 	else { bReady = true; RefreshCandidates(); }
+	OnRep_Delivery();
 #if !UE_BUILD_SHIPPING
 	UpdateDebugTimer();
 #endif
@@ -298,6 +365,6 @@ void AHALVehiclePickup::DrawPickupDebug()
 }
 void AHALVehiclePickup::EndPlay(const EEndPlayReason::Type Reason)
 {
-	GetWorldTimerManager().ClearTimer(RetryTimer); GetWorldTimerManager().ClearTimer(DebugTimer);
+	GetWorldTimerManager().ClearTimer(RetryTimer); GetWorldTimerManager().ClearTimer(DebugTimer); GetWorldTimerManager().ClearTimer(LandTimer);
 	Super::EndPlay(Reason);
 }

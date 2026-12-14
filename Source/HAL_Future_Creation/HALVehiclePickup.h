@@ -34,6 +34,21 @@ struct HAL_FUTURE_CREATION_API FHALVehiclePickupConfig
 	bool IsValid() const;
 };
 
+/** A supply drop's throw into the arena. The Actor already stands on its landing spot; only its look travels. */
+USTRUCT()
+struct FHALPickupDelivery
+{
+	GENERATED_BODY()
+	/** Where the throw starts, world cm. */
+	UPROPERTY() FVector_NetQuantize10 Origin = FVector::ZeroVector;
+	/** Server world seconds at the throw. */
+	UPROPERTY() double StartedAt = 0.;
+	/** Zero for a pickup that was placed or simply spawned: it is on the floor from the start. */
+	UPROPERTY() float Seconds = 0.f;
+	UPROPERTY() float ArcHeight = 0.f;
+	UPROPERTY() bool bLanded = true;
+};
+
 USTRUCT()
 struct FHALPickupCollection
 {
@@ -44,7 +59,8 @@ struct FHALPickupCollection
 	UPROPERTY() float ActualAmount = 0;
 };
 
-/** One-shot, server-authoritative vehicle pickup. No ASC, inventory, respawn or gameplay Tick. */
+/** One-shot, server-authoritative vehicle pickup. No ASC, inventory, respawn or gameplay Tick;
+ * a supply drop ticks for its look only while it is in the air. */
 UCLASS(Blueprintable)
 class HAL_FUTURE_CREATION_API AHALVehiclePickup : public AActor
 {
@@ -55,8 +71,17 @@ public:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+	virtual void Tick(float DeltaSeconds) override;
 	/** C++ spawning only, before BeginPlay; BP class defaults provide the authoring interface. */
 	bool ConfigurePickup(const FHALVehiclePickupConfig& Config);
+	/** C++ spawning only, before BeginPlay, with the Actor on its landing spot: the item is thrown in from Origin
+	 * and lands Seconds later. Until then its landing spot is marked and it cannot be taken. Authority only. */
+	bool BeginDelivery(const FVector& Origin, float Seconds, float ArcHeight);
+	/** Thrown in by the supply and not down yet. */
+	UFUNCTION(BlueprintPure, Category="Pickup") bool IsInFlight() const { return !Delivery.bLanded; }
+	const FHALPickupDelivery& GetDelivery() const { return Delivery; }
+	/** Point of the throw at Alpha (0 throw, 1 landing): straight across, plus an arc ArcHeight high at its middle. */
+	static FVector FlightPoint(const FVector& Origin, const FVector& Landing, float ArcHeight, double Alpha);
 	/** Authority-only transaction; also checks actual chassis overlap. No RPC. */
 	bool TryCollect(ATestVehiclePawn* Vehicle);
 	UFUNCTION(BlueprintPure, Category="Pickup") bool IsCollected() const { return Collection.bCollected; }
@@ -72,6 +97,11 @@ public:
 private:
 	void RefreshCandidates();
 	void UpdateAppearance();
+	/** Authority: the item touches down and opens for collection. */
+	void Land();
+	/** Moves the travelling look along the throw; cosmetic, every machine that renders. */
+	void UpdateFlightPresentation();
+	UFUNCTION() void OnRep_Delivery();
 	void UpdateDebugTimer();
 	void DrawPickupDebug();
 	UFUNCTION() void OnRep_Settings();
@@ -94,7 +124,8 @@ private:
 	/** Optional runtime sphere and accepted-result text; selected sphere is always available in Editor. */
 	UPROPERTY(EditAnywhere, ReplicatedUsing=OnRep_DebugDraw, Category="Pickup|Debug") bool bDebugDraw = false;
 	UPROPERTY(ReplicatedUsing=OnRep_Collection) FHALPickupCollection Collection;
-	FTimerHandle RetryTimer, DebugTimer;
+	UPROPERTY(ReplicatedUsing=OnRep_Delivery) FHALPickupDelivery Delivery;
+	FTimerHandle RetryTimer, DebugTimer, LandTimer;
 	bool bReady = false, bClaimInProgress = false, bFeedbackPlayed = false, bRefreshing = false;
 #if WITH_DEV_AUTOMATION_TESTS
 	friend struct FHALPickupTestAccess;

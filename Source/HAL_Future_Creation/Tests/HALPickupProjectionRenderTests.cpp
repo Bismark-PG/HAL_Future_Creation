@@ -1,7 +1,6 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 #include "Misc/AutomationTest.h"
 #include "../HALPickupProjectionComponent.h"
-#include "../HALPickupPad.h"
 #include "AssetCompilingManager.h"
 #include "MaterialShaderPrecompileMode.h"
 #include "Components/DirectionalLightComponent.h"
@@ -100,19 +99,11 @@ bool FHALPickupProjectionRenderTest::RunTest(const FString&)
 	}
 	TestTrue(TEXT("Burst draws once the pickup is taken"),Difference(Pixels(TEXT("PickupProjection_Burst.bmp")),Hidden) > 1500);
 	for (auto* P : Projections) { P->SetProjectionShown(false); }
-	// The pad itself has no model: a faint floor ring while idle, then the announced pickup's hologram.
-	auto* Pad = W->SpawnActor<AHALPickupPad>(AHALPickupPad::StaticClass(),FTransform(FVector(0,0,0)));
-	if (TestNotNull(TEXT("Pad spawns"),Pad))
-	{
-		const auto PadIdle = Pixels(TEXT("PickupPad_Idle.bmp"));
-		TestTrue(TEXT("Idle pad stays findable"),Difference(PadIdle,Hidden) > 300);
-		Pad->GetPreview()->SetKind(EHALPickupProjectionKind::Energy); Pad->GetPreview()->SetIdle(false);
-		const auto PadClose = Pixels(TEXT("PickupPad_Close.bmp"));
-		TestTrue(TEXT("Announced pad draws its hologram"),Difference(PadClose,PadIdle) > 5000);
-		Aim(FVector(-295,0,1670),FVector::ZeroVector,90);
-		Pixels(TEXT("PickupPad_MatchCamera.bmp"));
-		Pad->Destroy();
-	}
+	// A drop still in the air: its landing ring blinks wide on the floor while the ball is high up the throw.
+	auto* Drop = Projections[1]; Drop->SetProjectionShown(true); Drop->SetIncoming(true,FVector(-600,0,900),1.6f);
+	const auto Incoming = Pixels(TEXT("PickupProjection_Incoming.bmp"));
+	TestTrue(TEXT("Incoming drop marks its landing spot"),Difference(Incoming,Hidden) > 1500);
+	Drop->SetIncoming(false); Drop->SetProjectionShown(false);
 	Aim(FVector(-295,0,1670),FVector::ZeroVector,90);
 	TestTrue(TEXT("Readable from the match camera"),Difference(Match,Pixels(TEXT("PickupProjection_MatchCamera_Hidden.bmp"))) > 800);
 	return true;

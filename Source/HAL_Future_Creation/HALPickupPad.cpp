@@ -1,35 +1,42 @@
 #include "HALPickupPad.h"
 #include "HALGameFlowPermissions.h"
+#include "HALMatchBallLifecycle.h"
 #include "HALMatchGameState.h"
 #include "HALPickupProjectionComponent.h"
+#include "HALSpecialBall.h"
 #include "BasicBallActor.h"
+#include "TestVehiclePawn.h"
 #include "Algo/RandomShuffle.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
-#include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
-#include "Net/UnrealNetwork.h"
 #include "TimerManager.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogHALPickupSupply, Log, All);
 
-namespace { constexpr float PickupRetrySeconds = .25f; }
+namespace
+{
+	constexpr float PickupRetrySeconds = .25f;
+	/** Landing floor may sit this far from the arena's floor height, cm; stands, ramps and holes fall outside it. */
+	constexpr double ArenaFloorTolerance = 60.;
+	constexpr double FallbackFloorTolerance = 150.;
+	bool Between(float Value, float Low, float High) { return FMath::IsFinite(Value) && Value >= Low && Value <= High; }
+}
 
 bool UHALPickupSupplyDefinition::IsValid() const
 {
-	return FMath::IsFinite(FirstDropSeconds) && FirstDropSeconds >= .1f && FirstDropSeconds <= 600.f
-		&& FMath::IsFinite(DropInterval) && DropInterval >= .1f && DropInterval <= 600.f
-		&& FMath::IsFinite(WarningSeconds) && WarningSeconds >= .1f && WarningSeconds <= 20.f
-		&& FMath::IsFinite(BlockedGrace) && BlockedGrace >= 0.f && BlockedGrace <= 10.f
-		&& FMath::IsFinite(SpawnClearance) && SpawnClearance >= 3.f && SpawnClearance <= 50.f
-		&& FMath::IsFinite(PadDiameter) && PadDiameter >= 50.f && PadDiameter <= 800.f
-		&& FMath::IsFinite(PadThickness) && PadThickness >= 1.f && PadThickness <= 10.f;
+	return Between(FirstDropSeconds, .1f, 600.f) && Between(DropInterval, .1f, 600.f) && Between(BlockedGrace, 0.f, 10.f)
+		&& Between(FlightSeconds, .3f, 10.f) && Between(ArcHeight, 100.f, 20000.f) && Between(LaunchOutside, 0.f, 20000.f)
+		&& Between(LaunchHeight, 0.f, 10000.f) && Between(LaunchSpread, 0.f, 80.f)
+		&& CandidateCount >= 1 && CandidateCount <= 128 && Between(CrowdBias, 0.f, 1.f) && Between(CrowdRadius, 100.f, 20000.f)
+		&& Between(MinVehicleDistance, 0.f, 5000.f) && Between(EdgeMargin, 0.f, 5000.f)
+		&& Between(FallbackSearchRadius, 500.f, 20000.f) && Between(SpawnClearance, 3.f, 50.f);
 }
 
 AHALPickupPad::AHALPickupPad()
 {
-	bReplicates = true; bAlwaysRelevant = true; PrimaryActorTick.bCanEverTick = false;
+	PrimaryActorTick.bCanEverTick = false;
 	auto* Anchor = CreateDefaultSubobject<USceneComponent>(TEXT("FloorAnchor"));
 	Anchor->SetMobility(EComponentMobility::Static); SetRootComponent(Anchor);
 	Surface = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("PadSurface")); Surface->SetupAttachment(Anchor);
@@ -39,87 +46,31 @@ AHALPickupPad::AHALPickupPad()
 	Preview->SetPreview(false); Preview->SetIdle(true);
 	SetActorEnableCollision(false);
 }
-bool AHALPickupPad::FitFlat(const FBox& Box, double Diameter, double Thickness, double TopZ, FTransform& OutRelative)
-{
-	const FVector Size = Box.GetSize();
-	if (!Box.IsValid || Size.GetMin() < UE_SMALL_NUMBER) { return false; }
-	const int32 Thin = Size.X <= Size.Y && Size.X <= Size.Z ? 0 : Size.Y <= Size.Z ? 1 : 2;
-	const double Lateral = Diameter / FMath::Max(Size[(Thin+1)%3], Size[(Thin+2)%3]);
-	FVector Scale(Lateral), Axis(FVector::ZeroVector), Face(Box.GetCenter());
-	Scale[Thin] = Thickness > 0 ? Thickness / Size[Thin] : Lateral; Axis[Thin] = 1.; Face[Thin] = Box.Max[Thin];
-	const FQuat FaceUp = FQuat::FindBetweenNormals(Axis, FVector::UpVector);
-	OutRelative = FTransform(FaceUp, FVector::UpVector * TopZ - FaceUp.RotateVector(Scale * Face), Scale);
-	return true;
-}
-void AHALPickupPad::ApplyMesh()
-{
-	const auto* Config = GetDefault<UHALPickupSupplySettings>()->Supply.LoadSynchronous();
-	UStaticMesh* Plate = Config && Config->IsValid() ? Config->PadMesh.Get() : nullptr;
-	// With no plate the pad is ground effects only, standing on the deck finish.
-	double Top = DeckFinishOffset;
-	FTransform Relative;
-	if (Plate && FitFlat(Plate->GetBoundingBox(), Config->PadDiameter, Config->PadThickness, DeckFinishOffset + .2f + Config->PadThickness, Relative))
-	{
-		// The plate lies on its thinnest axis whatever the mesh's own orientation; its top sits just proud of the deck finish.
-		Top = DeckFinishOffset + .2f + Config->PadThickness;
-		if (!Surface->GetRelativeTransform().Equals(Relative)) { Surface->SetRelativeTransform(Relative); }
-	}
-	else { Plate = nullptr; }
-	if (Surface->GetStaticMesh() != Plate) { Surface->SetStaticMesh(Plate); }
-	if (!Preview->GetRelativeLocation().Equals(FVector(0, 0, Top))) { Preview->SetRelativeLocation(FVector(0, 0, Top)); }
-}
-void AHALPickupPad::OnConstruction(const FTransform& Transform) { Super::OnConstruction(Transform); ApplyMesh(); }
 void AHALPickupPad::BeginPlay()
 {
-	Super::BeginPlay(); if (GetNetMode() != NM_DedicatedServer) { ApplyMesh(); } OnRep_Warning();
+	Super::BeginPlay();
+	// A ring where nothing ever drops would mislead players.
+	Preview->SetProjectionShown(false); Surface->SetVisibility(false);
 }
-void AHALPickupPad::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+
+float UHALPickupSupply::CrowdScore(const FVector& Point, TConstArrayView<FVector> Players, float Radius)
 {
-	Super::GetLifetimeReplicatedProps(OutLifetimeProps); DOREPLIFETIME(AHALPickupPad, Warning);
-}
-void AHALPickupPad::SetWarning(bool bVisible, EHALVehiclePickupKind Kind, float Duration)
-{
-	check(HasAuthority()); Warning.bVisible = bVisible; Warning.Kind = Kind;
-	Warning.StartedAt = GetWorld()->GetTimeSeconds(); Warning.Duration = bVisible ? Duration : 0.f;
-	OnRep_Warning(); ForceNetUpdate();
-}
-void AHALPickupPad::OnRep_Warning()
-{
-	if (GetNetMode() == NM_DedicatedServer) { return; }
-	const auto* State = GetWorld()->GetGameState();
-	const double Age = State ? State->GetServerWorldTimeSeconds()-Warning.StartedAt : 0.;
-	if (Warning.bVisible && Warning.Duration>0)
-	{ HALSound::Phase(this,EHALMatchSound::SupplyIncoming,Warning.StartedAt,GetActorLocation(),GetDefault<UHALPickupSupplySettings>()->Supply.LoadSynchronous()); }
-	// Idle shows a faint ring; the announced pickup's hologram blinks there until the item arrives with its own steady one.
-	Preview->SetKind(AHALVehiclePickup::ProjectionKind(Warning.Kind)); Preview->SetPreview(Warning.bVisible); Preview->SetIdle(!Warning.bVisible);
-	// Kept for pad materials that read it: 0 means idle, 1..4 identify item kinds.
-	Surface->SetCustomPrimitiveDataFloat(0, Warning.bVisible ? static_cast<float>(Warning.Kind)+1.f : 0.f);
-	Surface->SetCustomPrimitiveDataFloat(1, GetWorld()->GetTimeSeconds()-FMath::Max(0.,Age));
-	Surface->SetCustomPrimitiveDataFloat(2, Warning.Duration);
-}
-bool AHALPickupPad::FindSpawnCenter(float Radius, float Clearance, FVector& Center) const
-{
-	if (!FMath::IsFinite(Radius) || Radius<=0 || !FMath::IsFinite(Clearance) || Clearance<3) { return false; }
-	const FVector Anchor=GetActorLocation(); const FVector Probe=FVector::UpVector*40.;
-	const FCollisionQueryParams Query(SCENE_QUERY_STAT(HALPickupSupplyPad),false,this); FHitResult Ground;
-	if (!GetWorld()->LineTraceSingleByObjectType(Ground,Anchor+Probe,Anchor-Probe,FCollisionObjectQueryParams(ECC_WorldStatic),Query)
-		|| Ground.ImpactNormal.Z<.9 || FMath::Abs(Ground.ImpactPoint.Z-Anchor.Z)>8.) { return false; }
-	// The pickup's origin goes on the floor; the free-space check stays a sphere resting just above it.
-	Center=Ground.ImpactPoint+FVector::UpVector*DeckFinishOffset;
-	const FVector Space=Ground.ImpactPoint+FVector::UpVector*(Radius+Clearance);
-	if (GetWorld()->OverlapBlockingTestByChannel(Space,FQuat::Identity,ECC_PhysicsBody,FCollisionShape::MakeSphere(Radius+2.f),Query)) { return false; }
-	// Pickups are query-only, so a blocking query alone cannot reserve their interaction volumes.
-	for (TActorIterator<AHALVehiclePickup> It(GetWorld());It;++It)
+	if (!(Radius > 0.f)) { return 0.f; }
+	float Score = 0.f;
+	for (const FVector& Player : Players)
 	{
-		if (!It->IsCollected() && !It->IsActorBeingDestroyed()
-			&& FVector::DistSquared(It->GetActorLocation(),Center)<=FMath::Square(Radius+It->GetPickupConfig().Radius+2.f)) { return false; }
+		const double Fraction = FVector::DistSquared2D(Point, Player) / FMath::Square(double(Radius));
+		if (Fraction < 1.) { Score += float(FMath::Square(1. - Fraction)); }
 	}
-	for (TActorIterator<ABasicBallActor> It(GetWorld());It;++It)
-	{
-		if (!It->IsActorBeingDestroyed() && FVector::DistSquared(It->GetActorLocation(),Space)
-			<=FMath::Square(Radius+It->GetPhysicsRoot()->GetScaledSphereRadius()+2.f)) { return false; }
-	}
-	return true;
+	return Score;
+}
+FVector UHALPickupSupply::LaunchPoint(const FVector& Center, double Radius, const FVector& Landing, double Outside, double Height, double Yaw)
+{
+	FVector Out = (Landing - Center).GetSafeNormal2D();
+	if (Out.IsNearlyZero()) { Out = FVector::ForwardVector; }
+	Out = Out.RotateAngleAxis(Yaw, FVector::UpVector);
+	FVector Point = Center + Out * (Radius + Outside); Point.Z = Center.Z + Height;
+	return Point;
 }
 
 UHALPickupSupply::UHALPickupSupply() { PrimaryComponentTick.bCanEverTick = false; }
@@ -132,33 +83,31 @@ bool UHALPickupSupply::CanSupply() const
 void UHALPickupSupply::ClearSupply()
 {
 	GetWorld()->GetTimerManager().ClearTimer(Timer);
-	if (AnnouncedPad.IsValid()) { AnnouncedPad->SetWarning(false); }
-	AnnouncedPad.Reset();
 	const auto Owned=MoveTemp(SpawnedPickups); SpawnedPickups.Reset();
 	for (const auto& Item:Owned) { if (Item.IsValid()) { Item->Destroy(); } }
-	Pads.Reset(); Bag.Reset(); LastDelivered.Reset(); Settings=nullptr;
-	NextPad=0; WarningDuration=SpawnRadius=0; RetryUntil=0; bRunning=false;
+	Bag.Reset(); LastDelivered.Reset(); Settings=nullptr;
+	SpawnRadius=0; RetryUntil=0; bRunning=false;
 }
 void UHALPickupSupply::SetPlaying(bool bPlaying)
 {
 	if (!GetOwner()->HasAuthority() || (bPlaying && bRunning)) { return; }
 	ClearSupply(); if (!bPlaying) { return; }
-	TArray<AHALPickupPad*> Sorted;
-	for (TActorIterator<AHALPickupPad> It(GetWorld());It;++It) { if (!It->IsActorBeingDestroyed()) { Sorted.Add(*It); } }
-	if (Sorted.IsEmpty()) { return; }
+	const FString Map=UWorld::RemovePIEPrefix(GetWorld()->GetOutermost()->GetName());
+	const bool bArena=GetDefault<UHALMatchBallSettings>()->Arenas.ContainsByPredicate([&Map](const FHALMatchBallArena& Entry)
+	{ return Entry.IsValid() && Entry.MatchMap.ToSoftObjectPath().GetLongPackageName()==Map; });
+	const bool bListed=GetDefault<UHALPickupSupplySettings>()->ExtraMaps.ContainsByPredicate([&Map](const TSoftObjectPtr<UWorld>& Entry)
+	{ return Entry.ToSoftObjectPath().GetLongPackageName()==Map; });
+	if (!bArena && !bListed) { return; }
 	Settings=GetDefault<UHALPickupSupplySettings>()->Supply.LoadSynchronous();
 	if (!Settings || !Settings->IsValid())
-	{ UE_LOG(LogHALPickupSupply,Warning,TEXT("Placed pickup pads have no valid configured supply DA.")); Settings=nullptr; return; }
-	Sorted.Sort([](const AHALPickupPad& A,const AHALPickupPad& B)
-	{ return A.RotationOrder==B.RotationOrder ? A.GetFName().LexicalLess(B.GetFName()) : A.RotationOrder<B.RotationOrder; });
-	for (auto* Pad:Sorted) { Pads.Add(Pad); }
+	{ UE_LOG(LogHALPickupSupply,Warning,TEXT("Map %s takes pickup drops but has no valid configured supply DA."),*Map); Settings=nullptr; return; }
+	Random.Initialize(FMath::Rand());
 	bRunning=true; ScheduleCycle(Settings->FirstDropSeconds);
 }
-void UHALPickupSupply::ScheduleCycle(float Interval,float MissedWarning)
+void UHALPickupSupply::ScheduleCycle(float SecondsToLanding)
 {
 	if (!bRunning || !Settings) { return; }
-	WarningDuration=FMath::Clamp(Settings->WarningSeconds,.1f,Interval);
-	GetWorld()->GetTimerManager().SetTimer(Timer,this,&ThisClass::BeginCycle,FMath::Max(.001f,Interval-WarningDuration+MissedWarning));
+	GetWorld()->GetTimerManager().SetTimer(Timer,this,&ThisClass::BeginCycle,FMath::Max(.001f,SecondsToLanding-Settings->FlightSeconds));
 }
 void UHALPickupSupply::BeginCycle()
 {
@@ -178,52 +127,129 @@ void UHALPickupSupply::BeginCycle()
 		{ Bag.Swap(0,Bag.Num()-1); }
 	}
 	SpawnRadius=Bag.Last()->GetDefaultObject<AHALVehiclePickup>()->GetPickupConfig().Radius;
-	RetryUntil=GetWorld()->GetTimeSeconds()+Settings->BlockedGrace; Announce();
+	RetryUntil=GetWorld()->GetTimeSeconds()+Settings->BlockedGrace; Launch();
 }
-void UHALPickupSupply::Announce()
+void UHALPickupSupply::Launch()
 {
-	if (!CanSupply()) { FinishCycle(); return; }
-	for (int32 Step=0;Step<Pads.Num();++Step)
+	if (!CanSupply() || Bag.IsEmpty()) { if (bRunning && Settings) { ScheduleCycle(Settings->DropInterval); } return; }
+	FVector Ground,From;
+	if (ChooseLanding(LivePlayers(),Ground,From))
 	{
-		const int32 Index=(NextPad+Step)%Pads.Num(); auto* Pad=Pads[Index].Get(); FVector Center;
-		if (!Pad || Pad->IsActorBeingDestroyed() || !Pad->FindSpawnCenter(SpawnRadius,Settings->SpawnClearance,Center)) { continue; }
-		AnnouncedPad=Pad; NextPad=(Index+1)%Pads.Num();
-		Pad->SetWarning(true,Bag.Last()->GetDefaultObject<AHALVehiclePickup>()->GetPickupConfig().Kind,WarningDuration);
-		RetryUntil=GetWorld()->GetTimeSeconds()+WarningDuration+Settings->BlockedGrace;
-		GetWorld()->GetTimerManager().SetTimer(Timer,this,&ThisClass::Deliver,WarningDuration); return;
-	}
-	if (GetWorld()->GetTimeSeconds()<RetryUntil)
-	{ GetWorld()->GetTimerManager().SetTimer(Timer,this,&ThisClass::Announce,PickupRetrySeconds); return; }
-	NextPad=Pads.IsEmpty() ? 0 : (NextPad+1)%Pads.Num();
-	UE_LOG(LogHALPickupSupply,Verbose,TEXT("All pickup sites occupied; skipped without consuming the bag."));
-	ScheduleCycle(Settings->DropInterval,WarningDuration);
-}
-void UHALPickupSupply::Deliver()
-{
-	auto* Pad=AnnouncedPad.Get();
-	if (!CanSupply() || !Pad || Pad->IsActorBeingDestroyed() || Bag.IsEmpty()) { FinishCycle(); return; }
-	FVector Center;
-	if (Pad->FindSpawnCenter(SpawnRadius,Settings->SpawnClearance,Center))
-	{
-		FActorSpawnParameters Spawn; Spawn.SpawnCollisionHandlingOverride=ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-		auto* Item=GetWorld()->SpawnActor<AHALVehiclePickup>(Bag.Last(),Center,FRotator::ZeroRotator,Spawn);
-		if (IsValid(Item))
+		FActorSpawnParameters Spawn; Spawn.SpawnCollisionHandlingOverride=ESpawnActorCollisionHandlingMethod::AlwaysSpawn; Spawn.bDeferConstruction=true;
+		auto* Item=GetWorld()->SpawnActor<AHALVehiclePickup>(Bag.Last(),Ground,FRotator::ZeroRotator,Spawn);
+		if (IsValid(Item) && Item->BeginDelivery(From,Settings->FlightSeconds,Settings->ArcHeight))
 		{
+			Item->FinishSpawning(FTransform(Ground));
 			LastDelivered=Item->GetPickupConfig().Kind; Bag.Pop();
 			SpawnedPickups.RemoveAll([](const auto& Entry) { return !Entry.IsValid(); }); SpawnedPickups.Add(Item);
-			UE_LOG(LogHALPickupSupply,Log,TEXT("Drop %s Kind=%s Pad=%s Center=%s"),*Item->GetName(),
-				*UEnum::GetValueAsString(LastDelivered.GetValue()),*Pad->GetName(),*Center.ToCompactString());
-			FinishCycle(); return;
+			UE_LOG(LogHALPickupSupply,Log,TEXT("Drop %s Kind=%s Landing=%s From=%s"),*Item->GetName(),
+				*UEnum::GetValueAsString(LastDelivered.GetValue()),*Ground.ToCompactString(),*From.ToCompactString());
+			ScheduleCycle(Settings->FlightSeconds+Settings->DropInterval); return;
 		}
+		if (IsValid(Item)) { Item->FinishSpawning(FTransform(Ground)); Item->Destroy(); }
 	}
 	if (GetWorld()->GetTimeSeconds()<RetryUntil)
-	{ GetWorld()->GetTimerManager().SetTimer(Timer,this,&ThisClass::Deliver,PickupRetrySeconds); return; }
-	UE_LOG(LogHALPickupSupply,Verbose,TEXT("Announced pickup site stayed occupied; skipped without changing its location or type.")); FinishCycle();
+	{ GetWorld()->GetTimerManager().SetTimer(Timer,this,&ThisClass::Launch,PickupRetrySeconds); return; }
+	UE_LOG(LogHALPickupSupply,Verbose,TEXT("No free landing spot; skipped without consuming the bag."));
+	ScheduleCycle(Settings->DropInterval);
 }
-void UHALPickupSupply::FinishCycle()
+bool UHALPickupSupply::ResolveArea(TConstArrayView<FVector> Players, FArea& Out) const
 {
-	if (AnnouncedPad.IsValid()) { AnnouncedPad->SetWarning(false); } AnnouncedPad.Reset();
-	if (bRunning && Settings) { ScheduleCycle(Settings->DropInterval); }
+	const FString Map=UWorld::RemovePIEPrefix(GetWorld()->GetOutermost()->GetName());
+	if (const auto* Arena=GetDefault<UHALMatchBallSettings>()->Arenas.FindByPredicate([&Map](const FHALMatchBallArena& Entry)
+		{ return Entry.IsValid() && Entry.MatchMap.ToSoftObjectPath().GetLongPackageName()==Map; }))
+	{
+		Out.Center=Arena->FloorCenter; Out.Radius=Arena->PlayableRadius; Out.FloorZ=Arena->FloorCenter.Z; Out.bArena=true; return true;
+	}
+	// Without an arena entry the floor is wherever the players drive.
+	const FCollisionQueryParams Query(SCENE_QUERY_STAT(HALPickupFloor),false);
+	for (const FVector& Player:Players)
+	{
+		FHitResult Floor;
+		if (GetWorld()->LineTraceSingleByObjectType(Floor,Player,Player-FVector::UpVector*1000.,FCollisionObjectQueryParams(ECC_WorldStatic),Query))
+		{
+			FVector Middle=FVector::ZeroVector; for (const FVector& Each:Players) { Middle+=Each; } Middle/=Players.Num();
+			Out.Center=FVector(Middle.X,Middle.Y,Floor.ImpactPoint.Z); Out.FloorZ=Floor.ImpactPoint.Z;
+			Out.Radius=Settings->FallbackSearchRadius; Out.bArena=false; return true;
+		}
+	}
+	return false;
+}
+bool UHALPickupSupply::FindLanding(const FArea& Area, const FVector& XY, TConstArrayView<FVector> Players, FVector& Ground) const
+{
+	const double Reach=Area.Radius-(Area.bArena ? Settings->EdgeMargin : 0.);
+	if (Reach<=0. || FVector::DistSquared2D(XY,Area.Center)>FMath::Square(Reach)) { return false; }
+	for (const FVector& Player:Players) { if (FVector::DistSquared2D(Player,XY)<FMath::Square(double(Settings->MinVehicleDistance))) { return false; } }
+	// From well above, so a stand or a roof over the spot is found first and rejected by its height.
+	const double Tolerance=Area.bArena ? ArenaFloorTolerance : FallbackFloorTolerance;
+	const FVector Top(XY.X,XY.Y,Area.FloorZ+Settings->ArcHeight), Bottom(XY.X,XY.Y,Area.FloorZ-Tolerance-10.);
+	const FCollisionQueryParams Query(SCENE_QUERY_STAT(HALPickupLanding),false);
+	FHitResult Floor;
+	if (!GetWorld()->LineTraceSingleByObjectType(Floor,Top,Bottom,FCollisionObjectQueryParams(ECC_WorldStatic),Query)
+		|| Floor.bStartPenetrating || Floor.ImpactNormal.Z<.9 || FMath::Abs(Floor.ImpactPoint.Z-Area.FloorZ)>Tolerance) { return false; }
+	const auto* Body=Floor.GetComponent();
+	if (!Body || Body->IsSimulatingPhysics() || Body->GetCollisionResponseToChannel(ECC_PhysicsBody)!=ECR_Block) { return false; }
+	// The pickup's origin goes on the floor; the free-space check is a sphere resting just above it.
+	Ground=Floor.ImpactPoint;
+	const FVector Space=Ground+FVector::UpVector*(SpawnRadius+Settings->SpawnClearance);
+	if (GetWorld()->OverlapBlockingTestByChannel(Space,FQuat::Identity,ECC_PhysicsBody,FCollisionShape::MakeSphere(SpawnRadius+2.f),Query)) { return false; }
+	// Pickups are query-only, so a blocking query alone cannot reserve their interaction volumes, nor those still in the air.
+	for (TActorIterator<AHALVehiclePickup> It(GetWorld());It;++It)
+	{
+		if (!It->IsCollected() && !It->IsActorBeingDestroyed()
+			&& FVector::DistSquared(It->GetActorLocation(),Ground)<=FMath::Square(SpawnRadius+It->GetPickupConfig().Radius+2.f)) { return false; }
+	}
+	for (TActorIterator<ABasicBallActor> It(GetWorld());It;++It)
+	{
+		if (!It->IsActorBeingDestroyed() && FVector::DistSquared(It->GetActorLocation(),Space)
+			<=FMath::Square(SpawnRadius+It->GetPhysicsRoot()->GetScaledSphereRadius()+2.f)) { return false; }
+	}
+	return true;
+}
+TArray<FVector> UHALPickupSupply::LivePlayers() const
+{
+	TArray<FVector> Players;
+	for (TActorIterator<ATestVehiclePawn> It(GetWorld());It;++It)
+	{ if (!It->IsActorBeingDestroyed() && HALSpecialBall::IsLiveOpponent(*It)) { Players.Add(It->GetActorLocation()); } }
+	return Players;
+}
+bool UHALPickupSupply::ChooseLanding(TConstArrayView<FVector> Players, FVector& OutGround, FVector& OutLaunch)
+{
+	FArea Area;
+	if (!ResolveArea(Players,Area)) { return false; }
+	const double Reach=FMath::Max(0.,Area.Radius-(Area.bArena ? Settings->EdgeMargin : 0.));
+	struct FSpot { FVector Ground; float Crowd; };
+	TArray<FSpot> Spots;
+	for (int32 Index=0;Index<Settings->CandidateCount;++Index)
+	{
+		// Odd tries look around a random player so a crowd far from the middle still gets candidates.
+		const bool bNearPlayer=Index%2==1 && !Players.IsEmpty();
+		const FVector Around=bNearPlayer ? Players[Random.RandHelper(Players.Num())] : Area.Center;
+		const double Distance=(bNearPlayer ? Settings->CrowdRadius : Reach)*FMath::Sqrt(Random.GetFraction());
+		const double Angle=Random.FRandRange(0.f,float(UE_TWO_PI));
+		FVector Ground;
+		if (FindLanding(Area,Around+FVector(FMath::Cos(Angle),FMath::Sin(Angle),0.)*Distance,Players,Ground))
+		{ Spots.Add({Ground,CrowdScore(Ground,Players,Settings->CrowdRadius)}); }
+	}
+	if (Spots.IsEmpty()) { return false; }
+	float Most=0.f; for (const auto& Spot:Spots) { Most=FMath::Max(Most,Spot.Crowd); }
+	TArray<double> Weights; double Total=0.;
+	for (const auto& Spot:Spots)
+	{
+		const double Weight=FMath::Lerp(1.,Most>0.f ? FMath::Square(double(Spot.Crowd/Most)) : 1.,double(Settings->CrowdBias));
+		Weights.Add(Weight); Total+=Weight;
+	}
+	int32 Chosen=Spots.Num()-1;
+	if (Total>0.)
+	{
+		double Pick=Random.GetFraction()*Total;
+		for (int32 Index=0;Index<Spots.Num();++Index) { Pick-=Weights[Index]; if (Pick<0.) { Chosen=Index; break; } }
+	}
+	OutGround=Spots[Chosen].Ground;
+	const FVector Center(Area.Center.X,Area.Center.Y,Area.FloorZ);
+	OutLaunch=LaunchPoint(Center,Area.Radius,OutGround,Settings->LaunchOutside,Settings->LaunchHeight,
+		Random.FRandRange(-Settings->LaunchSpread,Settings->LaunchSpread));
+	return true;
 }
 void UHALPickupSupply::EndPlay(EEndPlayReason::Type Reason)
 {

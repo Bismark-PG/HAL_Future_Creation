@@ -8,31 +8,50 @@
 #include "HALVehiclePickup.h"
 #include "HALPickupPad.generated.h"
 
-class UMaterialInterface;
 class UHALPickupProjectionComponent;
-class UStaticMesh;
 class UStaticMeshComponent;
 
-/** Independent item supply clock/pool. Visual defaults are copied from the special-ball supply DA. */
+/** Independent item supply clock/pool. Each drop is thrown in from outside the arena and lands on a random free spot,
+ * preferring spots near groups of players. Also the sound profile of the incoming cue. */
 UCLASS(BlueprintType)
 class HAL_FUTURE_CREATION_API UHALPickupSupplyDefinition : public UHALSoundProfile
 {
 	GENERATED_BODY()
 public:
-	/** Time from entering Playing to first delivery, including its warning. */
+	/** Time from entering Playing to the first landing, including its flight. */
 	UPROPERTY(EditAnywhere, Category="Supply", meta=(ClampMin="0.1", ClampMax="600", Units="s")) float FirstDropSeconds = 15.f;
-	/** One delivery per arena, not one delivery per pad. Includes the next warning. */
+	/** One drop per arena, landing to landing. Includes the next flight. */
 	UPROPERTY(EditAnywhere, Category="Supply", meta=(ClampMin="0.1", ClampMax="600", Units="s")) float DropInterval = 25.f;
-	UPROPERTY(EditAnywhere, Category="Supply", meta=(ClampMin="0.1", ClampMax="20", Units="s")) float WarningSeconds = 1.5f;
+	/** How long a turn keeps looking for a free landing spot before it is skipped without using up the bag. */
 	UPROPERTY(EditAnywhere, Category="Supply", meta=(ClampMin="0", ClampMax="10", Units="s")) float BlockedGrace = 2.f;
 	/** At most one configured class per Kind; each enabled Kind appears once per successful bag. */
 	UPROPERTY(EditAnywhere, Category="Supply") TArray<TSubclassOf<AHALVehiclePickup>> PickupPool;
-	/** Bottom of the interaction sphere above the drive surface, keeping the sphere clear of the floor. */
-	UPROPERTY(EditAnywhere, Category="Placement", meta=(ClampMin="3", ClampMax="50", Units="cm")) float SpawnClearance = 8.f;
-	/** Optional plate. Empty (the project's choice) leaves the pad as ground effects only. */
-	UPROPERTY(EditAnywhere, Category="Appearance") TObjectPtr<UStaticMesh> PadMesh;
-	UPROPERTY(EditAnywhere, Category="Appearance", meta=(ClampMin="50", ClampMax="800", Units="cm")) float PadDiameter = 350.f;
-	UPROPERTY(EditAnywhere, Category="Appearance", meta=(ClampMin="1", ClampMax="10", Units="cm")) float PadThickness = 3.f;
+
+	/** Time in the air. The landing spot is marked for this long and the item cannot be taken until it lands. */
+	UPROPERTY(EditAnywhere, Category="Flight", meta=(ClampMin="0.3", ClampMax="10", Units="s")) float FlightSeconds = 2.f;
+	/** Height of the arc above the straight line from the throw to the landing spot, at its middle. */
+	UPROPERTY(EditAnywhere, Category="Flight", meta=(ClampMin="100", ClampMax="20000", Units="cm")) float ArcHeight = 1800.f;
+	/** The throw starts this far outside the arena's edge, on the side nearest the landing spot. */
+	UPROPERTY(EditAnywhere, Category="Flight", meta=(ClampMin="0", ClampMax="20000", Units="cm")) float LaunchOutside = 1500.f;
+	/** Throw height above the arena floor, roughly the stands. */
+	UPROPERTY(EditAnywhere, Category="Flight", meta=(ClampMin="0", ClampMax="10000", Units="cm")) float LaunchHeight = 900.f;
+	/** Largest sideways turn of the throw away from straight in from the nearest edge, either way. */
+	UPROPERTY(EditAnywhere, Category="Flight", meta=(ClampMin="0", ClampMax="80", Units="deg")) float LaunchSpread = 35.f;
+
+	/** Random spots tried per drop: half anywhere on the floor, half around players. */
+	UPROPERTY(EditAnywhere, Category="Landing", meta=(ClampMin="1", ClampMax="128")) int32 CandidateCount = 24;
+	/** 0 picks among valid spots evenly; 1 weighs each spot by its crowd squared, relative to the most crowded spot tried. */
+	UPROPERTY(EditAnywhere, Category="Landing", meta=(ClampMin="0", ClampMax="1")) float CrowdBias = .8f;
+	/** How far a player still counts toward a spot's crowd. Also the spread of the spots tried around players. */
+	UPROPERTY(EditAnywhere, Category="Landing", meta=(ClampMin="100", ClampMax="20000", Units="cm")) float CrowdRadius = 2500.f;
+	/** A landing spot is never closer than this to a car, so it is not taken the instant it lands. */
+	UPROPERTY(EditAnywhere, Category="Landing", meta=(ClampMin="0", ClampMax="5000", Units="cm")) float MinVehicleDistance = 600.f;
+	/** Kept clear inside the arena's playable edge. */
+	UPROPERTY(EditAnywhere, Category="Landing", meta=(ClampMin="0", ClampMax="5000", Units="cm")) float EdgeMargin = 600.f;
+	/** On maps without a Match Ball arena entry, spots are tried within this distance of the players' middle. */
+	UPROPERTY(EditAnywhere, Category="Landing", meta=(ClampMin="500", ClampMax="20000", Units="cm")) float FallbackSearchRadius = 3000.f;
+	/** Bottom of the free-space sphere above the drive surface, keeping the sphere clear of the floor. */
+	UPROPERTY(EditAnywhere, Category="Landing", meta=(ClampMin="3", ClampMax="50", Units="cm")) float SpawnClearance = 8.f;
 	bool IsValid() const;
 };
 
@@ -42,47 +61,23 @@ class HAL_FUTURE_CREATION_API UHALPickupSupplySettings : public UDeveloperSettin
 	GENERATED_BODY()
 public:
 	UPROPERTY(Config, EditAnywhere, Category="Pickup Supply") TSoftObjectPtr<UHALPickupSupplyDefinition> Supply;
+	/** Drops run on maps with a Match Ball arena entry. Maps listed here get them too, landing around the players. */
+	UPROPERTY(Config, EditAnywhere, Category="Pickup Supply") TArray<TSoftObjectPtr<UWorld>> ExtraMaps;
 };
 
-USTRUCT()
-struct FHALPickupPadWarning
-{
-	GENERATED_BODY()
-	UPROPERTY() bool bVisible = false;
-	UPROPERTY() EHALVehiclePickupKind Kind = EHALVehiclePickupKind::Healing;
-	UPROPERTY() double StartedAt = 0.;
-	UPROPERTY() float Duration = 0.f;
-};
-
-/** Place its root on the driving floor. Shown as ground effects only: a faint ring while idle, the announced pickup's blinking hologram before a drop. */
-UCLASS(Blueprintable)
+/** Retired fixed drop site: drops now land at random arena spots. Kept so maps that still place one keep loading.
+ * Its floor ring shows in the editor only, so it can be found and deleted; it draws nothing in play and nothing reads it. */
+UCLASS(NotPlaceable)
 class HAL_FUTURE_CREATION_API AHALPickupPad : public AActor
 {
 	GENERATED_BODY()
 public:
 	AHALPickupPad();
-	virtual void OnConstruction(const FTransform& Transform) override;
 	virtual void BeginPlay() override;
-	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
-	/** OutCenter is the pickup's origin on the pad's floor. The space check uses a sphere of PickupRadius resting Clearance above it. */
-	bool FindSpawnCenter(float PickupRadius, float Clearance, FVector& OutCenter) const;
-	const FHALPickupPadWarning& GetWarning() const { return Warning; }
-	/** Idle floor ring, and the blinking hologram of the announced pickup; cosmetic. */
 	UHALPickupProjectionComponent* GetPreview() const { return Preview; }
-	/** Lays a mesh flat on its thinnest local axis, the +axis face up at TopZ, its widest side scaled to Diameter.
-	 * Thickness <= 0 keeps the mesh's own proportions. False when the box has no volume. */
-	static bool FitFlat(const FBox& Box, double Diameter, double Thickness, double TopZ, FTransform& OutRelative);
-	UPROPERTY(EditInstanceOnly, Category="Pickup Pad", meta=(ClampMin="0", ClampMax="999")) int32 RotationOrder = 0;
-	/** Artwork only, leaving the root on the collision floor. */
-	UPROPERTY(EditInstanceOnly, Category="Pickup Pad", meta=(ClampMin="0", ClampMax="20", Units="cm")) float DeckFinishOffset = 0.f;
 private:
-	friend class UHALPickupSupply;
-	void SetWarning(bool bVisible, EHALVehiclePickupKind Kind = EHALVehiclePickupKind::Healing, float Duration = 0.f);
-	void ApplyMesh();
-	UFUNCTION() void OnRep_Warning();
 	UPROPERTY(VisibleAnywhere, Category="Pickup Pad") TObjectPtr<UStaticMeshComponent> Surface;
 	UPROPERTY(VisibleAnywhere, Category="Pickup Pad") TObjectPtr<UHALPickupProjectionComponent> Preview;
-	UPROPERTY(ReplicatedUsing=OnRep_Warning) FHALPickupPadWarning Warning;
 };
 
 /** Server-side match GameState component; no gameplay Tick or client spawn requests. */
@@ -94,27 +89,35 @@ public:
 	UHALPickupSupply();
 	void SetPlaying(bool bPlaying);
 	virtual void EndPlay(EEndPlayReason::Type Reason) override;
+	/** How crowded a spot is: each player adds up to 1, fading with distance over Radius. */
+	static float CrowdScore(const FVector& Point, TConstArrayView<FVector> Players, float Radius);
+	/** Throw start for a landing spot: outside the arena edge nearest the spot, turned by Yaw degrees. */
+	static FVector LaunchPoint(const FVector& ArenaCenter, double ArenaRadius, const FVector& Landing, double Outside, double Height, double YawDegrees);
 private:
 #if WITH_DEV_AUTOMATION_TESTS
 	friend struct FHALPickupSupplyTestAccess;
 	friend struct FHALPickupSupplyNetworkAccess;
 #endif
-	void ScheduleCycle(float Interval, float MissedWarning = 0.f);
+	struct FArea { FVector Center = FVector::ZeroVector; double Radius = 0.; double FloorZ = 0.; bool bArena = false; };
+	/** Next landing this many seconds from now; the throw goes up FlightSeconds earlier. */
+	void ScheduleCycle(float SecondsToLanding);
 	void BeginCycle();
-	void Announce();
-	void Deliver();
-	void FinishCycle();
+	void Launch();
 	void ClearSupply();
 	bool CanSupply() const;
+	bool ResolveArea(TConstArrayView<FVector> Players, FArea& Out) const;
+	/** Floor point under XY on the arena deck, or false over a hole, a slope, a stand or an occupied spot. */
+	bool FindLanding(const FArea& Area, const FVector& XY, TConstArrayView<FVector> Players, FVector& OutGround) const;
+	/** Live cars' positions; eliminated and forfeited drivers do not count. */
+	TArray<FVector> LivePlayers() const;
+	bool ChooseLanding(TConstArrayView<FVector> Players, FVector& OutGround, FVector& OutLaunch);
 	UPROPERTY(Transient) TObjectPtr<UHALPickupSupplyDefinition> Settings;
 	UPROPERTY(Transient) TArray<TSubclassOf<AHALVehiclePickup>> Bag;
-	TArray<TWeakObjectPtr<AHALPickupPad>> Pads;
 	TArray<TWeakObjectPtr<AHALVehiclePickup>> SpawnedPickups;
-	TWeakObjectPtr<AHALPickupPad> AnnouncedPad;
 	TOptional<EHALVehiclePickupKind> LastDelivered;
+	FRandomStream Random;
 	FTimerHandle Timer;
 	double RetryUntil = 0.;
-	float WarningDuration = 0.f, SpawnRadius = 0.f;
-	int32 NextPad = 0;
+	float SpawnRadius = 0.f;
 	bool bRunning = false;
 };

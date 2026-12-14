@@ -75,6 +75,8 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category="Pickup Projection|Layout", meta=(ClampMin="0", ClampMax="500", Units="cm")) float BallLift = 183.f;
 	/** Healing frame centre above the floor, world cm. Leaves room for its projection beam. */
 	UPROPERTY(Config, EditAnywhere, Category="Pickup Projection|Layout", meta=(ClampMin="0", ClampMax="500", Units="cm")) float HealLift = 230.f;
+	/** Size of a supply drop's landing ring when the throw starts, relative to its pickup range. It closes in to exactly the range on touchdown. */
+	UPROPERTY(Config, EditAnywhere, Category="Pickup Projection|Layout", meta=(ClampMin="1", ClampMax="4")) float LandingRingStartScale = 1.6f;
 	/** How long the ball takes to burst once the pickup is taken. */
 	UPROPERTY(Config, EditAnywhere, Category="Pickup Projection|Layout", meta=(ClampMin="0.05", ClampMax="2", Units="s")) float BurstSeconds = .4f;
 
@@ -106,6 +108,10 @@ public:
 	/** Idle keeps only a faint neutral ring on the floor: a pad with nothing on it and nothing announced. */
 	UFUNCTION(BlueprintCallable, Category="Pickup Projection") void SetIdle(bool bNewIdle);
 	UFUNCTION(BlueprintPure, Category="Pickup Projection") bool IsIdle() const { return bIdle; }
+	/** A drop is on its way: the ground ring blinks where it will land, closing in by RingScale (1 = its real range),
+	 * while the ball travels BallOffset (world cm) away from its resting place. False settles the ball and the ring. */
+	void SetIncoming(bool bNewIncoming, const FVector& BallOffset = FVector::ZeroVector, float RingScale = 1.f);
+	bool IsIncoming() const { return bIncoming; }
 	/** Ring radius in world cm for this instance, so a pickup's ring is its real pickup range. Zero or less uses the project setting. */
 	void SetGroundRadius(float NewRadiusCm);
 	float GetGroundRadius() const;
@@ -130,6 +136,7 @@ protected:
 private:
 	void Rebuild();
 	void Clear();
+	void ApplyIncoming();
 
 	UPROPERTY(EditAnywhere, Category="Pickup Projection") EHALPickupProjectionKind Kind = EHALPickupProjectionKind::Heal;
 	/** Starting visibility; change it at runtime with SetProjectionShown. */
@@ -137,6 +144,12 @@ private:
 	UPROPERTY(EditAnywhere, Category="Pickup Projection") bool bPreview = false;
 	UPROPERTY(EditAnywhere, Category="Pickup Projection") bool bIdle = false;
 	float GroundRadiusOverride = 0.f;
+	bool bIncoming = false;
+	FVector IncomingOffset = FVector::ZeroVector;
+	float IncomingRingScale = 1.f;
+	/** Resting ball height and ring scale from the last build, relative to this component. */
+	FVector PanelRest = FVector::ZeroVector;
+	FVector GroundRest = FVector::OneVector;
 
 	UPROPERTY(Transient) TObjectPtr<UMaterialBillboardComponent> Panel;
 	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> Ground;

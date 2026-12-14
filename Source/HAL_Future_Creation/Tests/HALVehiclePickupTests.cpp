@@ -107,7 +107,8 @@ bool FHALPickupConfigTest::RunTest(const FString&)
 	C={}; C.Radius=0; TestFalse(TEXT("Zero radius rejected"),C.IsValid());
 	C={}; C.Kind=EHALVehiclePickupKind::Boost; C.AccelerationMultiplier=1; C.SpeedLimitMultiplier=1; TestFalse(TEXT("No-op boost rejected"),C.IsValid());
 	C={}; C.Kind=EHALVehiclePickupKind::ImpactImmunity; C.DurationSeconds=-1; TestFalse(TEXT("Negative duration rejected"),C.IsValid());
-	TestFalse(TEXT("No gameplay Tick"),GetDefault<AHALVehiclePickup>()->PrimaryActorTick.bCanEverTick);
+	// Only a supply drop in the air ticks, for its look; a placed or landed item never does.
+	TestFalse(TEXT("No Tick unless thrown"),GetDefault<AHALVehiclePickup>()->PrimaryActorTick.bStartWithTickEnabled);
 	TestTrue(TEXT("Native item replicates"),GetDefault<AHALVehiclePickup>()->GetIsReplicated());
 	return true;
 }

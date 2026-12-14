@@ -74,6 +74,17 @@ UBT 診斷完整命令（工作目錄 `D:\Unreal Shit\UE_5.8\Engine\Source`，�
 
 完成的靜態檢查：`git diff --check`、BP 建立腳本 Python AST、測試入口 PowerShell AST；對照本機 GameplayEffect.h 確認 `SetDuration(float,bool)` 和 `FGameplayEffectQuery::EffectDefinition` 存在。這些不能代替編譯、BP 編譯或遊戲驗證。
 
+## 補給投放（2026-12-11 起）
+
+`UHALPickupSupply`（比賽 GameState 上的伺服器元件）負責投放，不再使用固定發射點；`AHALPickupPad` 已退役，只保留讓舊地圖能載入，遊戲中不顯示。
+
+- **時間**：首次落地在進入 Playing 後 `FirstDropSeconds`，之後每 `DropInterval` 一次（落地到落地）；道具在落地前 `FlightSeconds` 擲出。道具袋與不重複規則不變。
+- **落點**：每次取樣 `CandidateCount` 個點，一半在場地內均勻分佈，一半在隨機玩家周圍 `CrowdRadius` 內。有效落點必須是接近場地地板高度的平坦靜態地面、在場邊 `EdgeMargin` 以內、距每輛存活車至少 `MinVehicleDistance`，且不與實體阻擋、未拾取道具（包括飛行中的）或球的範圍重疊。每個有效點的擁擠度是周圍玩家各自依距離遞減的貢獻總和；抽選權重為 `lerp(1, (擁擠度/最高擁擠度)², CrowdBias)`。全部無效時在 `BlockedGrace` 內每 0.25 秒重試，仍失敗就跳過本輪、不消耗道具袋。
+- **場地範圍**：取自 `HAL Match Ball` 對該地圖登記的中心與可玩半徑。未登記的地圖只有列在 `HAL Pickup Supply → ExtraMaps` 才會投放，並以玩家中心為圓心、`FallbackSearchRadius` 為半徑找落點。
+- **飛行**：起點在場地中心指向落點方向、場邊外 `LaunchOutside`、地板上 `LaunchHeight`，左右隨機偏 `LaunchSpread`。道具 Actor 一生成就在落點上（`FHALPickupDelivery` 複製起點、開始時間、秒數與弧高），只有表現沿拋物線移動：水平等速、中點比直線高 `ArcHeight`。各端依同步的伺服器時間計算位置；道具只在飛行中開啟 Tick，落地即關閉。
+- **落點提示**：飛行期間地面圈在落點閃爍，從 `LandingRingStartScale` 倍收縮到實際拾取半徑；同時播放 `SupplyIncoming` 音效。
+- **拾取時機**：飛行中拾取範圍關閉碰撞、`TryCollect` 一律拒絕；伺服器計時落地後才開放並立即檢查範圍內的車。回合結束時，補給生成的道具（含飛行中）一併清除。
+
 ## 規則與責任
 
 `AHALVehiclePickup` 是四種道具共用的 C++ Actor，`Settings.Kind` 決定效果，BP 只設定外觀、音效和數值。道具沒有 ASC、背包或重生機制，也沒有 gameplay Tick。

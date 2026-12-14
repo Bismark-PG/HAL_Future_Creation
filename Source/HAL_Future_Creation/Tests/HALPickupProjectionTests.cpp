@@ -32,23 +32,6 @@ bool FHALPickupProjectionTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Panel is sized from the icon"),UHALPickupProjectionComponent::PanelSize(100),FVector2D(150,150));
 	TestEqual(TEXT("Unusable icon size falls back"),UHALPickupProjectionComponent::PanelSize(NAN),FVector2D(525,525));
 
-	// Pad meshes are laid on their thinnest axis, whichever it is, with the +axis face on top at the asked height.
-	const auto Fits = [this](const FBox& Box, double Diameter, double Thickness, double Top, double ExpectedHeight)
-	{
-		FTransform T; if (!TestTrue(TEXT("Mesh with volume fits"),AHALPickupPad::FitFlat(Box,Diameter,Thickness,Top,T))) { return; }
-		const FBox Placed = Box.TransformBy(T); const FVector Size = Placed.GetSize();
-		TestTrue(TEXT("Top face sits at the asked height"),FMath::IsNearlyEqual(Placed.Max.Z,Top,.01));
-		TestTrue(TEXT("Widest side matches the diameter"),FMath::IsNearlyEqual(FMath::Max(Size.X,Size.Y),Diameter,.01));
-		TestTrue(TEXT("Height is the asked thickness or the mesh's own proportion"),FMath::IsNearlyEqual(Size.Z,ExpectedHeight,.01));
-		TestTrue(TEXT("Centred on the pad"),FMath::Abs(Placed.GetCenter().X) < .01 && FMath::Abs(Placed.GetCenter().Y) < .01);
-	};
-	Fits(FBox(FVector(150,-527,-535),FVector(500,527,535)),500,3,3.2,3);      // special-ball casting: X is the thickness
-	Fits(FBox(FVector(-500,-500,-100),FVector(500,500,5)),500,8,8.2,8);       // plate modelled flat: Z is the thickness
-	Fits(FBox(FVector(-113,-1,-113),FVector(113,3,113)),420,0,40,4.*420/226); // upright ring, proportions kept
-	FTransform Casting; AHALPickupPad::FitFlat(FBox(FVector(150,-527,-535),FVector(500,527,535)),500,3,3.2,Casting);
-	TestTrue(TEXT("Casting keeps its original facing"),Casting.GetRotation().Equals(FRotator(90,0,0).Quaternion(),1e-4));
-	FTransform Unused; TestFalse(TEXT("Flat box is rejected"),AHALPickupPad::FitFlat(FBox(FVector(-1,-1,0),FVector(1,1,0)),500,3,3,Unused));
-
 	// The whole point of the palette: no pickup may be mistaken for a player's colour, nor the two categories for each other.
 	const auto* Settings = GetDefault<UHALPickupProjectionSettings>();
 	// A near-neutral colour is told apart by having no hue at all; only one pickup may use that.
@@ -148,14 +131,43 @@ bool FHALPickupProjectionTest::RunTest(const FString& Parameters)
 		if (Shown->GetGround()) { TestTrue(TEXT("Ring is drawn at that range"),FMath::IsNearlyEqual(Shown->GetGround()->Bounds.BoxExtent.X,120.,1.)); }
 		Item->Destroy();
 	}
-	auto* Pad = World->SpawnActor<AHALPickupPad>();
-	if (TestNotNull(TEXT("Pad spawns"),Pad) && TestNotNull(TEXT("Pad has an announcement icon"),Pad->GetPreview()))
+	// A supply drop on its way: the ring stays on the landing spot, wider and blinking, while only the ball travels.
+	auto* Drop = NewObject<UHALPickupProjectionComponent>(Owner); Drop->SetupAttachment(Root); Drop->RegisterComponent();
+	if (FApp::CanEverRender() && Drop->GetPanel() && Drop->GetGround())
 	{
-		const auto* Idle = Pad->GetPreview();
-		TestTrue(TEXT("Idle pad keeps only its floor ring"),Idle->IsIdle() && Idle->IsProjectionShown() && !Idle->IsPreview());
-		TestEqual(TEXT("Pad ring uses the project radius"),Idle->GetGroundRadius(),FMath::Clamp(Settings->GroundRadius,10.f,1000.f));
-		if (Idle->GetPanel()) { TestTrue(TEXT("No hologram on an idle pad"),!Idle->GetPanel()->IsVisible() && Idle->GetGround()->IsVisible()); }
-		TestNull(TEXT("Pad draws no model"),Pad->FindComponentByClass<UStaticMeshComponent>()->GetStaticMesh().Get());
+		// Offsets are world cm whatever the owner's scale.
+		const FVector Rest = Drop->GetPanel()->GetComponentLocation(); const FVector Ring = Drop->GetGround()->GetRelativeScale3D();
+		Drop->SetIncoming(true,FVector(-900,0,1200),1.5f);
+		TestTrue(TEXT("Ball travels by the offset"),Drop->GetPanel()->GetComponentLocation().Equals(Rest+FVector(-900,0,1200),.01));
+		TestTrue(TEXT("Ring stays on the landing spot, wider"),Drop->GetGround()->GetRelativeLocation().Z < 10.
+			&& FMath::IsNearlyEqual(Drop->GetGround()->GetRelativeScale3D().X,Ring.X*1.5,1e-4));
+		Drop->SetKind(EKind::Energy);
+		TestTrue(TEXT("Rebuilding keeps the drop in the air"),Drop->GetPanel()->GetComponentLocation().Equals(Rest+FVector(-900,0,1200),.01));
+		Drop->SetIncoming(false);
+		TestTrue(TEXT("Landing settles ball and ring"),Drop->GetPanel()->GetComponentLocation().Equals(Rest,.01)
+			&& Drop->GetGround()->GetRelativeScale3D().Equals(Ring,1e-4) && !Drop->IsIncoming());
+	}
+	Drop->UnregisterComponent();
+	// A thrown pickup carries its flight with it and keeps nothing on screen but the travelling ball and its landing ring.
+	auto* Thrown = World->SpawnActorDeferred<AHALVehiclePickup>(AHALVehiclePickup::StaticClass(),FTransform(FVector(0,0,500)));
+	TestFalse(TEXT("A bad throw is refused"),Thrown->BeginDelivery(FVector(NAN,0,0),2,1000));
+	TestTrue(TEXT("A throw is accepted before play"),Thrown->BeginDelivery(FVector(-6000,0,900),2,1800));
+	Thrown->FinishSpawning(FTransform(FVector(0,0,500)));
+	TestTrue(TEXT("Thrown pickup starts in the air"),Thrown->IsInFlight());
+	TestFalse(TEXT("No throw after it began play"),Thrown->BeginDelivery(FVector(-6000,0,900),2,1800));
+	if (FApp::CanEverRender() && Thrown->GetProjection()->GetPanel())
+	{
+		TestTrue(TEXT("Landing spot is marked while it flies"),Thrown->GetProjection()->IsIncoming() && Thrown->GetProjection()->GetGround()->IsVisible());
+		TestTrue(TEXT("The ball starts out at the throw"),FVector::Dist(Thrown->GetProjection()->GetPanel()->GetComponentLocation(),FVector(-6000,0,900)) < 400.);
+	}
+	TestTrue(TEXT("Its look follows it only while it flies"),Thrown->IsActorTickEnabled());
+	Thrown->Destroy();
+	// Retired pads keep loading but draw nothing in play.
+	auto* Pad = World->SpawnActor<AHALPickupPad>();
+	if (TestNotNull(TEXT("Retired pad still loads"),Pad) && TestNotNull(TEXT("Pad keeps its editor ring"),Pad->GetPreview()))
+	{
+		TestFalse(TEXT("Retired pad shows nothing in play"),Pad->GetPreview()->IsProjectionShown());
+		if (Pad->GetPreview()->GetGround()) { TestFalse(TEXT("No ring where nothing drops"),Pad->GetPreview()->GetGround()->IsVisible()); }
 	}
 	World->EndPlay(EEndPlayReason::Quit); World->DestroyWorld(false); GEngine->DestroyWorldContext(World);
 	return true;

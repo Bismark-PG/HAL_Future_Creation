@@ -37,7 +37,25 @@ void UHALPickupProjectionComponent::SetKind(EHALPickupProjectionKind NewKind)
 void UHALPickupProjectionComponent::SetPreview(bool bNewPreview)
 {
 	bPreview = bNewPreview;
-	for (UMaterialInstanceDynamic* MID : {PanelMID.Get(), GroundMID.Get()}) { if (MID) { MID->SetScalarParameterValue(TEXT("Blink"), bPreview ? 1.f : 0.f); } }
+	if (PanelMID) { PanelMID->SetScalarParameterValue(TEXT("Blink"), bPreview ? 1.f : 0.f); }
+	if (GroundMID) { GroundMID->SetScalarParameterValue(TEXT("Blink"), bPreview || bIncoming ? 1.f : 0.f); }
+}
+
+void UHALPickupProjectionComponent::SetIncoming(bool bNewIncoming, const FVector& BallOffset, float RingScale)
+{
+	bIncoming = bNewIncoming;
+	IncomingOffset = bIncoming && !BallOffset.ContainsNaN() ? BallOffset : FVector::ZeroVector;
+	IncomingRingScale = bIncoming && FMath::IsFinite(RingScale) ? FMath::Clamp(RingScale, .1f, 4.f) : 1.f;
+	ApplyIncoming();
+}
+
+void UHALPickupProjectionComponent::ApplyIncoming()
+{
+	// Only the ball travels; the ring stays on the landing spot and blinks there as the landing cue.
+	const FVector Scale = GetComponentScale().GetAbs().ComponentMax(FVector(KINDA_SMALL_NUMBER));
+	if (Panel) { Panel->SetRelativeLocation(PanelRest + GetComponentQuat().UnrotateVector(IncomingOffset) / Scale); }
+	if (Ground) { Ground->SetRelativeScale3D(GroundRest * FVector(IncomingRingScale, IncomingRingScale, 1.)); }
+	if (GroundMID) { GroundMID->SetScalarParameterValue(TEXT("Blink"), bPreview || bIncoming ? 1.f : 0.f); }
 }
 
 void UHALPickupProjectionComponent::SetIdle(bool bNewIdle)
@@ -177,7 +195,8 @@ void UHALPickupProjectionComponent::Rebuild()
 		// The engine sprite maps U (our width) to BaseSizeY and V (our height) to BaseSizeX; same as the generator's forecast row.
 		Element.BaseSizeX = Size.Y*.5f; Element.BaseSizeY = Size.X*.5f;
 		Panel->SetElements({Element});
-		Panel->SetRelativeLocation(FVector(0, 0, Lift/Scale.Z));
+		PanelRest = FVector(0, 0, Lift/Scale.Z);
+		Panel->SetRelativeLocation(PanelRest);
 		Dress(Panel);
 		Panel->SetVisibility(bShown && !bIdle);
 	}
@@ -197,7 +216,9 @@ void UHALPickupProjectionComponent::Rebuild()
 		const double Radius = GetGroundRadius();
 		const double MeshRadius = FMath::Max(1., Mesh->GetBounds().BoxExtent.GetMax());
 		Ground->SetRelativeLocation(FVector(0, 0, Settings->GroundLift/Scale.Z));
-		Ground->SetRelativeScale3D(FVector(Radius/MeshRadius/Scale.X, Radius/MeshRadius/Scale.Y, 1.));
+		GroundRest = FVector(Radius/MeshRadius/Scale.X, Radius/MeshRadius/Scale.Y, 1.);
+		Ground->SetRelativeScale3D(GroundRest);
 		Dress(Ground);
 	}
+	ApplyIncoming();
 }
