@@ -127,7 +127,7 @@ void UHALMatchAudio::Shot(const AActor* Source,EHALMatchSound Id,FVector Point,f
 	if (const double* Last = LastShot.Find(Key); Last && Now-*Last < Slot->RetriggerSeconds) { return; }
 	LastShot.Add(Key,Now);
 	bool bForeground=bScreen && (Id==EHALMatchSound::MissileOffscreenWarning || Id==EHALMatchSound::PursuitWarning || Id==EHALMatchSound::PinnedWarning);
-	if (Id==EHALMatchSound::FuseBeat || Id==EHALMatchSound::PunchWindup)
+	if (Id==EHALMatchSound::FuseBeat || Id==EHALMatchSound::PunchWindup || Id==EHALMatchSound::PulseCharge)
 	{
 		const auto* PC=GEngine ? GEngine->GetFirstLocalPlayerController(GetWorld()) : nullptr;
 		const APawn* Listener=PC ? PC->GetPawn() : nullptr;

@@ -15,6 +15,7 @@ tools = u.AssetToolsHelpers.get_asset_tools()
 manifest = json.loads((SOURCE/'Bank.json').read_text())
 LEGACY = {'PursuitSiren','FireSiren','PinSignal','FeverCheer'}
 SKILL_BANK = runpy.run_path(str(ROOT/'Tools/MatchAudio/SkillSounds.py'))
+ARENA = runpy.run_path(str(ROOT/'Tools/MatchAudio/ArenaSounds.py'))
 SKILLS = SKILL_BANK['SKILLS']
 BALLS = {'Explosive':'ExplosiveBurst', 'BlackHole':'BlackHoleSeedHit',
          'Meteor':'MeteorMark MeteorFall MeteorImpact', 'TimedBomb':'BombMount BombTransfer FuseBeat TimedBombBurst',
@@ -111,10 +112,10 @@ def import_bank(entries):
     for name,entry in entries.items():
         wave=asset(BANK+'/SW_'+name)
         wave.set_editor_property('looping',entry['loop'])
-        if name in SKILL_BANK['MASTERS']: wave.set_editor_property('compression_quality',80)
+        if name in SKILL_BANK['MASTERS'] or name in ARENA['MASTERS']: wave.set_editor_property('compression_quality',80)
         if entry['loop']: wave.set_editor_property('virtualization_mode',u.VirtualizationMode.PLAY_WHEN_SILENT)
         # Private warnings and time-critical threat cues keep their voices at high concurrency.
-        if name in ('PursuitWarning','MissileOffscreenWarning','PinnedWarning','FuseBeat','PunchWindup'):
+        if name in ('PursuitWarning','MissileOffscreenWarning','PinnedWarning','FuseBeat','PunchWindup','PulseCharge'):
             wave.set_editor_property('priority',8.)
         waves[name]=wave
         save(wave)
@@ -124,7 +125,8 @@ def import_bank(entries):
           'MissileOffscreenWarning':1.00,'TopContact':.20,'ElectricDischarge':.24,'WaterWall':.30}
     for name,entry in entries.items():
         if name in LEGACY: continue
-        key=getattr(u.HALMatchSound,re.sub(r'(?<!^)(?=[A-Z])','_',name).upper())
+        event=ARENA['SLOT_NAMES'].get(name,name)
+        key=getattr(u.HALMatchSound,re.sub(r'(?<!^)(?=[A-Z])','_',event).upper())
         slot=u.HALMatchSoundSlot()
         slot.set_editor_property('sound',waves[name])
         slot.set_editor_property('volume',entry['volume'])
@@ -137,17 +139,26 @@ def import_bank(entries):
     return waves,slots
 
 
-def configure(skills_only=False):
-    """In skills-only mode preserve non-audio tuning, custom slots, vehicle grants and the level."""
-    entries = {n:manifest[n] for n in sorted(SKILL_BANK['MASTERS'])} if skills_only else manifest
+def configure(skills_only=False, arena_only=False):
+    """Targeted imports leave unrelated profiles, vehicle grants and the level alone."""
+    if skills_only and arena_only: raise ValueError('Choose one targeted bank')
+    subset = SKILL_BANK if skills_only else ARENA if arena_only else None
+    entries = {n:manifest[n] for n in sorted(subset['MASTERS'])} if subset else manifest
     waves,slots = import_bank(entries)
-    def assign(obj,names,changed=False):
-        if skills_only:
+    def assign(obj,names,changed=False,keep_tuning=False):
+        if subset or keep_tuning:
             audio = dict(obj.get_editor_property('audio').items())
             for name in names:
                 key, slot = slots[name]
                 if key in audio:
                     existing = audio[key]
+                    if not skills_only:
+                        # Arena profiles can carry per-map ranges, gains and retrigger tuning.
+                        if existing.get_editor_property('sound') == slot.get_editor_property('sound'): continue
+                        existing.set_editor_property('sound',slot.get_editor_property('sound'))
+                        audio[key] = existing
+                        changed = True
+                        continue
                     if existing.get_editor_property('sound') == slot.get_editor_property('sound') and all(
                         math.isclose(existing.get_editor_property(field), slot.get_editor_property(field), abs_tol=1e-6)
                         for field in ('volume','fade_seconds','retrigger_seconds')
@@ -164,12 +175,21 @@ def configure(skills_only=False):
         obj.set_editor_property('audio',{slots[n][0]:slots[n][1] for n in names})
         save(obj)
     library=lib.load_asset(LIBRARY) if lib.does_asset_exist(LIBRARY) else None
-    if skills_only and library is None: raise RuntimeError(LIBRARY)
+    if subset and library is None: raise RuntimeError(LIBRARY)
     if library is None:
         folder,name=LIBRARY.rsplit('/',1)
         factory=u.DataAssetFactory()
         factory.set_editor_property('data_asset_class',u.HALMatchSoundLibrary)
         library=tools.create_asset(name,folder,u.HALMatchSoundLibrary,factory)
+    if not skills_only:
+        assign(asset(ARENA['PICKUP_PROFILE']),ARENA['PICKUPS'],keep_tuning=True)
+    if arena_only:
+        assign(library,ARENA['COMMON'])
+        assign(asset('/Game/Data/Balls/DA_Arena_SpecialBallSupply'),['SupplyIncoming'])
+        for ball in BALLS:
+            assign(asset('/Game/Data/Balls/DA_Ball_'+ball),['BallArrival'])
+        u.log(f'MATCH_ARENA_AUDIO_AUTHORED {len(waves)} sounds including separate item supply')
+        return
     skill_profiles=[]
     for skill,names in SKILLS.items():
         cfg=asset('/Game/Data/Abilities/DA_Ability_'+skill)
@@ -209,6 +229,7 @@ def configure(skills_only=False):
     library.set_editor_property('skill_profiles',skill_profiles)
     owned={n for names in SKILLS.values() for n in names.split()}
     owned.update(['CrowdLoop','CrowdReaction','FireworkLaunch','FireworkCrackle','SupplyIncoming'])
+    owned.update(ARENA['PICKUPS'])
     assign(library,[n for n in slots if n not in owned])
     grant('10','HookThrow')
     grant('11','SlipperyTrail')
@@ -218,4 +239,5 @@ def configure(skills_only=False):
 
 
 if __name__ == '__main__':
-    configure(skills_only='-skillsonly' in u.SystemLibrary.get_command_line().lower().split())
+    flags = u.SystemLibrary.get_command_line().lower().split()
+    configure(skills_only='-skillsonly' in flags,arena_only='-arenaonly' in flags)

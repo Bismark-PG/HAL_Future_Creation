@@ -382,5 +382,37 @@
   "HookSwing": {
     "loop": false,
     "volume": 0.53
+  },
+  "PulseCharge": {
+    "loop": false,
+    "volume": 0.6
+  },
+  "PulseFire": {
+    "loop": false,
+    "volume": 0.61
+  },
+  "PulseHit": {
+    "loop": false,
+    "volume": 0.77
+  },
+  "PickupWarning": {
+    "loop": false,
+    "volume": 0.59
+  },
+  "PickupHeal": {
+    "loop": false,
+    "volume": 0.48
+  },
+  "PickupEnergy": {
+    "loop": false,
+    "volume": 0.59
+  },
+  "PickupGuard": {
+    "loop": false,
+    "volume": 0.59
+  },
+  "PickupBoost": {
+    "loop": false,
+    "volume": 0.58
   }
 }

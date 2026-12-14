@@ -99,8 +99,8 @@ void AHALEnergyPulse::Present(EHALPulsePhase Phase, float Alpha, double Start)
 	}
 	if (Phase != VisiblePhase)
 	{
-		if (bCharge) { HALSound::Phase(this, EHALMatchSound::PunchWindup, Start, Ring->GetComponentLocation()); }
-		if (bFiring) { HALSound::Phase(this, EHALMatchSound::PunchExtend, Start + T.ChargeSeconds, Ring->GetComponentLocation()); }
+		if (bCharge) { HALSound::Phase(this, EHALMatchSound::PulseCharge, Start, Ring->GetComponentLocation()); }
+		if (bFiring) { HALSound::Phase(this, EHALMatchSound::PulseFire, Start + T.ChargeSeconds, Ring->GetComponentLocation()); }
 	}
 	DrawSparks(Phase, Alpha);
 }

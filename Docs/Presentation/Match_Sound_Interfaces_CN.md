@@ -1,6 +1,6 @@
 # MVP-B 比赛音效接口清单
 
-**2026-12-14 · 第四版驾驶音效**　比赛音库共 104 种用途，含 43 项车辆技能声音。大小车各有一份驾驶音效 DA，十份专属技能 DA 和五份特殊球 DA 可调各自的声音。表内“已有”标记沿用的四个字段。终场哨由结算演出单独管理。 [共用音效 DA](../../Content/Data/Audio/DA_MatchAudio.uasset) · [比赛音源](../../SourceArt/Audio/Match) · [驾驶音源](../../SourceArt/Audio/Driving)
+**2026-12-14 · 第二版场地机关音效**　比赛音库共 112 种用途，含 43 项车辆技能声音。大小车各有一份驾驶音效 DA，十份专属技能 DA 和五份特殊球 DA 可调各自的声音。表内“已有”标记沿用的四个字段。终场哨由结算演出单独管理。 [共用音效 DA](../../Content/Data/Audio/DA_MatchAudio.uasset) · [比赛音源](../../SourceArt/Audio/Match) · [驾驶音源](../../SourceArt/Audio/Driving)
 
 ## 范围和读法
 
@@ -9,11 +9,11 @@
 | 车辆通用驾驶与反馈 | 8 | 3 | 16 |
 | 车辆技能 | 28 | 4 | 43 |
 | 球的通用交互与五种特殊球 | 20 | 8 | 20 |
-| 场地机关 | 20 | 7 | 20 |
+| 场地机关与道具 | 20 | 7 | 28 |
 | 观众与赛事演出 | 5 | 3 | 5 |
-| **合计** | **81** | **25** | **104** |
+| **合计** | **81** | **25** | **112** |
 
-每个英文名代表**一个可独立配置的声音用途**。100 项通过 `Audio` 映射取声，另 4 项沿用原字段。相同用途在两套驾驶音色中只计一次。车辆技能在首轮 28 项之外实装了原选配的冲撞推进、龙卷风消散，并新增 13 项起落、命中和动作反馈。
+按可独立调节的声音用途统计，108 项通过 `Audio` 映射取声，另 4 项沿用原字段。特殊球和道具的投放预警共用事件名，音色在各自 DA 独立配置，计为两项。相同用途在两套驾驶音色中只计一次。车辆技能在首轮 28 项之外实装了原选配的冲撞推进、龙卷风消散，并新增 13 项起落、命中和动作反馈。
 
 表中未特别注明的音效都在动作发生处 **3D 播放**，附近玩家按距离听到。“本人”指指定玩家的本地提示。“全场”指每台参与比赛或观战的客户端各播一次。`Loop` 指持续声音，表内写明挂在哪里、随什么变化、何时收起。
 
@@ -73,21 +73,24 @@
 
 ## 4. 场地机关
 
-正式图有 4 个弹簧拳、1 道电墙、1 处打滑区、1 个黑洞、1 处治疗区、1 根场地效果生成柱、2 个特殊球盘和一对传送门。生成柱还会抽出电场。合计 **9 类**。直接摆放和运行时生成的同类效果用同一套配置。治疗区是独立摆放，生成柱当前只抽油膜、黑洞或电场。 [正式比赛图](../../Content/Maps/MVPB_Match.umap) · [场地效果生成柱](../Combat/Arena_Effect_Generator_CN_v0.1.md)
+当前[正式比赛图](../../Content/Maps/MVPB_Match.umap)有 4 个能量脉冲、2 根陷阱生成柱、4 个特殊球盘和一对传送门。道具从场外抛入，旧道具盘不参与投放。直接摆放和运行时生成的同类效果共用配置。弹簧拳仍保留独立音色。第二版包含下表 28 条音源和球类的 `BallArrival`，合计 29 条。 [场地效果生成柱](../Combat/Arena_Effect_Generator_CN_v0.1.md)
 
-| 机关 | 首轮接口 | 选配接口 | 触发、位置与复用 |
+| 机关 | 已配置接口 | 选配接口 | 触发、位置与复用 |
 |---|---|---|---|
-| 弹簧拳 | `PunchWindup`、`PunchExtend`、`PunchHit` | `PunchRetract` | 底座预警蓄力 → 拳头实际伸出 → 有效打到车才在接触处加重击。空挥仍有出拳声，收拳可带一段机械回弹。持续贴靠不连打。 |
+| 能量脉冲 | `PulseCharge`、`PulseFire`、`PulseHit` | — | 圆环蓄力与发射跟随同一轮的阶段时间。近处蓄力时远端引擎和观众声短暂减弱。Host 确认打中车辆后，由对应脉冲机关单独多播接触点的命中音。 |
+| 弹簧拳 | `PunchWindup`、`PunchExtend`、`PunchHit` | `PunchRetract` | 主机在进入前摇和出拳时起声，客户端按已同步的动作周期在本地播放这两声。实际打到车才在接触处追加重击。持续贴靠不连打。 |
 | 电墙 | `ElectricWallLoop`、`ElectricDischarge` | — | 近处才听有效电幕的底噪。电击判定触发时在车身接触点放电。电场命中共用此声，可覆盖音色。球充电由球型负责。 |
 | 电场球体 | `ElectricFieldOpen`、`ElectricFieldLoop` | `ElectricFieldClose` | 开始扩张时起电弧，持续阶段保留低电流，消散时淡出。实际触车才播一次放电。电场与电墙对车产生弹开、眩晕，受伤提示单独以真实扣血为准。 |
 | 黑洞 | `VortexOpen`、`GravityLoop`、`GravityPulse` | `VortexClose` | 地面张开时起声，持续吸引使用固定在中心的低风压。强拉前从同一循环提起音调，实际强拉加一拍，消散收尾。场地黑洞和黑洞球产生的力场共用。 |
 | 扩散油膜 | `OilSpread`、`SlickContact` | `OilRecede` | 扩散前沿从场心摊开，进油后只在真正受打滑影响的车轮处播一声，随后交给轮胎侧滑。与车辆铺油共享接触音，连续跨油段或重叠区只算一次进入。 |
 | 扩散治疗区 | `HealFieldOpen`、`HealingReceived` | `HealFieldLoop` | 扩散时在场心起声，目标确实恢复 HP 时仅本人听回复。持续治疗合成短句或限频，满血经过仅听区域声。 |
 | 场地效果生成柱 | `ForecastRoll`、`ForecastLock` | `ForecastCountdown` | 滚动音跟看板转速减速，结果定下才在柱上响锁定音。可选倒计时跟剩余预告时间。归零后由实际生成的油膜、黑洞或电场播出场声。 |
-| 特殊球生成盘 | `SupplyIncoming` | — | 只有选中的盘播投放预警，可按待供球型改变音色。取消或换盘时收掉旧提示，实际成功投放由球播到场音。 |
+| 特殊球生成盘 | `SupplyIncoming` | — | 各盘预警使用供球 DA 的 `SW_SupplyIncoming`。成功投放时由球型 DA 播放 `BallArrival`。 |
+| 道具飞入 | `SupplyIncoming` | — | 飞入时在预定落点播放一次道具 DA 的 `SW_PickupWarning`，落地后才可拾取。 |
+| 道具拾取 | `PickupHeal`、`PickupEnergy`、`PickupGuard`、`PickupBoost` | — | 依次对应回血、回能、冲击免疫、加速。确认领取后各端在道具位置播放一次。仅缺少对应条目时回退到蓝图 `PickupSound`，条目留空可静音。 |
 | 双向传送门 | `PortalEnter`、`PortalExit`、`PortalBlocked` | `MembraneTouch` | 同一次成功传送在两门各播一端，黄、蓝方向复用。堵门只在尝试的入口短促反馈。选配贴膜声在开始接触时轻响，贴住期间不会循环触发。携球车辆算一次，独立球、龙卷风和飞镖各按实际穿越一次。 |
 
-**配置建议**　机关共用音色在 `DA_MatchAudio.Audio` 中按事件调整，同类实例复用。球盘预警挂现有供球 DA。Fever 改了生成器的等待时间后，预警跟随新一轮的真实起止。持续音高取决于机关当前动作速度。 [机关资产](../../Content/Blueprints/MapMechanic) · [供球配置](../../Content/Data/Balls/DA_Arena_SpecialBallSupply.uasset) · [传送、贴膜与堵门](../Combat/Arena_Portal_CN.md) · [治疗区](../Combat/Expanding_Healing_Area_CN_v0.1.md)
+**配置建议**　机关共用音色在 `DA_MatchAudio.Audio` 中按事件调整，同类实例复用。投放预警分别调[供球配置](../../Content/Data/Balls/DA_Arena_SpecialBallSupply.uasset)和[道具配置](../../Content/Data/Pickups/DA_Arena_PickupSupply.uasset)的 `Audio`。道具飞入和拾取时都显式传入道具 DA，勿将其加入全局 `SkillProfiles`，以免覆盖特殊球预警。Fever 改变生成器的等待时间后，预警跟随新一轮的实际进度。 [传送门](../Combat/Arena_Portal_CN.md) · [治疗区](../Combat/Expanding_Healing_Area_CN_v0.1.md)
 
 ## 5. 观众、Fever 与烟花
 
@@ -109,10 +112,11 @@
 | `DA_Ability_Car12_Batarang → PinSignal` | `SW_PinSignal` | 挂镖成功后仅施放者听一次 2D 确认音。它和目标车上的金属扎入声有不同听众。 [播放入口](../../Source/HAL_Future_Creation/HALBatarangPresentation.cpp) |
 | `DA_MatchFever → CrowdCheer` | `SW_FeverCheer` | 本地 2D 入场欢呼，依据回合与横幅有效窗口去重，错过横幅窗口的玩家跳过这次欢呼。 [播放入口](../../Source/HAL_Future_Creation/HALRoomComponent.cpp) |
 
-## 技能音源维护
+## 技能与机关音源维护
 
 - 所有技能源文件为 48 kHz、16 位单声道 PCM。9 条循环使用独立音源，起音、接触和结束根据技能阶段触发。技能表在 [SkillSounds.py](../../Tools/MatchAudio/SkillSounds.py)，源文件和初始音量在 [Bank.json](../../SourceArt/Audio/Match/Bank.json) 同目录。日常微调直接编辑对应 DA。
-- [GenerateSounds.py](../../Tools/MatchAudio/GenerateSounds.py) 仅重新合成非技能声音。需要从源文件整批恢复技能时，使用 Unreal Editor Python 运行 [ConfigureMatchAudio.py](../../Tools/MatchAudio/ConfigureMatchAudio.py) 并传入 `-SkillsOnly`。这会用音库初始值重设技能的音量、淡入淡出和限频。省略该参数会执行整套比赛音库和场地配置。
+- [GenerateSounds.py](../../Tools/MatchAudio/GenerateSounds.py) 会保留技能和机关母带。通过 Unreal Editor Python 运行 [ConfigureMatchAudio.py](../../Tools/MatchAudio/ConfigureMatchAudio.py) 时，传入 `-ArenaOnly` 仅导入 [ArenaSounds.py](../../Tools/MatchAudio/ArenaSounds.py) 列出的 29 条单声道音源，保留现有条目的音量、距离、淡入淡出和限频。其中电墙、电场、黑洞和生成柱滚动为循环。
+- 单独传入 `-SkillsOnly` 会用音库初始值恢复整组技能的声音、音量、淡入淡出和限频。两个参数都省略时执行整套比赛音库和场地配置。
 
 ## 配置与联机播放
 

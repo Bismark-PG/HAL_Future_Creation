@@ -318,9 +318,9 @@ void ASpringPunchGimmick::EnterState(ESpringPunchState NewState)
 		StateStartTime = Phase.Motion.StartsAt + Phase.Motion.ExtendSeconds + Phase.Motion.RetractSeconds;
 		Phase.Motion.bValid = false;
 	}
-	if (NewState==ESpringPunchState::Windup || NewState==ESpringPunchState::Extending)
+	if (NewState == ESpringPunchState::Windup || NewState == ESpringPunchState::Extending)
 	{
-		HALSound::Broadcast(this,NewState==ESpringPunchState::Windup ? EHALMatchSound::PunchWindup : EHALMatchSound::PunchExtend,GetActorLocation());
+		HALSound::At(this, NewState == ESpringPunchState::Windup ? EHALMatchSound::PunchWindup : EHALMatchSound::PunchExtend, GetActorLocation());
 	}
 	if (NewState == ESpringPunchState::Extending) { ++Phase.PunchNumber; }
 
@@ -506,8 +506,17 @@ void ASpringPunchGimmick::UpdatePunchVisual()
 
 	if (GetNetMode() == NM_Client && Cycle.bValid)
 	{
-		CurrentState = Cycle.EvaluateState(GetPhaseTime());
-		MovePunchPivot(Cycle.Origin + FVector(Cycle.EvaluateOffset(GetPhaseTime()), 0, 0));
+		const double Now = GetPhaseTime();
+		CurrentState = Cycle.EvaluateState(Now);
+		// Use the replicated cycle for audio too. Synchronized punches need no per-phase network traffic.
+		const bool bWindup = CurrentState == ESpringPunchState::Windup;
+		if (bWindup || CurrentState == ESpringPunchState::Extending)
+		{
+			const double First = Cycle.Motion.StartsAt - (bWindup ? Cycle.WindupSeconds : 0.f);
+			const double Stamp = First + FMath::FloorToDouble((Now - First) / Cycle.Period()) * Cycle.Period();
+			HALSound::Phase(this, bWindup ? EHALMatchSound::PunchWindup : EHALMatchSound::PunchExtend, Stamp, GetActorLocation());
+		}
+		MovePunchPivot(Cycle.Origin + FVector(Cycle.EvaluateOffset(Now), 0, 0));
 		return;
 	}
 	if (GetNetMode() == NM_Client && Phase.Motion.bValid)

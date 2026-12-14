@@ -2,6 +2,7 @@
 #include "HALAbilitySystemComponent.h"
 #include "HALGameFlowPermissions.h"
 #include "HALGameplayTags.h"
+#include "HALMatchAudio.h"
 #include "HALHealthAttributeSet.h"
 #include "HALMovementAttributeSet.h"
 #include "HALPickupPad.h"
@@ -29,6 +30,19 @@ static TAutoConsoleVariable<int32> CVarHALPickupLog(TEXT("hal.PickupLog"), 0,
 
 namespace
 {
+	EHALMatchSound CollectionSound(EHALVehiclePickupKind Kind)
+	{
+		switch (Kind)
+		{
+		case EHALVehiclePickupKind::Healing: return EHALMatchSound::PickupHeal;
+		case EHALVehiclePickupKind::Energy: return EHALMatchSound::PickupEnergy;
+		case EHALVehiclePickupKind::ImpactImmunity: return EHALMatchSound::PickupGuard;
+		case EHALVehiclePickupKind::Boost: return EHALMatchSound::PickupBoost;
+		}
+		checkNoEntry();
+		return EHALMatchSound::PickupHeal;
+	}
+
 	FColor PickupColor(EHALVehiclePickupKind Kind)
 	{
 		switch (Kind)
@@ -334,7 +348,17 @@ void AHALVehiclePickup::OnRep_Collection()
 		if (auto* StatusFX = Collection.Vehicle ? Collection.Vehicle->FindComponentByClass<UHALVehicleStatusFXComponent>() : nullptr)
 		{ StatusFX->PlayTimed(bHeal ? HALGameplayTags::State_Visual_Pickup_Heal : HALGameplayTags::State_Visual_Pickup_Energy, InstantFlashSeconds); }
 	}
-	if (PickupSound) { UGameplayStatics::PlaySoundAtLocation(this, PickupSound, GetActorLocation()); }
+	// Collection already replicates. Play once locally, respecting an intentionally muted slot.
+	const auto* Supply = GetDefault<UHALPickupSupplySettings>()->Supply.LoadSynchronous();
+	const EHALMatchSound Cue = CollectionSound(Settings.Kind);
+	if (Supply && Supply->Audio.Contains(Cue))
+	{
+		HALSound::At(this, Cue, GetActorLocation(), 1.f, Supply);
+	}
+	else if (PickupSound)
+	{
+		UGameplayStatics::PlaySoundAtLocation(this, PickupSound, GetActorLocation());
+	}
 	if (PickupFX) { UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, PickupFX, GetActorLocation()); }
 	ReceiveCollected(Collection.Vehicle, Collection.ActualAmount);
 #if !UE_BUILD_SHIPPING

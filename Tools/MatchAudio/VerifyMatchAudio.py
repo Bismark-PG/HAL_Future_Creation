@@ -21,6 +21,7 @@ LEGACY = {
     "FeverCheer": ("Gameflow/DA_MatchFever", "crowd_cheer"),
 }
 VEHICLES = runpy.run_path(str(ROOT / 'Tools/MatchAudio/SkillSounds.py'))['SKILLS']
+ARENA = runpy.run_path(str(ROOT / 'Tools/MatchAudio/ArenaSounds.py'))
 SKILLS = {
     **{'DA_Ability_' + skill: cues for skill, cues in VEHICLES.items()},
     "DA_MatchFever": "CrowdLoop CrowdReaction FireworkLaunch FireworkCrackle",
@@ -54,6 +55,12 @@ def read_pcm(path):
 def check_wave(directory, name, entry):
     expected = load(ASSETS + "/SW_" + name)
     assert isinstance(expected, ue.SoundWave) and expected.get_editor_property("looping") == entry["loop"], name
+    if name in ARENA["MASTERS"]:
+        assert fields(expected, "compression_quality") == 80, name
+        if entry["loop"]:
+            assert fields(expected, "virtualization_mode") == ue.VirtualizationMode.PLAY_WHEN_SILENT, name
+        if name in ("PulseCharge", "PunchWindup"):
+            assert fields(expected, "priority") >= 8.0, name
     task = ue.AssetExportTask()
     target = directory / (expected.get_name() + ".wav")
     source_file = SOURCE / target.name
@@ -91,7 +98,8 @@ def check_slots(profile, manifest):
     found = set()
     for key, slot in fields(profile, "audio").items():
         name = fields(slot, "sound").get_name().removeprefix("SW_")
-        enum_name = re.sub(r"(?<!^)(?=[A-Z])", "_", name).upper()
+        event = ARENA['SLOT_NAMES'].get(name,name)
+        enum_name = re.sub(r"(?<!^)(?=[A-Z])", "_", event).upper()
         assert key == getattr(ue.HALMatchSound, enum_name), (profile.get_name(), name)
         assert fields(slot, "sound") == load(ASSETS + "/SW_" + name)
         assert fields(slot, "volume") > 0 and fields(slot, "falloff") > 0 and name in manifest
@@ -155,6 +163,10 @@ def main():
         assert fields(load("/Game/Data/" + path), field) == load(ASSETS + "/SW_" + name)
     library = load("/Game/Data/Audio/DA_MatchAudio")
     shared = check_slots(library, manifest)
+    assert set(ARENA['COMMON']) <= shared
+    items = check_slots(load(ARENA['PICKUP_PROFILE']), manifest)
+    assert items == set(ARENA['PICKUPS']) and shared.isdisjoint(items)
+    shared.update(items)
     profiles = list(fields(library, "skill_profiles"))
     assert len(profiles) == len(SKILLS) and {p.get_name() for p in profiles} == set(SKILLS)
     for profile in profiles:
@@ -191,7 +203,7 @@ def main():
     report = dict(waves=results, modern_slots=len(shared), existing_fields=list(LEGACY),
                   stages=stages, infield=[a.get_actor_label() for a in infield], vehicle_grants=vehicles)
     (REPORT / "BankReadback.json").write_text(json.dumps(report, indent=2), encoding="utf8")
-    ue.log(f"MATCH_AUDIO_READBACK passed {len(results)} PCM exports, {len(shared)} slots, four existing fields, {len(vehicles)} vehicle grants, four grandstand and four infield points")
+    ue.log(f"MATCH_AUDIO_READBACK passed {len(results)} PCM exports, {len(shared)} configured sounds including both supply profiles, four existing fields, {len(vehicles)} vehicle grants, four grandstand and four infield points")
 
 
 if __name__ == "__main__":

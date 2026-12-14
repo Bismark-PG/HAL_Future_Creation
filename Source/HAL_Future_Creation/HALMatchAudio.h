@@ -123,6 +123,15 @@ enum class EHALMatchSound : uint8
 	GearShift,
 	ThrottleLift,
 	BrakeRelease,
+
+	// Arena and supply cues. Keep existing serialized IDs stable.
+	PulseCharge,
+	PulseFire,
+	PulseHit,
+	PickupHeal,
+	PickupEnergy,
+	PickupGuard,
+	PickupBoost,
 };
 
 USTRUCT(BlueprintType)

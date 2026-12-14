@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Engine/NetSerialization.h"
 #include "GameFramework/Actor.h"
 #include "HALCombatTypes.h"
 #include "HALEnergyPulse.generated.h"
@@ -114,6 +115,8 @@ private:
 	void SweepPacket(float Front);
 	void BeginShot(int64 Shot);
 	void ResolveVehicle(AActor& Target, UPrimitiveComponent& Body, const FVector& Point);
+	// Keep confirmed contacts off the shared match-sound multicast during simultaneous trap bursts.
+	UFUNCTION(NetMulticast, Unreliable) void MulticastPulseHitSound(FVector_NetQuantize Point);
 	void ConfigureArt(const FHALEnergyPulseTuning& Tuning);
 	void PositionField(const FHALEnergyPulseTuning& Tuning, bool bAtEnd);
 	void Present(EHALPulsePhase Phase, float Alpha, double Start);

@@ -277,6 +277,13 @@ void AHALEnergyPulse::ResolveVehicle(AActor& Target, UPrimitiveComponent& Body, 
 	Request.Hit.ImpactPoint = Point;
 	if (FCombatResolver::ResolveCombatHit(Attack, Request).bHitAccepted)
 	{
-		HALSound::Broadcast(this, EHALMatchSound::PunchHit, Point);
+		MulticastPulseHitSound(Point);
+		// Idle emitters update infrequently. Flush this contact before later vehicles enter the wave.
+		ForceNetUpdate();
 	}
+}
+
+void AHALEnergyPulse::MulticastPulseHitSound_Implementation(FVector_NetQuantize Point)
+{
+	HALSound::At(this, EHALMatchSound::PulseHit, Point);
 }

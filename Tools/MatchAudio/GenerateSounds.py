@@ -1,4 +1,4 @@
-"""Render non-skill sounds at 48 kHz and preserve the authored vehicle masters and their mix."""
+"""Render procedural sounds at 48 kHz and preserve authored skill and arena masters."""
 from pathlib import Path
 import json
 import runpy
@@ -26,7 +26,6 @@ BallDrop click .22 275 .78 .48
 BallLaunch whoosh .33 170 2.05 .63
 BallBounce drum .18 215 .58 .51
 BallHit metal .32 190 .64 .63
-BallArrival chime .78 392 2.00 .55
 BallExpire veil .68 630 .39 .49
 BallCharged arc .42 560 1.75 .60
 ExplosiveBurst blast .90 81 .39 .85
@@ -41,34 +40,13 @@ TimedBombBurst blast .93 102 .38 .82
 MissileMotorLoop jetloop 2.6 330 1.4 .48
 MissileOffscreenWarning radar .36 830 1.22 .83
 MissileImpact blast .68 116 .38 .78
-PunchWindup winch .57 118 1.85 .60
-PunchExtend spring .36 250 .54 .61
-PunchHit drum .42 109 .39 .77
-ElectricWallLoop coil 2.45 168 1.12 .27
-ElectricDischarge arc .33 750 .56 .65
-ElectricFieldOpen arc .72 320 2.15 .57
-ElectricFieldLoop coil 2.75 114 1.70 .32
-VortexOpen suction .89 310 .36 .66
-GravityLoop wind 3.75 186 .70 .42
-GravityPulse drum .60 105 .46 .65
-OilSpread splash .70 396 .56 .52
-SlickContact splash .24 735 .75 .48
-HealFieldOpen chime .78 330 1.50 .51
-HealingReceived chime .37 660 1.25 .48
-ForecastRoll sequencer 2.0 349 1.50 .50
-ForecastLock resolve .41 494 1.50 .58
-SupplyIncoming radar .67 493 1.50 .59
-PortalEnter suction .38 420 .46 .59
-PortalExit whoosh .44 245 2.40 .59
-PortalBlocked latch .23 146 .58 .55
 CrowdLoop crowd 7.2 430 1.0 .22
 CrowdReaction cheer 1.88 520 1.32 .39
 FeverCheer cheer 3.5 610 1.52 .53
 FireworkLaunch spray 1.04 1300 1.50 .65
 FireworkCrackle stars 1.10 3150 .85 .58
 """
-LOOP = {line.split()[0] for line in SCORE.splitlines() if line and
-        (line.split()[0].endswith('Loop') or line.split()[0] in ('PursuitSiren','FireSiren','ForecastRoll'))}
+LOOP = {line.split()[0] for line in SCORE.splitlines() if line and line.split()[0].endswith('Loop')}
 
 
 def band(rng, n, low, high):
@@ -208,8 +186,8 @@ def write_wave(path,y):
 
 def main():
     OUTPUT.mkdir(parents=True,exist_ok=True)
-    # Vehicle skills are hand-authored PCM. Never overwrite these with the old placeholders.
     masters = runpy.run_path(str(ROOT/'Tools/MatchAudio/SkillSounds.py'))['MASTERS']
+    masters |= runpy.run_path(str(ROOT/'Tools/MatchAudio/ArenaSounds.py'))['MASTERS']
     current = json.loads((OUTPUT/'Bank.json').read_text(encoding='utf8'))
     for name in masters:
         if name not in current or not (OUTPUT/('SW_'+name+'.wav')).is_file():
@@ -218,7 +196,7 @@ def main():
     for row in SCORE.splitlines():
         if not row.strip(): continue
         name,kind,dur,f,ratio,volume=row.split()
-        if name in masters: raise ValueError('Cannot synthesize vehicle master '+name)
+        if name in masters: raise ValueError('Cannot synthesize authored master '+name)
         rng=np.random.default_rng(zlib.crc32(name.encode()))
         render=lambda: instrument(kind,name,float(dur),float(f),float(ratio),rng,name in LOOP)
         y=np.column_stack((render(),render())) if kind in ('crowd','cheer') else render()
