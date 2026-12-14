@@ -115,13 +115,20 @@ namespace
 		FAutomationTestBase* Test; double Deadline=FPlatformTime::Seconds()+85, Requested=-1, LastAttempt=-1, Done=-1;
 		bool SawOwn=false,SawOther=false,SawGather=false,SawActive=false,SawOver=false,SawStop=false,SawFX=false;
 		bool HitPlaced=false,SawUp=false,Shot=false,Disarmed=false,bLaneReady=false;
+		int32 LastCount = -1;
+		float LastEnergy = 0.f;
 		TWeakObjectPtr<ABasicBallActor> ProbeBall; TSet<TWeakObjectPtr<AHALTornado>> Walled;
 	public:
 		explicit FTornadoLive(FAutomationTestBase* T):Test(T){}
 		bool Update() override
 		{
 			if(Done>=0) { return FPlatformTime::Seconds()-Done>3; }
-			if(FPlatformTime::Seconds()>Deadline) { Test->AddError(TEXT("Tornado network fixture timed out")); return true; }
+			if(FPlatformTime::Seconds()>Deadline)
+			{
+				Test->AddError(FString::Printf(TEXT("Tornado network fixture timed out: own=%d other=%d count=%d energy=%.1f disarmed=%d"),
+					SawOwn, SawOther, LastCount, LastEnergy, Disarmed));
+				return true;
+			}
 			UWorld* W=nullptr;
 			for(const auto& C:GEngine->GetWorldContexts()) if(auto* Candidate=C.World(); Candidate && Candidate->IsGameWorld()
 				&& (Candidate->GetNetMode()==NM_Client || Candidate->GetNetMode()==NM_ListenServer)) { W=Candidate; break; }
@@ -132,7 +139,9 @@ namespace
 			auto* ASC=V?Cast<UHALAbilitySystemComponent>(V->GetAbilitySystemComponent()):nullptr;
 			auto* Match=W->GetGameState<AHALMatchGameState>(); ATestVehiclePawn* Other=nullptr;
 			for(TActorIterator<ATestVehiclePawn> It(W);It;++It) if(*It!=V && It->GetAbilitySystemComponent()) { Other=*It; break; }
-			if(!V||!ASC||!Match||!Other||!ASC->IsHealthInitialized() || !PrepareTornadoLane(W,2,bLaneReady)) { return false; }
+			// After launch the other car may leave the client's relevancy range. The local
+			// recharge and the two always-relevant tornado actors still need to be observed.
+			if(!V||!ASC||!Match||(!Other && (Host || !SawOther))||!ASC->IsHealthInitialized() || !PrepareTornadoLane(W,2,bLaneReady)) { return false; }
 			if(Host && Match->GetMatchPhase()==EHALMatchPhase::WaitingForPlayers) { PC->HALStartMatch(); }
 			if(Match->GetMatchPhase()!=EHALMatchPhase::Playing) { return false; }
 			const double Now=Match->GetServerWorldTimeSeconds(); int32 Count=0; AHALTornado* Own=nullptr; AHALTornado* Remote=nullptr;
@@ -183,12 +192,17 @@ namespace
 					Shot=true; ASC->ApplyStun(.4f,Other);
 				}
 			}
-			for(TActorIterator<ABasicBallActor> It(W);It;++It) if(It->GetOwner()==V || It->GetOwner()==Other)
+			for(TActorIterator<ABasicBallActor> It(W);It;++It) if(It->GetOwner()==V || (Other && It->GetOwner()==Other))
 			{
 				const auto B=It->GetBallRepState(); Disarmed|=B.State==EBasicBallState::Free && B.StateSequence>=3 && B.LastLauncherPlayerId==INDEX_NONE && !B.AttackSnapshot.AttackId.IsValid();
 			}
-			if(SawOwn&&SawOther&&Count==0 && ASC->GetUltimateEnergyView().bHasEnergy)
+			const auto Energy = ASC->GetUltimateEnergyView();
+			LastCount = Count;
+			LastEnergy = Energy.Energy;
+			if(SawOwn&&SawOther&&Count==0 && Energy.bHasEnergy)
 			{
+				// Keep the listen server alive until the launched client has recharged as well.
+				if(Host && !CastChecked<UHALAbilitySystemComponent>(Other->GetAbilitySystemComponent())->GetUltimateEnergyView().bHasEnergy) { return false; }
 				Test->TestTrue(TEXT("Owner and observer see complete three-stage lifecycle"),SawGather&&SawActive&&SawOver);
 				Test->TestTrue(TEXT("Wall stop replicates while gameplay remains active"),SawStop);
 				Test->TestTrue(TEXT("Attack ball becomes an unattributed Free ball on both ends"),Disarmed);

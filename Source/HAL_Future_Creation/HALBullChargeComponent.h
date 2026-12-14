@@ -53,6 +53,7 @@ private:
 	FHALBullChargeImpactFXEvent MakeImpactFX(const FHALPreparedCombatHit& Hit);
 	UFUNCTION(NetMulticast, Unreliable) void MulticastImpactFX(FHALBullChargeImpactFXEvent Event);
 	UPROPERTY(ReplicatedUsing=OnRep_VisualState) FHALBullChargeVisualState VisualState;
+	bool bChargeAudioActive = false;
 	UPROPERTY(Transient) TObjectPtr<UNiagaraComponent> FrontWindComponent;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> FrontMaterial;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> PressureMaterial;

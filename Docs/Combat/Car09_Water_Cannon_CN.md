@@ -12,11 +12,11 @@ Car09 按一次主技能键便向车头持续喷水。按住油门可顶着后�
 
 从 `main` 提交 `a23530a` 起，测试面板使用的 `BP_FredSkillTestGameMode` 已随工程同步，`Test Vehicle Classes` 包含 `BP_VehiclePawn_Car_09`。更新到该提交的设备可以直接选车试喷。
 
-如果用 `SingleVehicleTest`，在 `BP_VehicleTestGameMode` 的同名数组添加这辆车即可。正式房间读取 `DA_VehicleCatalog_Default`，本次核对到正式目录为 Car01、Car02、Car03。
+如果用 `SingleVehicleTest`，在 `BP_VehicleTestGameMode` 的同名数组添加这辆车即可。正式房间读取 `DA_VehicleCatalog_Default`，可以直接选择 Car09。
 
-| 想调整的手感或表现 | 技能 DA 参数 | 首测值 |
+| 想调整的手感或表现 | 技能 DA 参数 | 调试参考（持续、射程、扇面及声音按 2026-12-13 正式配置） |
 |---|---|---|
-| 持续、射程、水平扇面 | Jet → Duration / Range / Fan Angle | 3 秒 / 800 cm / **总角度** 12° |
+| 持续、射程、水平扇面 | Jet → Duration / Range / Fan Angle | 9 秒 / 1800 cm / **总角度** 40° |
 | 水柱的垂直命中容差、出水口半宽 | Jet → Half Height / Nozzle Radius | 24 cm / 7 cm |
 | 喷口位置与俯角 | Nozzle → Mount Bone / Nozzle Offset / Aim Pitch | Car09 以 `Chassis_jnt` 为基点，偏移 `(211, 0, 95)` cm，分别沿车身前、右、上三轴，喷口朝下 `5°`（填 `-5`） |
 | 对同一辆车的脉冲间隔与伤害 | Hits → Hit Interval / Damage Multiplier | 0.5 秒 / 0.20 倍施法者攻击，命中后沿水流方向推开 |
@@ -30,11 +30,15 @@ Car09 按一次主技能键便向车头持续喷水。按住油门可顶着后�
 | 两种水花的总尺寸 | Water → Splash Size | 34 cm，设 0 可同时关闭空喷和命中水花 |
 | 空喷末端的浪头和水滴 | Water → Free Splash Scale | 1.0 倍，范围 0–3。增大会加宽翻开的浪头，让水滴飞得更远 |
 | 撞车、撞墙时弹开的水花 | Water → Impact Splash Scale | 1.0 倍，范围 0–3。增大会加宽贴着命中面展开的水片，也会放大甩出的水滴 |
-| 消防警报 | Fire Siren → Siren / Siren Volume / Siren Inner Radius / Siren Falloff | 单声道高低双音循环，音量 0.65，内半径 450 cm，再衰减 2700 cm。更换音效时，Sound Wave 需勾选 Looping，Sound Cue 需配置循环 |
+| 消防警报 | Fire Siren → Siren / Siren Volume / Siren Inner Radius / Siren Falloff | A 版间歇高低双音循环，音量 0.38，内半径 450 cm，再衰减 2700 cm。替换时保留循环。 |
+| 开阀和卸压 | Audio → WaterOpen / WaterClose | 0.59 / 0.38。启动成功和自然到时各一次，翻覆暂时断流不会重放。 |
+| 水柱和溅水循环 | Audio → WaterJetLoop / WaterContactLoop | 0.633 / 0.515。水柱随喷口，溅水随主要接触面，溅水淡入淡出 0.052 秒。 |
+| 推动车身 | Audio → WaterHitFirst / WaterHitNext / WaterHitLast | 0.505 / 0.211 / 0.181。服务器确认冲击生效才响。首击较重，持续命中时交替播放后两声，断开一段时间后恢复重音。 |
+| 撞墙 | Audio → WaterWall | 0.403。水柱刚打到墙面时叠加短促水花，持续贴墙不重复，地面不触发墙声。 |
 
 ## 命中和状态
 
-- 每辆车首次暴露立即结算。此后按目标独立计时，离开后再进入沿用上次命中的时间。默认 3 秒持续中单车最多吃到 6 次。车身和普通墙体只遮挡自己覆盖的水束，障碍后方没有暴露部位的车可借此躲避。
+- 每辆车首次暴露立即结算。此后按目标独立计时，离开后再进入沿用上次命中的时间。按 9 秒持续、0.5 秒间隔，单车最多承受 18 次。车身和普通墙体只遮挡自己覆盖的水束，障碍后方没有暴露部位的车可借此躲避。
 - 自由球和已经发射的球被喷中后都会得到新的正式发射攻击记录，发射者为消防车。同一颗球持续留在水柱里只触发一次。自己的持球实际被水柱覆盖时，通过原控球组件解除约束并发射。对手的持球继续归对手，喷到持球车时由其实际承受的冲击档位和脱球门槛决定球权。刚掉的球遵循原有的当帧保护和拾取锁。
 - 车辆稳定着地时可发动。已发动后，眩晕会封住驾驶输入，水柱、命中、后坐和消防警报继续。短暂腾空仍按车头瞄准，严重翻侧或执行自救时暂停水流与后坐，警报和总计时继续。扶正后恢复剩余时间。淘汰、换车、离开或回合结束会收掉本次喷射。
 - 服务器判定扇面的暴露部分、每目标间隔和球权，同时发送各束长度及实际受阻面的接触点和法线。两端按本地画面上的喷口绘制水柱。水边波动，水头分成不同长度的水舌和飞滴。扫过墙角时，被挡的一侧贴着表面溅开，敞开的一侧继续前进。后坐和前进限速通过车辆物理历史传入 Chaos 子步，能随同一帧的眩晕状态回放。

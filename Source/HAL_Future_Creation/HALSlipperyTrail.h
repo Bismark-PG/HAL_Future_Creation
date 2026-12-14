@@ -168,6 +168,7 @@ private:
 	TSet<TWeakObjectPtr<UHALMovementAreaReceiver>> Occupants;
 	bool bLinkNext = false;
 	bool bGameplayEnded = false;
+	bool bEmissionClosed = false;
 	UPROPERTY(ReplicatedUsing=OnRep_Pump) bool bPumpActive = false;
 	UFUNCTION() void OnRep_Pump();
 	virtual void OnRep_Owner() override;

@@ -89,6 +89,7 @@ private:
 	UFUNCTION(NetMulticast, Unreliable) void MulticastContactSpark(FGuid Activation, FVector_NetQuantize Point,
 		FVector_NetQuantizeNormal Direction, FVector_NetQuantizeNormal Normal);
 	UPROPERTY(ReplicatedUsing=OnRep_VisualState) FHALBattleTopVisualState VisualState;
+	bool bSpinAudioActive = false;
 	UPROPERTY(ReplicatedUsing=OnRep_VisualState) FHALBattleTopFXConfig VisualFX;
 	UPROPERTY(Transient) TObjectPtr<UHALBattleTopConfig> Config;
 	TWeakObjectPtr<UHALAbilitySystemComponent> BoundASC;

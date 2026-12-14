@@ -1,6 +1,7 @@
-"""Render the original match sound bank at 48 kHz. Run with Python and NumPy."""
+"""Render non-skill sounds at 48 kHz and preserve the authored vehicle masters and their mix."""
 from pathlib import Path
 import json
+import runpy
 import wave
 import zlib
 import numpy as np
@@ -20,34 +21,6 @@ DamageTaken alert .27 345 .73 .61
 Eliminated resolve 1.12 466 .50 .68
 RecoveryTap click .105 740 1.28 .54
 RecoveryFlip spring .62 185 2.50 .64
-OilLayLoop fluid 2.8 290 .71 .33
-BoostStart whoosh .69 163 3.4 .71
-TopStart spring .58 260 2.64 .65
-TopSpinLoop motor 2.6 135 1.66 .44
-TopContact metal .25 510 .70 .56
-ChargeStart whoosh .83 98 2.85 .75
-RamHit blast .58 87 .42 .82
-TornadoGather suction .88 235 2.12 .67
-TornadoLoop wind 3.4 475 .92 .45
-TornadoLift whoosh .59 290 2.50 .64
-PursuitSiren siren 3.6 444 1.58 .66
-PursuitWarning alert .44 622 1.25 .82
-ArrestClasp latch .42 281 .60 .68
-ShiftJet jet .34 1650 .53 .60
-SmokeVentLoop air 2.8 890 .80 .40
-SmokeObscured veil .56 315 .53 .54
-FireSiren horn 3.2 364 1.33 .65
-WaterJetLoop water 2.65 1180 .84 .46
-WaterContactLoop fluid 2.1 530 1.10 .38
-HookCast cable .47 310 2.5 .63
-HookLatch latch .26 485 .62 .66
-HookThrow whip .45 275 .45 .68
-HookReel winch .58 155 1.69 .56
-DartThrow whip .30 680 .66 .62
-DartPin metal .205 810 .67 .50
-PinSignal chime .29 659 1.5 .57
-PinnedWarning alert .55 532 .78 .83
-DartBurst blast .55 110 .46 .77
 BallCapture chime .21 392 1.50 .48
 BallDrop click .22 275 .78 .48
 BallLaunch whoosh .33 170 2.05 .63
@@ -235,10 +208,17 @@ def write_wave(path,y):
 
 def main():
     OUTPUT.mkdir(parents=True,exist_ok=True)
-    manifest={}
+    # Vehicle skills are hand-authored PCM. Never overwrite these with the old placeholders.
+    masters = runpy.run_path(str(ROOT/'Tools/MatchAudio/SkillSounds.py'))['MASTERS']
+    current = json.loads((OUTPUT/'Bank.json').read_text(encoding='utf8'))
+    for name in masters:
+        if name not in current or not (OUTPUT/('SW_'+name+'.wav')).is_file():
+            raise FileNotFoundError(name)
+    manifest = {name: entry for name, entry in current.items() if name in masters}
     for row in SCORE.splitlines():
         if not row.strip(): continue
         name,kind,dur,f,ratio,volume=row.split()
+        if name in masters: raise ValueError('Cannot synthesize vehicle master '+name)
         rng=np.random.default_rng(zlib.crc32(name.encode()))
         render=lambda: instrument(kind,name,float(dur),float(f),float(ratio),rng,name in LOOP)
         y=np.column_stack((render(),render())) if kind in ('crowd','cheer') else render()
@@ -248,8 +228,10 @@ def main():
         y *= min(1.,.84/max(.001,float(np.max(np.abs(y)))))
         write_wave(OUTPUT/('SW_'+name+'.wav'),y)
         manifest[name] = dict(loop=name in LOOP, volume=float(volume))
-    (OUTPUT/'Bank.json').write_text(json.dumps(manifest,indent=2)+'\n',encoding='utf8')
-    print(f'{len(manifest)} sound waves, {len(LOOP)} sustained voices')
+    ordered = {name:manifest[name] for name in current if name in manifest}
+    ordered.update(manifest)
+    (OUTPUT/'Bank.json').write_text(json.dumps(ordered,indent=2)+'\n',encoding='utf8')
+    print(f'{len(ordered)} sound waves, {sum(v["loop"] for v in ordered.values())} sustained voices')
 
 if __name__ == '__main__':
     main()

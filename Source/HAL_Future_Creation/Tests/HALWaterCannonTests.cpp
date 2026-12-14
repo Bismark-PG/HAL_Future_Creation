@@ -40,6 +40,12 @@ struct FHALWaterCannonTestAccess
 		Move->PublishedMovementStatus.bReady = true;
 	}
 	static FTransform Frame(const AHALWaterCannon& Jet) { return Jet.Frame(false); }
+	static bool WallContact(const AHALWaterCannon& Jet) { return Jet.bTouchingWall; }
+	static int32 ImpactSound(const AHALWaterCannon& Jet, ATestVehiclePawn& Vehicle)
+	{
+		const auto* Pulse = Jet.NextHit.Find(&Vehicle);
+		return Pulse ? Pulse->SoundIndex : 0;
+	}
 	static void HeavyPulse(AHALWaterCannon& Jet, double Age)
 	{
 		auto* Original = Jet.Config.Get();
@@ -97,6 +103,15 @@ bool FHALWaterGameplayTest::RunTest(const FString&)
 	if (!D || !TestEqual(TEXT("One real grant"),D->Abilities.Grants.Num(),1)) { return false; }
 	const auto* Config = Cast<UHALWaterCannonConfig>(D->Abilities.Grants[0].SkillConfig);
 	if (!TestNotNull(TEXT("Single skill DA is bound on the car"),Config)) { return false; }
+	for (const auto Cue : {EHALMatchSound::WaterOpen,EHALMatchSound::WaterClose,EHALMatchSound::WaterWall,
+		EHALMatchSound::WaterHitFirst,EHALMatchSound::WaterHitNext,EHALMatchSound::WaterHitLast,
+		EHALMatchSound::WaterJetLoop,EHALMatchSound::WaterContactLoop})
+	{
+		const auto* Slot = Config->Audio.Find(Cue);
+		const auto* Wave = Slot ? Cast<USoundWave>(Slot->Sound) : nullptr;
+		const bool bContinuous = Cue == EHALMatchSound::WaterJetLoop || Cue == EHALMatchSound::WaterContactLoop;
+		TestTrue(*UEnum::GetValueAsString(Cue), Wave && Wave->IsLooping() == bContinuous);
+	}
 	TestTrue(TEXT("Production rules, flowing water and looping siren are bound"),Config->HasValidRules() && Config->WaterMaterial
 		&& Cast<USoundWave>(Config->Siren) && Config->Siren->IsLooping());
 	const auto Init = UWorld::InitializationValues().AllowAudioPlayback(false).RequiresHitProxies(false).CreatePhysicsScene(true)
@@ -169,6 +184,8 @@ bool FHALWaterGameplayTest::RunTest(const FString&)
 	const float Before = HP->GetCurrentHP(), RearBefore = RearHP->GetCurrentHP();
 	Access::Sample(*Jet,.20);
 	const float First = HP->GetCurrentHP();
+	TestEqual(TEXT("A real push advances only the exposed car's splash"),Access::ImpactSound(*Jet,*B),1);
+	TestEqual(TEXT("Occluded car has no splash"),Access::ImpactSound(*Jet,*C),0);
 	TestTrue(TEXT("First touch damages and applies configured impact"),First < Before
 		&& B->FindComponentByClass<UHALImpactReceiverComponent>()->GetLastImpact().EffectiveTier == Config->ImpactTier);
 	const auto& PulseImpact=B->FindComponentByClass<UHALImpactReceiverComponent>()->GetLastImpact();
@@ -199,6 +216,7 @@ bool FHALWaterGameplayTest::RunTest(const FString&)
 	Box->SetWorldLocation(Aim.TransformPosition(FVector(150,0,0))); Box->RegisterComponent();
 	const float BeforeWall = HP->GetCurrentHP();
 	Access::Sample(*Jet,1.5);
+	TestTrue(TEXT("The first wall contact enables the splash latch"),Access::WallContact(*Jet));
 	TestEqual(TEXT("Wall clips all lanes and prevents damage behind it"),HP->GetCurrentHP(),BeforeWall);
 	TestTrue(TEXT("Visible range agrees with occlusion"),Access::View(*Jet).Reach[8] < 100);
 	TestTrue(TEXT("Foam sits on the near face of the actual blocking wall"),Access::View(*Jet).Contacts.ContainsByPredicate(
@@ -206,6 +224,7 @@ bool FHALWaterGameplayTest::RunTest(const FString&)
 	A->SetActorRotation(FRotator(0,0,180),ETeleportType::TeleportPhysics);
 	Access::Sample(*Jet,2);
 	TestFalse(TEXT("Upside-down car pauses jet"),Access::View(*Jet).bFlowing);
+	TestFalse(TEXT("Interrupted flow clears wall contact"),Access::WallContact(*Jet));
 	A->SetActorRotation(FRotator::ZeroRotator,ETeleportType::TeleportPhysics);
 	Access::Sample(*Jet,2.1);
 	TestTrue(TEXT("Righted car resumes remaining interval"),Access::View(*Jet).bFlowing);

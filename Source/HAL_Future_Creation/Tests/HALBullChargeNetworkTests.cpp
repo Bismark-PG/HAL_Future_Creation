@@ -134,7 +134,9 @@ namespace
 			{
 				bBothActive = true; Activation = Motion.Activation;
 				Test->TestTrue(TEXT("Owner receives impact immunity"), ASC->HasMatchingGameplayTag(HALGameplayTags::State_Combat_ImpactImmune));
-				Test->TestEqual(TEXT("Duplicate requests create one state and one cooldown"), ASC->GetActiveEffects(FGameplayEffectQuery()).Num(), 2);
+				// Recharge now uses the vehicle energy balance, not a separate cooldown effect.
+				Test->TestEqual(TEXT("Duplicate requests create one active charge"), ASC->GetTagCount(HALGameplayTags::State_BullCharge), 1);
+				Test->TestFalse(TEXT("The charge consumes the owner's energy"), ASC->GetUltimateEnergyView().bHasEnergy);
 			}
 			if (bBothActive && bHost && !bStunSent && World->GetTimeSeconds() - RequestedAt > 1)
 			{

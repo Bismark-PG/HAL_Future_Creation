@@ -1,5 +1,6 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
+#include "HALVehicleAbilityTestSupport.h"
 #include "../HALBullChargeAbility.h"
 #include "../HALBullChargeComponent.h"
 #include "../HALVehicleFXTargets.h"
@@ -125,6 +126,10 @@ bool FHALBullChargeFXEventsTest::RunTest(const FString&)
 	TestEqual(TEXT("An RPC preceding persistent activation is held in a bounded queue"), FHALBullChargeFXTestAccess::Pending(*C), 1);
 	FHALBullChargeFXTestAccess::State(*C, Skill, Event.Activation);
 	TestEqual(TEXT("Activation consumes the early event exactly once"), FHALBullChargeFXTestAccess::Count(*C), uint32(1));
+	TestTrue(TEXT("Accepted charge impact has sound"), FHALVehicleAbilityTestAccess::TakeShot(Owner, EHALMatchSound::RamHit));
+	TestTrue(TEXT("Activation starts the charge audio"), FHALVehicleAbilityTestAccess::TakeShot(Owner, EHALMatchSound::ChargeStart));
+	FHALBullChargeFXTestAccess::State(*C, Skill, Event.Activation);
+	TestFalse(TEXT("Refreshing a charge cannot restart it"), FHALVehicleAbilityTestAccess::TakeShot(Owner, EHALMatchSound::ChargeStart));
 	FHALBullChargeFXTestAccess::Receive(*C, Event);
 	TestEqual(TEXT("Duplicate network event cannot flash twice"), FHALBullChargeFXTestAccess::Count(*C), uint32(1));
 	Event.Sequence = 2; Event.ServerTime -= 1;
@@ -135,10 +140,22 @@ bool FHALBullChargeFXEventsTest::RunTest(const FString&)
 	TestEqual(TEXT("A different activation cannot inject a burst"), FHALBullChargeFXTestAccess::Count(*C), uint32(1));
 	FHALBullChargeFXTestAccess::State(*C, nullptr, FGuid());
 	TestFalse(TEXT("Retiring the activation disables cosmetic tick"), C->IsComponentTickEnabled());
+	TestTrue(TEXT("Retiring the activation plays the release"), FHALVehicleAbilityTestAccess::TakeShot(Owner, EHALMatchSound::ChargeStop));
+	FHALBullChargeFXTestAccess::State(*C, nullptr, FGuid());
+	TestFalse(TEXT("Inactive state cannot replay the release"), FHALVehicleAbilityTestAccess::TakeShot(Owner, EHALMatchSound::ChargeStop));
 	TestEqual(TEXT("Retirement clears pending events"), FHALBullChargeFXTestAccess::Pending(*C), 0);
 	Event.Activation = Activation; Event.Sequence = 3;
 	FHALBullChargeFXTestAccess::Receive(*C, Event);
 	TestEqual(TEXT("A late event from the retired activation cannot repopulate the queue"), FHALBullChargeFXTestAccess::Pending(*C), 0);
+	TestFalse(TEXT("Duplicate, stale and retired contacts are silent"), FHALVehicleAbilityTestAccess::TakeShot(Owner, EHALMatchSound::RamHit));
+	Skill->FX.bEnabled = false;
+	Event.Activation = FGuid::NewGuid();
+	FHALBullChargeFXTestAccess::Receive(*C, Event);
+	FHALBullChargeFXTestAccess::State(*C, Skill, Event.Activation);
+	TestTrue(TEXT("Particle opt-out retains the confirmed impact sound"), FHALVehicleAbilityTestAccess::TakeShot(Owner, EHALMatchSound::RamHit));
+	TestEqual(TEXT("Disabled particles stay off"), FHALBullChargeFXTestAccess::Count(*C), uint32(1));
+	FHALBullChargeFXTestAccess::Receive(*C, Event);
+	TestFalse(TEXT("Particle opt-out still rejects duplicate audio"), FHALVehicleAbilityTestAccess::TakeShot(Owner, EHALMatchSound::RamHit));
 	return true;
 }
 #endif

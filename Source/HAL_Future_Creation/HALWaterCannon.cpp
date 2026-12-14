@@ -78,6 +78,7 @@ bool AHALWaterCannon::Start(UHALWaterCannonConfig& Settings, const FVector& Nozz
 	Drive.ForwardLimitScale = Config->ForwardLimitScale;
 	Drive.ReverseLimit = Config->ReverseLimit;
 	Bridge->SetWaterJet(Drive);
+	HALSound::Broadcast(GetOwner(), EHALMatchSound::WaterOpen, Frame(false).GetLocation(), 1.f, nullptr, Config);
 	UE_CLOG(HALAbilities::ShouldLog(),LogHALAbility,Log,TEXT("WaterCannon start owner=%s seconds=%.2f range=%.1f nozzle=%s recoil=%.1f"),
 		*GetNameSafe(GetOwner()),Config->Duration,Config->Range,*LocalNozzle.ToString(),Config->RecoilAcceleration);
 	ForceNetUpdate();
@@ -112,7 +113,13 @@ void AHALWaterCannon::Tick(float DeltaSeconds)
 	const double Now = ServerTime();
 	if (HasAuthority())
 	{
-		if (!OwnerReady() || Now >= StartTime + Config->Duration) { Destroy(); return; }
+		if (!OwnerReady()) { Destroy(); return; }
+		if (Now >= StartTime + Config->Duration)
+		{
+			HALSound::Broadcast(GetOwner(), EHALMatchSound::WaterClose, Frame(false).GetLocation(), 1.f, nullptr, Config);
+			Destroy();
+			return;
+		}
 		SampleJet(Now);
 	}
 	if (!IsActorBeingDestroyed() && IsValid(GetOwner()) && !IsNetMode(NM_DedicatedServer)) { Present(); }
@@ -136,8 +143,11 @@ void AHALWaterCannon::SampleJet(double Now)
 	bool bMuzzleBlocked = false;
 	struct FLaneSurface { const UPrimitiveComponent* Body=nullptr; FVector Point=FVector::ZeroVector, Normal=FVector::ZeroVector; };
 	FLaneSurface Surfaces[LaneCount];
-	const auto AddContact=[&](const FVector& Point,const FVector& Normal,int32 First,int32 Last)
+	TOptional<FVector> WallPoint;
+	const auto AddContact=[&](const FVector& Point,const FVector& Normal,int32 First,int32 Last,bool bScenery)
 	{
+		// A low jet can continuously hit the floor. Only a new wall contact gets a splash.
+		if (bScenery && !WallPoint.IsSet() && FMath::Abs(Normal.Z) < .75) { WallPoint = Point; }
 		auto& C=Sample.Contacts.AddDefaulted_GetRef();
 		C.Point=Aim.InverseTransformPosition(Point);
 		C.Normal=Aim.InverseTransformVectorNoScale(Normal).GetSafeNormal(UE_SMALL_NUMBER,FVector::BackwardVector);
@@ -151,7 +161,7 @@ void AHALWaterCannon::SampleJet(double Now)
 			return BlocksWater(Hit) && !Cast<ATestVehiclePawn>(Hit.GetActor()) && !Cast<ABasicBallActor>(Hit.GetActor());
 		});
 		bMuzzleBlocked=MuzzleHit!=nullptr;
-		if(MuzzleHit) { AddContact(MuzzleHit->ImpactPoint,MuzzleHit->ImpactNormal,LaneCount/2,LaneCount/2); }
+		if(MuzzleHit) { AddContact(MuzzleHit->ImpactPoint,MuzzleHit->ImpactNormal,LaneCount/2,LaneCount/2,true); }
 	}
 	if (Sample.bFlowing) { Sample.Reach.Init(bMuzzleBlocked ? 0 : 255,LaneCount); }
 	const float LaneHalfWidth = LanePoint(1,1).Y / (LaneCount - 1);
@@ -199,13 +209,18 @@ void AHALWaterCannon::SampleJet(double Now)
 				&& FMath::Abs(int32(Sample.Reach[Last+1])-Sample.Reach[Last])<=14
 				&& FVector::DotProduct(Surfaces[Last+1].Normal,Surfaces[First].Normal)>.75) { ++Last; }
 			const auto& Middle=Surfaces[(First+Last)/2];
-			AddContact(Middle.Point,Middle.Normal,First,Last);
+			AddContact(Middle.Point,Middle.Normal,First,Last,!Cast<ATestVehiclePawn>(Middle.Body->GetOwner()));
 			First=Last+1;
 		}
 	}
 	if (Sample.bFlowing && !bMuzzleBlocked) { SampleCrossingBalls(Aim,Sample,TouchedBalls); }
 	else { PreviousBalls.Reset(); }
 	const bool bFlowChanged = Sample.bFlowing != View.bFlowing;
+	if (WallPoint.IsSet() && !bTouchingWall)
+	{
+		HALSound::Broadcast(this, EHALMatchSound::WaterWall, WallPoint.GetValue(), 1.f, nullptr, Config);
+	}
+	bTouchingWall = WallPoint.IsSet();
 	View = MoveTemp(Sample);
 	if (bFlowChanged) { ForceNetUpdate(); }
 	// Capture exposure before any impact can drop a held ball. A drop never becomes a launch in the same sample.
@@ -297,10 +312,12 @@ bool AHALWaterCannon::AuthorizesBallContact(const ABasicBallActor& Ball) const
 }
 void AHALWaterCannon::HitVehicle(ATestVehiclePawn& Target, const FVector& Point, const FVector& Direction, double Now)
 {
-	if (const auto* Next = NextHit.Find(&Target); Next && Now < *Next) { return; }
+	if (const auto* Next = NextHit.Find(&Target); Next && Now < Next->NextTime) { return; }
 	FHALCombatAction Action;
 	if (!Action.Begin(*this,Attack)) { return; }
-	NextHit.Add(&Target, Now + Config->HitInterval);
+	auto& Pulse = NextHit.FindOrAdd(&Target);
+	if (Now > Pulse.NextTime + .5 * Config->HitInterval) { Pulse.SoundIndex = 0; }
+	Pulse.NextTime = Now + Config->HitInterval;
 	FHALCombatHitRequest Request;
 	Request.AttackId = Action.GetSnapshot().AttackId;
 	Request.PulseSequence = Action.GetPulseSequence();
@@ -314,6 +331,14 @@ void AHALWaterCannon::HitVehicle(ATestVehiclePawn& Target, const FVector& Point,
 	Request.Hit.ImpactPoint = Point;
 	Request.Hit.ImpactNormal = -Direction;
 	const auto Result = FCombatResolver::ResolveCombatHit(Action,Request);
+	if (Result.bHitAccepted && Result.bImpactApplied)
+	{
+		// Accent the first push, then alternate the two light splashes until contact breaks.
+		const auto Cue = Pulse.SoundIndex == 0 ? EHALMatchSound::WaterHitFirst :
+			Pulse.SoundIndex == 1 ? EHALMatchSound::WaterHitNext : EHALMatchSound::WaterHitLast;
+		Pulse.SoundIndex = Pulse.SoundIndex == 1 ? 2 : 1;
+		HALSound::Broadcast(this, Cue, Point, 1.f, nullptr, Config);
+	}
 	UE_CLOG(HALAbilities::ShouldLog(),LogHALAbility,Log,TEXT("WaterCannon pulse target=%s hpRemoved=%.1f tier=%d impactApplied=%d outcome=%d pushCmPerSec=%s"),
 		*GetNameSafe(&Target),Result.ActualHPRemoved,int32(Result.ImpactSummary.EffectiveTier),
 		Result.bImpactApplied,int32(Result.ImpactOutcome),*Result.RuleDeltaVelocity.ToCompactString());

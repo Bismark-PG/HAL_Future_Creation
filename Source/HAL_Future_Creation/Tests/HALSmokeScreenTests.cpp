@@ -32,6 +32,7 @@ struct FHALSmokeTestAccess
 	static void Age(AHALSmokeScreen& S,double A) { S.StartTime=HALSmoke::ServerTime(S.GetWorld())-A; }
 	static void Receivers(AHALSmokeScreen& S) { S.UpdateReceivers(); }
 	static void Step(AHALSmokeScreen& S) { S.Update(); }
+	static void RefreshPresentation(AHALSmokeScreen& S) { S.OnRep_Smoke(); }
 	static void Clip(AHALSmokeScreen& S) { for(auto& P:S.Puffs) { S.ClipPuff(P); } }
 };
 
@@ -99,6 +100,9 @@ bool FHALSmokeAuthorityTest::RunTest(const FString&)
 	TestTrue(TEXT("Skill uses normal GAS Primary input"),ASC->TryActivateAbilityInput(HALGameplayTags::Input_Ability_Primary));
 	AHALSmokeScreen* Smoke=nullptr; for(TActorIterator<AHALSmokeScreen> It(W);It;++It) { Smoke=*It; }
 	if(!TestNotNull(TEXT("Authority created smoke field"),Smoke)) { return false; }
+	TestTrue(TEXT("First smoke puff opens the vent"),FHALVehicleAbilityTestAccess::TakeShot(Smoke,EHALMatchSound::SmokeOpen));
+	FHALSmokeTestAccess::RefreshPresentation(*Smoke);
+	TestFalse(TEXT("Puff updates do not reopen the vent"),FHALVehicleAbilityTestAccess::TakeShot(Smoke,EHALMatchSound::SmokeOpen));
 	TestFalse(TEXT("Duplicate cast rejected"),ASC->TryActivateAbilityInput(HALGameplayTags::Input_Ability_Primary));
 	TestEqual(TEXT("Smoke spends exactly 100"), ASC->GetUltimateEnergyView().Energy, 0.f);
 	TestEqual(TEXT("Pickup refills during emission"), ASC->GrantUltimateEnergy(100), 100.f);

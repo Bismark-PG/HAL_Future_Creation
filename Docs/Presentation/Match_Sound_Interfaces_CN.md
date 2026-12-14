@@ -1,19 +1,19 @@
 # MVP-B 比赛音效接口清单
 
-**2026-12-01 · 正式首版**　81 项均已配置。12 台车共用动力与轮胎音色，十份专属技能 DA 和五份特殊球 DA 可调各自的声音。正式比赛开场与 Fever 入场在四段看台前沿播放斜向场内的窄束火花。表内“已有”标记沿用的四个字段。 [共用音效 DA](../../Content/Data/Audio/DA_MatchAudio.uasset) · [81 份声音源文件](../../SourceArt/Audio/Match)
+**2026-12-13 · 车辆技能更新**　比赛音库共 96 项，含 43 项车辆技能声音。12 台车共用动力与轮胎音色，十份专属技能 DA 和五份特殊球 DA 可调各自的声音。表内“已有”标记沿用的四个字段。终场哨由结算演出单独管理。 [共用音效 DA](../../Content/Data/Audio/DA_MatchAudio.uasset) · [声音源文件](../../SourceArt/Audio/Match)
 
 ## 范围和读法
 
-| 配置范围 | 首轮 | 选配 | 正式已配 |
+| 配置范围 | 首轮 | 剩余选配 | 正式已配 |
 |---|---:|---:|---:|
 | 车辆通用驾驶与反馈 | 8 | 5 | 8 |
-| 车辆技能 | 28 | 6 | 28 |
+| 车辆技能 | 28 | 4 | 43 |
 | 球的通用交互与五种特殊球 | 20 | 8 | 20 |
 | 场地机关 | 20 | 7 | 20 |
 | 观众与赛事演出 | 5 | 3 | 5 |
-| **合计** | **81** | **29** | **81** |
+| **合计** | **81** | **27** | **96** |
 
-每个英文名代表**一个可独立配置的声音用途**。同一素材可以覆盖多个接口，一个循环也可以包含起音、持续和收尾。弹簧拳空挥时只响机械出拳，打中车才叠加重击。77 项通过 `Audio` 映射取声，另 4 项沿用原字段并换为新素材。29 项选配留待后续制作。
+每个英文名代表**一个可独立配置的声音用途**。92 项通过 `Audio` 映射取声，另 4 项沿用原字段。车辆技能在首轮 28 项之外实装了原选配的冲撞推进、龙卷风消散，并新增 13 项起落、命中和动作反馈。
 
 表中未特别注明的音效都在动作发生处 **3D 播放**，附近玩家按距离听到。“本人”指指定玩家的本地提示。“全场”指每台参与比赛或观战的客户端各播一次。`Loop` 指持续声音，表内写明挂在哪里、随什么变化、何时收起。
 
@@ -31,23 +31,25 @@
 
 ## 2. 车辆技能
 
-正式目录有 12 台车。正式车型共用 **11 种**主技能。Car01 实际装滑油，Car02 使用通用加速，两车在选车页的技能图标使用车号占位。**Car10 已装钩锁，Car11 已装滑油。** 两车均由当前车型的 `Input.Ability.Primary` 授予专属技能。Car01 与 Car11 共用滑油泵声。核对路径为选车目录 → 车型 Pawn → 车型 Definition 的技能授予 → 必要时读取比赛 PlayerState 的默认技能。 [选车目录](../../Content/Data/Gameflow/DA_VehicleCatalog_Default.uasset) · [车型回能配置](../Combat/Vehicle_Ultimate_Energy_CN.md) · [当前默认技能](../../Content/Blueprints/PlayerState/BP_HALPlayerState.uasset) · [车型与技能图标设计归属](Vehicle_Skill_Icons_CN.md)
+12 台正式车使用 11 种主技能。Car01 与 Car11 共用滑油，Car02 使用通用加速。核对路径为选车目录 → 车型 Pawn → 车型 Definition 的技能授予 → 必要时读取比赛 PlayerState 的默认技能。 [选车目录](../../Content/Data/Gameflow/DA_VehicleCatalog_Default.uasset) · [车型回能配置](../Combat/Vehicle_Ultimate_Energy_CN.md) · [当前默认技能](../../Content/Blueprints/PlayerState/BP_HALPlayerState.uasset)
 
-| 对应车辆与技能 | 首轮接口 | 选配接口 | 发动、实际生效与结束 |
+| 对应车辆与技能 | 正式接口 | 选配接口 | 发动、实际生效与结束 |
 |---|---|---|---|
-| Car01／Car11 · 铺滑油 | `OilLayLoop` | — | 实际开始铺油时在施放车起泵，无法铺设时停，恢复铺设时续播。对手真正进入油面，复用第 4 节的滑油接触和自身轮胎声。同一段连续铺设只开一条泵声。 |
-| Car02 · 通用加速 | `BoostStart` | `BoostLoop` | 加速获准生效时在车上起声。持续推进层随实际加速效果结束淡出。冷却或能量不足时按键不会起声。 |
-| Car03 · 战斗陀螺 | `TopStart`、`TopSpinLoop`、`TopContact` | — | 车体展开、持续自转、技能确实打到对手或有效弹墙。接触按目标或接触段限频，撞车和弹墙可换音色。收势随转速淡出。持球发动或甩出自由球由球播发射声。 |
-| Car04 · 蛮牛冲撞 | `ChargeStart`、`RamHit` | `ChargeDriveLoop` | 冲锋姿态开启时起声。正面撞击通过速度、角度判定才播重音，侧擦用普通碰撞。撞球后若成功发射，由球播发射声。可选推进层随实际推进强度变化，动作结束收起。 |
-| Car05 · 龙卷风 | `TornadoGather`、`TornadoLoop`、`TornadoLift` | `TornadoEnd` | 聚风从起点响，风柱成形后声源跟风眼移动。遇墙停住但风柱仍有效时继续响。真正卷起一辆车才在受力处加上抛声，消散时收风。卷飞自由球和解除来球攻击资格走球的共用接口。 |
+| Car01／Car11 · 铺滑油 | `OilOpen`、`OilLayLoop`、`OilClose` | — | 打开阀门，铺设时维持泵声。中途离地只停泵，恢复铺设不重复开阀。正常到时或铺满时关阀。对手踩油沿用场地滑油与轮胎声。 |
+| Car02 · 通用加速 | `BoostStart` | `BoostLoop` | 加速实际生效时响一次涡轮升转，冷却或能量不足时无声。 |
+| Car03 · 战斗陀螺 | `TopStart`、`TopSpinLoop`、`TopContact`、`TopStop` | — | 施放成功后弹出棘轮并持续切风，擦车和擦墙时触发金属接触声。退出自转时降转、落锁。持球发射校验失败时全程静音。 |
+| Car04 · 蛮牛冲撞 | `ChargeStart`、`ChargeDriveLoop`、`RamHit`、`ChargeStop` | — | 冲锋开始时增压，持续声跟随车身，退出时卸压。只有服务器确认正面冲撞命中才播重音。关闭冲撞粒子仍有命中声，施放失败时不播卸压声。 |
+| Car05 · 龙卷风 | `TornadoGather`、`TornadoLoop`、`TornadoLift`、`TornadoEnd` | — | 起点聚风，风柱成形后跟风眼移动。服务器施加向上冲击时在受力处播卷飞声，目标免疫或未被卷起时不播。进入消散阶段时收风一次。 |
 | Car06 · 警车追缉 | `FX.SirenSound`（已有）、`PursuitWarning`、`ArrestClasp` | — | 警笛跟施放车直到追缉结束。通缉接近阈值时仅被追者听预警，离开后随进度回落。判定逮捕成功才在目标处播锁扣声。施放车短暂失控期间按实际追缉状态续播。 |
-| Car07 · 极限变道 | `ShiftJet` | `ShiftSettle` | 左／右变道获准时从对应一侧喷射，一次按键只取实际执行的一次。动作后的侧滑走通用轮胎声，选配收势声只在完成动作时响。 |
-| Car08 · 烟幕 | `SmokeVentLoop`、`SmokeObscured` | — | 施放车开始排烟、停止排烟，各接同一段排气声的起音和收尾。被对手烟幕实际遮蔽的玩家在本机听闷化过渡，离开即恢复。每次排烟只开一条排气声。闷化可用本地混音过渡实现，不需另录一条素材。 |
-| Car09 · 高压水炮 | `Siren`（已有）、`WaterJetLoop`、`WaterContactLoop` | — | 警号跟车。喷口出水才起水流声，暂停即收。翻身等导致水流暂歇时，警号按技能寿命继续。水柱实际扫到车身或墙才在接触点起溅水声，整束水取主要接触点。击飞或重新发射球由球播一次。 |
-| Car10 · 钩锁甩投（已定，待挂载） | `HookCast`、`HookLatch`、`HookThrow`、`HookReel` | `HookSwingLoop` | 车头出钩 → 钩住首辆有效车 → 实际脱钩甩出 → 收链。落空、撞墙、选方向超时或中断只收链。持续张力可跟钩点，实际甩出时释压。 |
+| Car07 · 极限变道 | `ShiftJet` | `ShiftSettle` | 带方向的侧移获准时喷射一次。素材内含短促的轮胎擦响和悬挂回落，后续滑行沿用普通轮胎声。 |
+| Car08 · 烟幕 | `SmokeOpen`、`SmokeVentLoop`、`SmokeObscured`、`SmokeClose` | — | 开罐、排气和关阀分开。作用于本地受遮挡玩家的短音独立播放，保留其他比赛声音。 |
+| Car09 · 高压水炮 | `Siren`（已有）、`WaterOpen`、`WaterJetLoop`、`WaterContactLoop`、`WaterHitFirst`、`WaterHitNext`、`WaterHitLast`、`WaterWall`、`WaterClose` | — | 警号跟车，水柱跟喷口，溅水跟主要接触点。首次撞墙、推车成功和停喷卸压单独触发。见[水炮配置](../Combat/Car09_Water_Cannon_CN.md)。 |
+| Car10 · 钩锁甩投 | `HookCast`、`HookLatch`、`HookSwing`、`HookThrow`、`HookReel` | `HookSwingLoop` | 出钩、扣住、开始甩动、实际抛出、收链分开。方向确定并进入甩动时响一段短促拉紧声，落空不会响命中和甩动声。 |
 | Car12 · 震荡钉镖 | `DartThrow`、`DartPin`、`PinSignal`（已有）、`PinnedWarning`、`DartBurst` | `DartFlightLoop` | 出手在车头。确认挂镖时，附近听到金属扎入，施放者单独听命中确认，被钉者单独听一声可辨认的危险提示。按每枚镖的首次挂载去重。手动和到时引爆共用目标车上一声，落空或清理随飞行收尾。 |
 
 **配置建议**　专属技能随各自现有 `DA_Ability_*` 配置。钩锁用 `DA_Ability_HookThrow`，铺油用 `DA_Ability_SlipperyTrail`。通用加速读取 `DA_MatchAudio.Audio` 中的 `BoostStart`。技能栏图标、车型选择、声音播放三者按各自的来源核对。 [技能 DA 目录](../../Content/Data/Abilities) · [钩锁各阶段](../Combat/Hook_Throw_Ability_CN_v0.1.md) · [Car12 挂镖与引爆](../Combat/Car12_Batarang_CN.md)
+
+**联机播放。** 陀螺和冲撞跟随本次技能的起止状态发声。更新特效或短暂眩晕不会重播起音。滑油和烟幕分别在首个油迹和首团烟雾的位置开阀。收到这些状态时，距离开始已超过 0.85 秒就跳过起音，仍按当前状态播放持续声。实际命中由主机确认，单次接触声沿用非可靠事件，弱网下仍可能漏听。
 
 ## 3. 球的交互与五种特殊球
 
@@ -104,6 +106,11 @@
 | `DA_Ability_Car12_Batarang → PinSignal` | `SW_PinSignal` | 挂镖成功后仅施放者听一次 2D 确认音。它和目标车上的金属扎入声有不同听众。 [播放入口](../../Source/HAL_Future_Creation/HALBatarangPresentation.cpp) |
 | `DA_MatchFever → CrowdCheer` | `SW_FeverCheer` | 本地 2D 入场欢呼，依据回合与横幅有效窗口去重，错过横幅窗口的玩家跳过这次欢呼。 [播放入口](../../Source/HAL_Future_Creation/HALRoomComponent.cpp) |
 
+## 技能音源维护
+
+- 所有技能源文件为 48 kHz、16 位单声道 PCM。9 条循环使用独立音源，起音、接触和结束根据技能阶段触发。技能表在 [SkillSounds.py](../../Tools/MatchAudio/SkillSounds.py)，源文件和初始音量在 [Bank.json](../../SourceArt/Audio/Match/Bank.json) 同目录。日常微调直接编辑对应 DA。
+- [GenerateSounds.py](../../Tools/MatchAudio/GenerateSounds.py) 仅重新合成非技能声音。需要从源文件整批恢复技能时，使用 Unreal Editor Python 运行 [ConfigureMatchAudio.py](../../Tools/MatchAudio/ConfigureMatchAudio.py) 并传入 `-SkillsOnly`。这会用音库初始值重设技能的音量、淡入淡出和限频。省略该参数会执行整套比赛音库和场地配置。
+
 ## 配置与联机播放
 
 - **每个接口至少可配声音和音量。** 声音引用使用 `USoundBase`，可填 Sound Wave、Sound Cue 等可播放资源，留空即可静音。世界声支持距离衰减，循环支持淡入淡出。`RetriggerSeconds` 调同源短音的最小间隔，`FadeSeconds` 调循环淡入淡出。距离用厘米，时间用秒。驾驶与技能状态驱动音高。已有四个字段沿用各自的播放参数。
@@ -140,9 +147,9 @@
 | `hal.Fireworks ko` | 四个固定场内喷口同时播放一轮淘汰烟花。 |
 | `hal.Fireworks fever` | 依次播放首组看台、四个场内喷口齐喷、次组看台。 |
 
-**素材维护。** 原创合成脚本位于 `Tools/MatchAudio/GenerateSounds.py`。`ConfigureMatchAudio.py` 是首版建库脚本，会重新导入并设置首版混音参数。日常改音色可在对应 DA 替换 `Sound`，改响度调 `Volume`，换源文件可用编辑器的 Reimport。`VerifyMatchAudio.py` 可在独立编辑器的 Python 命令行只读复核已保存的首版资产并输出 `Saved/MatchAudio/BankReadback.json`。
+**素材维护。** 日常改音色可在对应 DA 替换 `Sound`，改响度调 `Volume`，换源文件可用编辑器的 Reimport。批量重建请参阅上文「技能音源维护」。`VerifyMatchAudio.py` 可在独立编辑器的 Python 命令行只读复核音库、选车目录中 12 台车的实际主技能，以及练习房与正式比赛对通用加速的授权。默认输出 `Saved/MatchAudio/BankReadback.json`。
 
-**素材复查。** UE 5.8.3 独立进程从 81 份已保存的 Sound Wave 导出 PCM，逐声道对照原 WAV，并核对每个资产的重新导入路径。采样率均为 48 kHz，声道数、样本数一致，16 位样本最大差为一个量化单位。16 条循环通过接缝检查，全部 81 条通过非静音、峰值和内容唯一性检查。77 项配置和四个沿用字段均能解析，Car10／11 技能、四个点位的朝向及材质均从正式资产读回。只读验证运行结果为 0 错误、0 警告。
+**2026-12-13 素材复查。** 96 条比赛音源与绑定通过校验，17 条循环通过接缝检查。43 条技能素材中有 9 条循环。正式比赛和练习房的 Windows Cook 已核对全部 43 条技能音源、十份专属技能配置与通用加速。下节为首版音库的历史记录。
 
 ## 2026-12-01 运行复查
 

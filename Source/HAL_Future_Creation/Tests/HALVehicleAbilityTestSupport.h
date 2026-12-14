@@ -3,12 +3,19 @@
 #include "../TestVehiclePawn.h"
 #include "../VehicleDefinition.h"
 #include "../HALGameplayTags.h"
+#include "../HALMatchAudio.h"
 #include "../HALMovementBoostAbility.h"
 #include "../HALImpactImmunityAbility.h"
 #include "UObject/UnrealType.h"
 
 struct FHALVehicleAbilityTestAccess
 {
+	// Consume the mixer entry in a transient test world so a repeated event cannot hide behind its cooldown.
+	static bool TakeShot(const AActor* Source, EHALMatchSound Id)
+	{
+		auto* Mixer = HALSound::Get(Source);
+		return Mixer && Mixer->LastShot.Remove(UHALMatchAudio::FVoiceKey(Source, Id)) != 0;
+	}
 	static constexpr float BattleTopNetworkSpinRate = 540.f;
 	static constexpr float BattleTopNetworkSteeringMultiplier = 1.3f;
 	static void Pedals(ATestVehiclePawn& Pawn, float Throttle, float Brake)

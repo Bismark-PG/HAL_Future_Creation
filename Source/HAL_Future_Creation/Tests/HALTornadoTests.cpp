@@ -18,6 +18,7 @@
 #include "EngineUtils.h"
 #include "Engine/World.h"
 #include "Misc/ScopeExit.h"
+#include "UObject/Script.h"
 #include <limits>
 
 struct FHALTornadoTestAccess
@@ -142,18 +143,28 @@ bool FHALTornadoAuthorityTest::RunTest(const FString&)
 	const FVector Ground = Wind->GetState().Ground; B->SetActorLocation(Ground+FVector(70,0,60));
 	const auto* Health = B->FindComponentByClass<UVehicleHealthComponent>(); const float HP = Health->GetCurrentHP();
 	FHALTornadoTestAccess::Contact(*Wind); TestEqual(TEXT("Formation has no hits"),Wind->GetVehicleHitCount(),0u);
-	FHALTornadoTestAccess::Age(*Wind,.7); FHALTornadoTestAccess::Contact(*Wind);
+	// Actors are initialized individually in this world. Allow GameState's multicast to reach the mixer.
+	const auto ContactWithSound = [Wind]()
+	{
+		FEditorScriptExecutionGuard AllowEvents;
+		FHALTornadoTestAccess::Contact(*Wind);
+	};
+	FHALTornadoTestAccess::Age(*Wind,.7); ContactWithSound();
 	TestEqual(TEXT("Active contact accepted once"),Wind->GetVehicleHitCount(),1u);
+	TestTrue(TEXT("A real launch emits the lift cue"), FHALVehicleAbilityTestAccess::TakeShot(Wind, EHALMatchSound::TornadoLift));
 	TestEqual(TEXT("No direct damage"),Health->GetCurrentHP(),HP);
 	TestEqual(TEXT("Canonical heavy tier"),B->FindComponentByClass<UHALImpactReceiverComponent>()->GetLastImpact().EffectiveTier,EHALImpactTier::Heavy);
 	TestTrue(TEXT("Accepted heavy response queues an upward launch through canonical movement"),FHALTornadoTestAccess::Upward(*Wind) > 0);
-	FHALTornadoTestAccess::Contact(*Wind); TestEqual(TEXT("Repeated overlap is throttled"),Wind->GetVehicleHitCount(),1u);
-	FHALTornadoTestAccess::ReadyAgain(*Wind,B); FHALTornadoTestAccess::Contact(*Wind);
+	ContactWithSound(); TestEqual(TEXT("Repeated overlap is throttled"),Wind->GetVehicleHitCount(),1u);
+	TestFalse(TEXT("Throttled contacts stay silent"), FHALVehicleAbilityTestAccess::TakeShot(Wind, EHALMatchSound::TornadoLift));
+	FHALTornadoTestAccess::ReadyAgain(*Wind,B); ContactWithSound();
 	TestEqual(TEXT("Still overlapping can be hit after its deadline expires"),Wind->GetVehicleHitCount(),2u);
+	TestTrue(TEXT("A renewed launch can sound again"), FHALVehicleAbilityTestAccess::TakeShot(Wind, EHALMatchSound::TornadoLift));
 	auto* OtherASC = CastChecked<UHALAbilitySystemComponent>(C->GetAbilitySystemComponent());
 	OtherASC->AddLooseGameplayTag(HALGameplayTags::State_Combat_ImpactImmune); C->SetActorLocation(Ground+FVector(0,-70,60));
-	FHALTornadoTestAccess::Contact(*Wind);
+	ContactWithSound();
 	TestEqual(TEXT("Existing impact immunity is respected"),C->FindComponentByClass<UHALImpactReceiverComponent>()->GetLastImpact().EffectiveTier,EHALImpactTier::None);
+	TestFalse(TEXT("An immune target cannot emit the lift cue"), FHALVehicleAbilityTestAccess::TakeShot(Wind, EHALMatchSound::TornadoLift));
 	const auto Ball = [&](FVector Offset)
 	{
 		auto* Class = LoadClass<ABasicBallActor>(nullptr,TEXT("/Game/Blueprints/Balls/BP_BasicBall.BP_BasicBall_C"));
