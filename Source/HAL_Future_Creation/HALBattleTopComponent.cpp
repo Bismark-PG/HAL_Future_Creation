@@ -118,12 +118,8 @@ bool UHALBattleTopComponent::Start(UHALAbilitySystemComponent& ASC, UHALBattleTo
 	const float TransitionScale = FMath::Min(1.f, InConfig.DurationSeconds / FMath::Max(.001f, InConfig.SpinEnterSeconds + InConfig.SpinExitSeconds));
 	VisualState.EnterSeconds = InConfig.SpinEnterSeconds * TransitionScale;
 	VisualState.ExitSeconds = InConfig.SpinExitSeconds * TransitionScale;
-	VisualState.Activation = FGuid::NewGuid();
 	VisualFX = InConfig.FX;
 	NextTargetHit.Reset(); TrackedContacts.Reset();
-	GetWorld()->GetTimerManager().SetTimer(ContactTimer, this, &ThisClass::RefreshContacts, .05f, true);
-	OnRep_VisualState();
-	Pawn->ForceNetUpdate();
 	if (auto* BallControl = Pawn->FindComponentByClass<UBallControlComponent>())
 	{
 		if (IsValid(BallControl->GetHeldBall()) && !BallControl->LaunchBattleTopHeldBall(Config->HeldBallSpeed))
@@ -133,7 +129,11 @@ bool UHALBattleTopComponent::Start(UHALAbilitySystemComponent& ASC, UHALBattleTo
 			return false;
 		}
 	}
-	HALSound::Broadcast(Pawn,EHALMatchSound::TopStart,Pawn->GetActorLocation());
+	// Held-ball launch needs IsActive(), but a rejected launch must stay silent on the host too.
+	VisualState.Activation = FGuid::NewGuid();
+	GetWorld()->GetTimerManager().SetTimer(ContactTimer, this, &ThisClass::RefreshContacts, .05f, true);
+	OnRep_VisualState();
+	Pawn->ForceNetUpdate();
 	UE_CLOG(HALAbilities::ShouldLog(), LogHALAbility, Log, TEXT("BattleTop started Pawn=%s Duration=%.2f"), *GetNameSafe(Pawn), Config->DurationSeconds);
 	return true;
 }
@@ -152,7 +152,7 @@ void UHALBattleTopComponent::HealthChanged(const FOnAttributeChangeData& Change)
 
 void UHALBattleTopComponent::Stop()
 {
-	const bool bWasActive = IsActive();
+	const bool bWasPublished = VisualState.Activation.IsValid();
 	VisualState = {};
 	OnRep_VisualState();
 	Action.Reset(); // A pair already accepted can still finish both sides with its captured references.
@@ -169,7 +169,7 @@ void UHALBattleTopComponent::Stop()
 	HealthChangedHandle.Reset();
 	ActiveEffect.Invalidate();
 	BoundASC.Reset();
-	if (bWasActive && GetOwner() && GetOwner()->HasAuthority())
+	if (bWasPublished && GetOwner() && GetOwner()->HasAuthority())
 	{
 		UE_CLOG(HALAbilities::ShouldLog(), LogHALAbility, Log, TEXT("BattleTop stopped Pawn=%s"), *GetNameSafe(GetOwner()));
 		GetOwner()->ForceNetUpdate();
@@ -293,7 +293,18 @@ bool UHALBattleTopComponent::ResolveWallContact(UPrimitiveComponent& Body, UPrim
 
 void UHALBattleTopComponent::OnRep_VisualState()
 {
-	HALSound::Loop(GetOwner(),EHALMatchSound::TopSpinLoop,IsActive() ? 1.f : 0.f);
+	// Both state and FX can notify for a single spin. Only an observed activation can end.
+	const bool bSpinning = VisualState.Activation.IsValid();
+	if (bSpinning)
+	{
+		HALSound::Phase(GetOwner(), EHALMatchSound::TopStart, VisualState.StartServerTime, GetOwner()->GetActorLocation());
+	}
+	else if (bSpinAudioActive && IsValid(GetOwner()) && !GetOwner()->IsActorBeingDestroyed())
+	{
+		HALSound::At(GetOwner(), EHALMatchSound::TopStop, GetOwner()->GetActorLocation());
+	}
+	bSpinAudioActive = bSpinning;
+	HALSound::Loop(GetOwner(), EHALMatchSound::TopSpinLoop, bSpinning ? 1.f : 0.f);
 	const bool bDraw = IsActive() && GetNetMode() != NM_DedicatedServer && FApp::CanEverRender();
 	SetComponentTickEnabled(bDraw);
 	if (!bDraw) { RestoreVisual(); ClearParticles(); }

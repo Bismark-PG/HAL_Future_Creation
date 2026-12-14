@@ -1,4 +1,5 @@
 #include "HALSlipperyTrail.h"
+#include "HALMatchAudio.h"
 
 #include "Components/DynamicMeshComponent.h"
 #include "DynamicMesh/DynamicMesh3.h"
@@ -94,6 +95,8 @@ void AHALSlipperyTrail::ReceiveTrailPoints(int32 FirstIndex, const TArray<FHALSl
 
 void AHALSlipperyTrail::OnRep_PresentationInput()
 {
+	// The first replicated point survives a dropped spawn-time multicast. Phase deduplicates path updates.
+	if (!Points.IsEmpty()) { HALSound::Phase(this, EHALMatchSound::OilOpen, StartTime, Points[0].Ground); }
 	if (!HasAuthority()) { ReceiveTrailPoints(0, Points); }
 	bGroundMeshDirty = true;
 	if (!PrimaryActorTick.bCanEverTick || IsNetMode(NM_DedicatedServer)) { return; }

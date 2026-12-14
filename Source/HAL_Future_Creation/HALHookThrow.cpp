@@ -182,6 +182,7 @@ void AHALHookThrow::StartSwing(int32 Side)
 	V->FindComponentByClass<UHALMovementEffectBridge>()->SetHookMotion(Motion);
 	State.SwingSide=Side;
 	State.Phase=EHALHookPhase::Swinging; State.PhaseTime=ServerTime(); PublishState(true);
+	HALSound::Broadcast(this,EHALMatchSound::HookSwing,V->GetActorLocation());
 	UE_CLOG(HookLog.GetValueOnGameThread(),LogTemp,Log,TEXT("Hook swing Target=%s Side=%d Angle=%.3f ArcLength=%.3f Seconds=%.3f"),*GetNameSafe(V),Side,FMath::RadiansToDegrees(Motion.SwingRadians),Length,Rules.SwingSeconds);
 }
 void AHALHookThrow::ReleaseTarget(bool Throw)

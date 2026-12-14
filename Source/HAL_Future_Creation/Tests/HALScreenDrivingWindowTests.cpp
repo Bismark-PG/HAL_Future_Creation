@@ -4,6 +4,7 @@
 #include "../HALMatchGameMode.h"
 #include "../HALMatchGameState.h"
 #include "../HALPracticeRoomWidget.h"
+#include "../HALMenuButtonWidget.h"
 #include "../HALRoomComponent.h"
 #include "../HALVehicleTestPlayerController.h"
 #include "../TestVehiclePawn.h"
@@ -173,10 +174,12 @@ namespace
 					{
 						Room->AddToViewport();
 						auto* Menu = Cast<UUserWidget>(Room->GetWidgetFromName(TEXT("PracticeMenuWidget")));
-						auto* Option = Menu ? Cast<UButton>(Menu->GetWidgetFromName(TEXT("DrivingModeButton"))) : nullptr;
+						auto* ModeWidget = Menu ? Cast<UHALMenuButtonWidget>(Menu->GetWidgetFromName(TEXT("BTN_PadSettings"))) : nullptr;
+						auto* Option = ModeWidget ? Cast<UButton>(ModeWidget->GetFocusTarget())
+							: Menu ? Cast<UButton>(Menu->GetWidgetFromName(TEXT("DrivingModeButton"))) : nullptr;
 						if (Test.TestNotNull(TEXT("Production pause menu contains the mode option"),Option))
 						{
-							auto* Label = Cast<UTextBlock>(Option->GetContent());
+							auto* Label = ModeWidget ? Cast<UTextBlock>(ModeWidget->GetWidgetFromName(TEXT("TXT_ActionName"))) : Cast<UTextBlock>(Option->GetContent());
 							Test.TestTrue(TEXT("Menu displays the active scheme"), Label && Label->GetText().EqualTo(Settings->OptionLabel()));
 							Option->OnClicked.Broadcast();
 							Test.TestFalse(TEXT("Same preference changes from production menu"),Settings->UsesScreenDriving());
@@ -243,7 +246,9 @@ namespace
 			UWidgetBlueprintLibrary::GetAllWidgetsOfClass(World, Widgets, UHALPracticeRoomWidget::StaticClass(), true);
 			auto* Room = Widgets.IsEmpty() ? nullptr : Cast<UHALPracticeRoomWidget>(Widgets[0]);
 			auto* Panel = Room ? Cast<UUserWidget>(Room->GetWidgetFromName(TEXT("PracticeMenuWidget"))) : nullptr;
-			auto* Option = Panel ? Cast<UButton>(Panel->GetWidgetFromName(TEXT("DrivingModeButton"))) : nullptr;
+			auto* ModeWidget = Panel ? Cast<UHALMenuButtonWidget>(Panel->GetWidgetFromName(TEXT("BTN_PadSettings"))) : nullptr;
+			auto* Option = ModeWidget ? Cast<UButton>(ModeWidget->GetFocusTarget())
+				: Panel ? Cast<UButton>(Panel->GetWidgetFromName(TEXT("DrivingModeButton"))) : nullptr;
 			const bool Open = Room ? Room->GetRoomView().bMenuVisible : PC->IsLocalDrivingMenuOpen();
 			switch (Stage)
 			{

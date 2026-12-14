@@ -76,6 +76,7 @@ bool AHALSmokeScreen::Start(const UHALSmokeScreenConfig& C,const FVector& Ground
 void AHALSmokeScreen::OnRep_Smoke()
 {
 	if(StartTime<0||!Rules.IsValid()||GetWorld()->bIsTearingDown) { return; }
+	if(!Puffs.IsEmpty()) { HALSound::Phase(this,EHALMatchSound::SmokeOpen,StartTime,Puffs[0].Ground); }
 	if(!GetWorldTimerManager().IsTimerActive(UpdateTimer))
 	{
 		FTimerManagerTimerParameters P; P.bLoop=true; P.bMaxOncePerFrame=true;
@@ -187,6 +188,7 @@ void AHALSmokeScreen::Update()
 		if (!bEmissionWindowEnded && Age >= Rules.EmissionSeconds)
 		{
 			bEmissionWindowEnded = true;
+			HALSound::Broadcast(GetOwner(),EHALMatchSound::SmokeClose,V->GetActorLocation());
 			OnEmissionEnded.Broadcast(this);
 		}
 		if(Age>=Rules.EmissionSeconds&&Puffs.IsEmpty()) { Destroy(); return; }

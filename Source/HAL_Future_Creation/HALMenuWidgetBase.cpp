@@ -1,4 +1,5 @@
 #include "HALMenuWidgetBase.h"
+#include "HALMenuButtonWidget.h"
 #include "Engine/LocalPlayer.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Application/SlateUser.h"
@@ -14,6 +15,7 @@ void UHALMenuWidgetBase::NativeDestruct()
 { DesignerFocusTarget=nullptr; ResetMenuControls(); Super::NativeDestruct(); }
 void UHALMenuWidgetBase::SetMenuFocusTarget(UWidget* Target)
 {
+	if (const auto* Button = Cast<UHALMenuButtonWidget>(Target)) { Target = Button->GetFocusTarget(); }
 	if (!Target) { DesignerFocusTarget=nullptr; return; }
 	// Support nested card widgets, including children created at runtime and added to this screen.
 	for (UWidget* Item=Target;Item;)

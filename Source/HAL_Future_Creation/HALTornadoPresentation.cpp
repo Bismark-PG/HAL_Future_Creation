@@ -10,6 +10,10 @@ void AHALTornado::UpdatePresentation(double Age)
 {
 	const auto SoundPhase = State.Rules.Phase(Age);
 	if (SoundPhase==EHALTornadoPhase::Gathering) { HALSound::Phase(this,EHALMatchSound::TornadoGather,State.StartServerTime,GetActorLocation()); }
+	if (SoundPhase==EHALTornadoPhase::Dissipating)
+	{
+		HALSound::Phase(this,EHALMatchSound::TornadoEnd,State.StartServerTime+State.Rules.GatherSeconds+State.Rules.ActiveSeconds,GetActorLocation());
+	}
 	HALSound::Loop(this,EHALMatchSound::TornadoLoop,SoundPhase==EHALTornadoPhase::Active ? 1.f : 0.f);
 	if (!FApp::CanEverRender() || GetNetMode() == NM_DedicatedServer || !GetWorld()->FXSystem.IsValid()
 		|| !State.FX.System || !State.FX.IsValid()) { return; }

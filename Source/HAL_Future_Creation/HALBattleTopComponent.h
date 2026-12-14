@@ -83,11 +83,13 @@ private:
 	void RefreshContacts();
 	void TrackContact(UPrimitiveComponent& Other, const FHitResult& Hit);
 	void UpdateParticles(float DeltaTime, float Angle, float Envelope);
+	void ClearWind();
 	void ClearParticles();
 	void SpawnSparks(bool bGround, const FVector& Point, const FVector& Direction, const FVector& Normal = FVector::UpVector);
 	UFUNCTION(NetMulticast, Unreliable) void MulticastContactSpark(FGuid Activation, FVector_NetQuantize Point,
 		FVector_NetQuantizeNormal Direction, FVector_NetQuantizeNormal Normal);
 	UPROPERTY(ReplicatedUsing=OnRep_VisualState) FHALBattleTopVisualState VisualState;
+	bool bSpinAudioActive = false;
 	UPROPERTY(ReplicatedUsing=OnRep_VisualState) FHALBattleTopFXConfig VisualFX;
 	UPROPERTY(Transient) TObjectPtr<UHALBattleTopConfig> Config;
 	TWeakObjectPtr<UHALAbilitySystemComponent> BoundASC;
@@ -101,6 +103,7 @@ private:
 	FTimerHandle ContactTimer;
 	UPROPERTY(Transient) TObjectPtr<UNiagaraComponent> WindComponent;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> WindMaterial;
+	double NextWindActivationTime = 0;
 	struct FActiveSpark { TWeakObjectPtr<UNiagaraComponent> Component; double Expires = 0; };
 	TArray<FActiveSpark> SparkComponents;
 	double LastGroundSpark = -1;

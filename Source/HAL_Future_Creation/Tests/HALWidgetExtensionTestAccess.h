@@ -22,6 +22,14 @@ struct FHALWidgetExtensionTestAccess
 	static bool MatchTravel(UHALNetworkGameInstance* GI,const FString& Source,const FString& Destination,bool Seamless=true)
 	{ return GI->IsMatchTravel(Source,Destination,Seamless); }
 	static UUserWidget* TravelWidget(UHALNetworkGameInstance* GI) { return GI->TravelLoadingWidget; }
+	static UUserWidget* PreparedLoadingWidget(UHALNetworkGameInstance* GI) { return GI->PreparedLoadingWidget; }
+	static UTextureRenderTarget2D* LoadingAtlas(UHALNetworkGameInstance* GI) { return GI->LoadingTextAtlasTexture; }
+	static UTextureRenderTarget2D* TravelForeground(UHALNetworkGameInstance* GI) { return GI->TravelLoadingForeground; }
+	static bool LoadingReady(UHALNetworkGameInstance* GI) { return GI->bLoadingPresentationReady; }
+	static bool EnsureLoadingReady(UHALNetworkGameInstance* GI) { return GI->EnsureLoadingPresentationReady(); }
+	static bool ContinuousLoading(UHALNetworkGameInstance* GI) { return GI->ContinuousLoadingSlate.IsValid(); }
+	static double LoadingPhase(UHALNetworkGameInstance* GI) { return GI->GetContinuousLoadingPhase(); }
+	static const FHALLoadingFrameTiming& LoadingFrameTiming(UHALNetworkGameInstance* GI) { return GI->LastLoadingFrameTiming; }
 	static void EndTravel(UHALNetworkGameInstance* GI) { GI->EndTravelPresentation(); }
 	static bool FinishTravel(UHALNetworkGameInstance* GI) { return GI->RequestFinishTravelPresentation(); }
 	static void SetResourcesReady(UHALNetworkGameInstance* GI) { GI->bMatchResourcesActive=true; GI->bMatchResourcesReady=true; }

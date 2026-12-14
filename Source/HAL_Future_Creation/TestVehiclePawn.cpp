@@ -2,7 +2,6 @@
 
 #include "TestVehiclePawn.h"
 #include "HALBallPresentationComponent.h"
-#include "HALMatchAudio.h"
 #include "SpringPunchGimmick.h"
 #include "HALBatarang.h"
 #include "HALBatarangAbility.h"
@@ -116,7 +115,7 @@ ATestVehiclePawn::ATestVehiclePawn()
 	ForwardArrow->SetRelativeLocation(FVector(110.0f, 0.0f, 0.0f));
 	ForwardArrow->ArrowColor = FColor::Cyan;
 	ForwardArrow->ArrowSize = 1.5f;
-	ForwardArrow->SetHiddenInGame(false);
+	ForwardArrow->SetHiddenInGame(true);
 
 	ArcadeMovement = CreateDefaultSubobject<UArcadeVehicleMovementComponent>(TEXT("ArcadeMovement"));
 	ArcadeMovement->SetUpdatedPrimitive(CollisionRoot);
@@ -583,7 +582,7 @@ bool ATestVehiclePawn::ApplyDefinition(bool bPreview)
 	if (!bPreview)
 	{
 		verify(ArcadeMovement->ApplyConfiguration(Definition->Movement));
-		verify(BallControl->ApplyConfiguration(Definition->BallControl));
+		verify(BallControl->ApplyConfiguration(Definition->BallControl, Definition->Movement.Drive.MaxForwardSpeed));
 		verify(Health->ApplyConfiguration(Definition->Health));
 		RuntimeCombatConfig = Definition->Combat;
 		RuntimeAbilities = Definition->Abilities;
@@ -1009,16 +1008,9 @@ void ATestVehiclePawn::OnCollisionRootHit(
 	if (HasAuthority() && VehiclePresentation)
 	{
 		VehiclePresentation->HandleSparkContact(OtherComponent, NormalImpulse, Hit);
-	}
-	if (HasAuthority() && HitComponent && IsValid(OtherActor) && !OtherActor->IsA<ABasicBallActor>() && FMath::Abs(Hit.ImpactNormal.Z)<.74f
-		&& (!OtherActor->IsA<ATestVehiclePawn>() || GetUniqueID()<OtherActor->GetUniqueID()))
-	{
-		const float DeltaSpeed=NormalImpulse.Size()/FMath::Max(1.f,HitComponent->GetMass());
-		const double Now=GetWorld()->GetTimeSeconds();
-		if (DeltaSpeed>125.f && Now-LastBodySound>.20)
+		if (IsValid(OtherActor) && !OtherActor->IsA<ABasicBallActor>())
 		{
-			LastBodySound=Now;
-			HALSound::Broadcast(this,EHALMatchSound::BodyImpact,Hit.ImpactPoint,FMath::Clamp(DeltaSpeed/740.f,.20f,1.f));
+			VehiclePresentation->HandleBodyContactSound(OtherComponent, NormalImpulse, Hit);
 		}
 	}
 	if (BallControl)

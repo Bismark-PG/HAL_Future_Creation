@@ -108,6 +108,18 @@ void UHALBullChargeComponent::PublishDrivingVisual()
 
 void UHALBullChargeComponent::OnRep_VisualState()
 {
+	// Follow the replicated activation, including its end. Driving can pause during a stun.
+	const bool bCharging = VisualState.Activation.IsValid();
+	if (bCharging)
+	{
+		HALSound::Phase(GetOwner(), EHALMatchSound::ChargeStart, VisualState.StartServerTime, GetOwner()->GetActorLocation());
+	}
+	else if (bChargeAudioActive && IsValid(GetOwner()) && !GetOwner()->IsActorBeingDestroyed())
+	{
+		HALSound::At(GetOwner(), EHALMatchSound::ChargeStop, GetOwner()->GetActorLocation());
+	}
+	bChargeAudioActive = bCharging;
+	HALSound::Loop(GetOwner(), EHALMatchSound::ChargeDriveLoop, bCharging ? 1.f : 0.f);
 	if (DrawActivation != VisualState.Activation)
 	{
 		ClearParticles();
@@ -122,7 +134,8 @@ void UHALBullChargeComponent::OnRep_VisualState()
 	const bool bValid = VisualState.Activation.IsValid() && VisualState.FX.bEnabled
 		&& VisualState.FX.IsValid() && GetNetMode() != NM_DedicatedServer;
 	SetComponentTickEnabled(bValid);
-	if (!bValid) { ClearParticles(); PendingImpactFX.Reset(); }
+	if (!bValid) { ClearParticles(); }
+	if (!VisualState.Activation.IsValid()) { PendingImpactFX.Reset(); }
 	else
 	{
 		auto Events = MoveTemp(PendingImpactFX);
@@ -313,7 +326,8 @@ void UHALBullChargeComponent::UpdateParticles(float DeltaTime)
 FHALBullChargeImpactFXEvent UHALBullChargeComponent::MakeImpactFX(const FHALPreparedCombatHit& Hit)
 {
 	FHALBullChargeImpactFXEvent Event;
-	if (!Hit.Action || !Config || !Config->FX.bEnabled || !Config->FX.IsValid() || !bActive) { return Event; }
+	// A single confirmed impact event drives both audio and optional particles.
+	if (!Hit.Action || !Config || !bActive) { return Event; }
 	Event.Activation = VisualState.Activation;
 	Event.Sequence = ++NextImpactFXSequence;
 	Event.ServerTime = ServerTime(*GetWorld());
@@ -341,10 +355,10 @@ void UHALBullChargeComponent::ConsumeImpactFX(const FHALBullChargeImpactFXEvent&
 		return;
 	}
 	if (Event.Activation != VisualState.Activation || Event.Sequence <= LastImpactFXSequence
-		|| !VisualState.FX.bEnabled || !VisualState.FX.IsValid()
 		|| ServerTime(*GetWorld()) >= VisualState.StartServerTime + VisualState.DurationSeconds) { return; }
 	LastImpactFXSequence = Event.Sequence;
 	HALSound::At(GetOwner(),EHALMatchSound::RamHit,Event.Point);
+	if (!VisualState.FX.bEnabled || !VisualState.FX.IsValid()) { return; }
 	++ReceivedImpactFXCount;
 	UE_CLOG(CVarChargeFXLog.GetValueOnGameThread(), LogTemp, Log,
 		TEXT("BullChargeFX impact Pawn=%s Sequence=%u Strength=%.3f Activation=%s Point=%s"),

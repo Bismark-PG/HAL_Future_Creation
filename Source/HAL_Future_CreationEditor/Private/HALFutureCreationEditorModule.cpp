@@ -7,8 +7,13 @@
 #include "HALHealingAreaGizmoComponent.h"
 #include "Editor/UnrealEdEngine.h"
 #include "UnrealEdGlobals.h"
+#include "DetailCategoryBuilder.h"
+#include "DetailLayoutBuilder.h"
+#include "IDetailPropertyRow.h"
 #include "PropertyEditorModule.h"
+#include "PropertyHandle.h"
 #include "TestVehiclePawn.h"
+#include "VehicleDefinition.h"
 #include "VehicleAssetGenerator/HALVehicleAssetGenerator.h"
 #include "Framework/Docking/TabManager.h"
 #include "ToolMenus.h"
@@ -17,6 +22,28 @@
 #include "Editor.h"
 
 #define LOCTEXT_NAMESPACE "HALFutureCreationEditor"
+
+namespace
+{
+	/** Expose the actual Chaos override directly on the vehicle DA without duplicating its value. */
+	class FHALVehicleDefinitionDetails final : public IDetailCustomization
+	{
+	public:
+		virtual void CustomizeDetails(IDetailLayoutBuilder& Builder) override
+		{
+			const auto Physics = Builder.GetProperty(GET_MEMBER_NAME_CHECKED(UVehicleDefinition, Physics));
+			const auto Body = Physics->GetChildHandle(GET_MEMBER_NAME_CHECKED(FVehicleBodyConfig, Body));
+			if (!Body.IsValid()) { return; }
+			const auto Mass = Body->GetChildHandle(TEXT("MassInKgOverride"));
+			if (!Mass.IsValid() || !Mass->IsValidHandle()) { return; }
+
+			Builder.EditCategory(TEXT("Physics"), FText::GetEmpty(), ECategoryPriority::Important)
+				.AddProperty(Mass)
+				.DisplayName(LOCTEXT("VehicleMass", "Vehicle Mass (kg)"))
+				.ToolTip(LOCTEXT("VehicleMassHint", "Mass of the vehicle physics body in kilograms. Overrides the Pawn template when the vehicle spawns. Keep the mass override enabled."));
+		}
+	};
+}
 
 class FHALFutureCreationEditorModule : public IModuleInterface
 {
@@ -34,6 +61,8 @@ public:
 		auto& PropertyEditor = FModuleManager::LoadModuleChecked<FPropertyEditorModule>(TEXT("PropertyEditor"));
 		PropertyEditor.RegisterCustomClassLayout(ATestVehiclePawn::StaticClass()->GetFName(),
 			FOnGetDetailCustomizationInstance::CreateStatic(&FHALVehicleInputDetails::MakeInstance));
+		PropertyEditor.RegisterCustomClassLayout(UVehicleDefinition::StaticClass()->GetFName(),
+			FOnGetDetailCustomizationInstance::CreateLambda([] { return MakeShared<FHALVehicleDefinitionDetails>(); }));
 		PropertyEditor.NotifyCustomizationModuleChanged();
 		FGlobalTabmanager::Get()->RegisterNomadTabSpawner(TEXT("HALCameraTuner"),
 			FOnSpawnTab::CreateLambda([](const FSpawnTabArgs&) {
@@ -72,6 +101,7 @@ public:
 		if (auto* PropertyEditor = FModuleManager::GetModulePtr<FPropertyEditorModule>(TEXT("PropertyEditor")))
 		{
 			PropertyEditor->UnregisterCustomClassLayout(ATestVehiclePawn::StaticClass()->GetFName());
+			PropertyEditor->UnregisterCustomClassLayout(UVehicleDefinition::StaticClass()->GetFName());
 			PropertyEditor->NotifyCustomizationModuleChanged();
 		}
 		UToolMenus::UnRegisterStartupCallback(this);

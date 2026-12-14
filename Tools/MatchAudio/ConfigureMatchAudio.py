@@ -14,18 +14,8 @@ lib = u.EditorAssetLibrary
 tools = u.AssetToolsHelpers.get_asset_tools()
 manifest = json.loads((SOURCE/'Bank.json').read_text())
 LEGACY = {'PursuitSiren','FireSiren','PinSignal','FeverCheer'}
-SKILLS = {
-    'SlipperyTrail':'OilLayLoop',
-    'Car03_BattleTop':'TopStart TopSpinLoop TopContact',
-    'Car04_BullCharge':'ChargeStart RamHit',
-    'Car05_Tornado':'TornadoGather TornadoLoop TornadoLift',
-    'Car06_PolicePursuit':'PursuitWarning ArrestClasp',
-    'Car07_SideShift':'ShiftJet',
-    'Car08_SmokeScreen':'SmokeVentLoop SmokeObscured',
-    'Car09_WaterCannon':'WaterJetLoop WaterContactLoop',
-    'HookThrow':'HookCast HookLatch HookThrow HookReel',
-    'Car12_Batarang':'DartThrow DartPin PinnedWarning DartBurst'
-}
+SKILL_BANK = runpy.run_path(str(ROOT/'Tools/MatchAudio/SkillSounds.py'))
+SKILLS = SKILL_BANK['SKILLS']
 BALLS = {'Explosive':'ExplosiveBurst', 'BlackHole':'BlackHoleSeedHit',
          'Meteor':'MeteorMark MeteorFall MeteorImpact', 'TimedBomb':'BombMount BombTransfer FuseBeat TimedBombBurst',
          'Homing':'MissileMotorLoop MissileOffscreenWarning MissileImpact'}
@@ -105,10 +95,10 @@ def grant(carnum,skill):
     save(definition)
 
 
-def configure():
-    waves={}
+def import_bank(entries):
     work=[]
-    for name in manifest:
+    for name in entries:
+        if not (SOURCE/('SW_'+name+'.wav')).is_file(): raise FileNotFoundError(name)
         task=u.AssetImportTask()
         task.filename=str(SOURCE/('SW_'+name+'.wav'))
         task.destination_path=BANK
@@ -117,9 +107,11 @@ def configure():
         task.save=False
         work.append(task)
     tools.import_asset_tasks(work)
-    for name,entry in manifest.items():
+    waves={}
+    for name,entry in entries.items():
         wave=asset(BANK+'/SW_'+name)
         wave.set_editor_property('looping',entry['loop'])
+        if name in SKILL_BANK['MASTERS']: wave.set_editor_property('compression_quality',80)
         if entry['loop']: wave.set_editor_property('virtualization_mode',u.VirtualizationMode.PLAY_WHEN_SILENT)
         # Private warnings and time-critical threat cues keep their voices at high concurrency.
         if name in ('PursuitWarning','MissileOffscreenWarning','PinnedWarning','FuseBeat','PunchWindup'):
@@ -129,22 +121,50 @@ def configure():
     slots={}
     cool={'BodyImpact':.24,'Landing':.25,'BallBounce':.20,'RecoveryTap':.025,'FuseBeat':.06,'HealingReceived':1.35,
           'CrowdReaction':3.5,'SlickContact':.65,'PursuitWarning':2.5,'SmokeObscured':2.,'PortalBlocked':.65,
-          'MissileOffscreenWarning':1.00,'TopContact':.20,'ElectricDischarge':.24}
-    for name,entry in manifest.items():
+          'MissileOffscreenWarning':1.00,'TopContact':.20,'ElectricDischarge':.24,'WaterWall':.30}
+    for name,entry in entries.items():
         if name in LEGACY: continue
         key=getattr(u.HALMatchSound,re.sub(r'(?<!^)(?=[A-Z])','_',name).upper())
         slot=u.HALMatchSoundSlot()
         slot.set_editor_property('sound',waves[name])
         slot.set_editor_property('volume',entry['volume'])
+        if name=='WaterContactLoop': slot.set_editor_property('fade_seconds',.052)
         slot.set_editor_property('retrigger_seconds',cool.get(name,.09))
         far=name.startswith('Firework')
         slot.set_editor_property('inner_radius',1150 if far else 350)
         slot.set_editor_property('falloff',11200 if far else 3700)
         slots[name]=(key,slot)
-    def assign(obj,names):
+    return waves,slots
+
+
+def configure(skills_only=False):
+    """In skills-only mode preserve non-audio tuning, custom slots, vehicle grants and the level."""
+    entries = {n:manifest[n] for n in sorted(SKILL_BANK['MASTERS'])} if skills_only else manifest
+    waves,slots = import_bank(entries)
+    def assign(obj,names,changed=False):
+        if skills_only:
+            audio = dict(obj.get_editor_property('audio').items())
+            for name in names:
+                key, slot = slots[name]
+                if key in audio:
+                    existing = audio[key]
+                    if existing.get_editor_property('sound') == slot.get_editor_property('sound') and all(
+                        math.isclose(existing.get_editor_property(field), slot.get_editor_property(field), abs_tol=1e-6)
+                        for field in ('volume','fade_seconds','retrigger_seconds')
+                    ): continue
+                    for field in ('sound','volume','fade_seconds','retrigger_seconds'):
+                        existing.set_editor_property(field,slot.get_editor_property(field))
+                    slot = existing
+                audio[key] = slot
+                changed = True
+            if changed:
+                obj.set_editor_property('audio',audio)
+                save(obj)
+            return
         obj.set_editor_property('audio',{slots[n][0]:slots[n][1] for n in names})
         save(obj)
     library=lib.load_asset(LIBRARY) if lib.does_asset_exist(LIBRARY) else None
+    if skills_only and library is None: raise RuntimeError(LIBRARY)
     if library is None:
         folder,name=LIBRARY.rsplit('/',1)
         factory=u.DataAssetFactory()
@@ -153,14 +173,29 @@ def configure():
     skill_profiles=[]
     for skill,names in SKILLS.items():
         cfg=asset('/Game/Data/Abilities/DA_Ability_'+skill)
+        changed=False
         if skill.startswith('Car06'):
             fx=cfg.get_editor_property('fx')
-            fx.set_editor_property('siren_sound',waves['PursuitSiren'])
-            cfg.set_editor_property('fx',fx)
-        if skill.startswith('Car09'): cfg.set_editor_property('siren',waves['FireSiren'])
-        if skill.startswith('Car12'): cfg.set_editor_property('pin_signal',waves['PinSignal'])
-        assign(cfg,names.split())
+            if fx.get_editor_property('siren_sound') != waves['PursuitSiren']:
+                fx.set_editor_property('siren_sound',waves['PursuitSiren'])
+                cfg.set_editor_property('fx',fx)
+                changed=True
+        if skill.startswith('Car09'):
+            gain = entries['FireSiren']['volume']
+            if cfg.get_editor_property('siren') != waves['FireSiren'] or not math.isclose(cfg.get_editor_property('siren_volume'),gain,abs_tol=1e-6):
+                cfg.set_editor_property('siren',waves['FireSiren'])
+                cfg.set_editor_property('siren_volume',gain)
+                changed=True
+        if skill.startswith('Car12') and cfg.get_editor_property('pin_signal') != waves['PinSignal']:
+            cfg.set_editor_property('pin_signal',waves['PinSignal'])
+            changed=True
+        assign(cfg,names.split(),changed)
         skill_profiles.append(cfg)
+    if skills_only:
+        assert set(skill_profiles).issubset(library.get_editor_property('skill_profiles'))
+        assign(library,['BoostStart'])
+        u.log(f'MATCH_SKILL_AUDIO_AUTHORED {len(waves)} sounds across {len(skill_profiles)} profiles and fallback boost')
+        return
     for ball,names in BALLS.items():
         cfg=asset('/Game/Data/Balls/DA_Ball_'+ball)
         assign(cfg,names.split()+'BallCapture BallLaunch BallDrop BallBounce BallHit BallArrival BallExpire'.split())
@@ -183,4 +218,4 @@ def configure():
 
 
 if __name__ == '__main__':
-    configure()
+    configure(skills_only='-skillsonly' in u.SystemLibrary.get_command_line().lower().split())

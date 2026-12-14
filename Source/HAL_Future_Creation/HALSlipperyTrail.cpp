@@ -229,7 +229,13 @@ void AHALSlipperyTrail::UpdateTrail()
 		if (FindTailGround(*Vehicle, Emission, Shape, Ground, &Normal)) { AddPoint(Ground, Normal, Age); }
 		else { bLinkNext = false; }
 	}
-	const bool bPumping=Age<Emission.EmissionSeconds && Points.Num()<Emission.MaximumPoints && bLinkNext;
+	// The pump can pause in midair. The valve still closes once when emission ends.
+	if (!bEmissionClosed && (Age >= Emission.EmissionSeconds || Points.Num() >= Emission.MaximumPoints))
+	{
+		bEmissionClosed = true;
+		HALSound::Broadcast(GetOwner(),EHALMatchSound::OilClose,Vehicle->GetActorLocation());
+	}
+	const bool bPumping = !bEmissionClosed && bLinkNext;
 	if (bPumpActive!=bPumping) { bPumpActive=bPumping; OnRep_Pump(); ForceNetUpdate(); }
 	UpdateReceivers(Age);
 }

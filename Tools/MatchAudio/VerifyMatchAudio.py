@@ -3,6 +3,7 @@ import hashlib
 import json
 import math
 import re
+import runpy
 import tempfile
 import wave
 from array import array
@@ -19,17 +20,9 @@ LEGACY = {
     "PinSignal": ("Abilities/DA_Ability_Car12_Batarang", "pin_signal"),
     "FeverCheer": ("Gameflow/DA_MatchFever", "crowd_cheer"),
 }
+VEHICLES = runpy.run_path(str(ROOT / 'Tools/MatchAudio/SkillSounds.py'))['SKILLS']
 SKILLS = {
-    "DA_Ability_SlipperyTrail": "OilLayLoop",
-    "DA_Ability_Car03_BattleTop": "TopStart TopSpinLoop TopContact",
-    "DA_Ability_Car04_BullCharge": "ChargeStart RamHit",
-    "DA_Ability_Car05_Tornado": "TornadoGather TornadoLoop TornadoLift",
-    "DA_Ability_Car06_PolicePursuit": "PursuitWarning ArrestClasp",
-    "DA_Ability_Car07_SideShift": "ShiftJet",
-    "DA_Ability_Car08_SmokeScreen": "SmokeVentLoop SmokeObscured",
-    "DA_Ability_Car09_WaterCannon": "WaterJetLoop WaterContactLoop",
-    "DA_Ability_HookThrow": "HookCast HookLatch HookThrow HookReel",
-    "DA_Ability_Car12_Batarang": "DartThrow DartPin PinnedWarning DartBurst",
+    **{'DA_Ability_' + skill: cues for skill, cues in VEHICLES.items()},
     "DA_MatchFever": "CrowdLoop CrowdReaction FireworkLaunch FireworkCrackle",
     "DA_Arena_SpecialBallSupply": "SupplyIncoming",
 }
@@ -106,13 +99,55 @@ def check_slots(profile, manifest):
     return found
 
 
+def check_vehicle_grants(library):
+    """Check the actual selected pawn, including the two game modes' shared boost fallback."""
+    expected = {name[3:5]: name for name in VEHICLES if name.startswith("Car")}
+    expected.update({"01": "SlipperyTrail", "02": "MovementBoost", "10": "HookThrow", "11": "SlipperyTrail"})
+    catalog = load("/Game/Data/Gameflow/DA_VehicleCatalog_Default")
+    resolved = {}
+    for row in fields(catalog, "vehicles"):
+        vehicle = str(fields(row, "vehicle_id"))
+        num = vehicle.removeprefix("Car_")
+        name = expected[num]
+        pawn = ue.get_default_object(fields(row, "vehicle_class"))
+        abilities = fields(pawn, "definition.abilities")
+        assert 0.1 <= fields(abilities, "full_recharge_seconds") <= 600, vehicle
+        if fields(abilities, "version") == ue.HALVehicleAbilityVersion.LEGACY_PLAYER_STATE:
+            assert name == "MovementBoost" and ue.HALMatchSound.BOOST_START in fields(library, "audio"), vehicle
+            for mode in ("BP_MVPB_ListenGameMode", "BP_MVPB_PracticeRoomGameMode"):
+                cls = ue.EditorAssetLibrary.load_blueprint_class("/Game/Blueprints/Gamemode/" + mode)
+                state = ue.get_default_object(fields(ue.get_default_object(cls), "player_state_class"))
+                primary = [g for g in fields(state, "default_abilities")
+                           if "Input.Ability.Primary" in fields(g, "input_tag").export_text()]
+                assert len(primary) == 1, (vehicle, mode)
+                ability = ue.get_default_object(fields(primary[0], "ability"))
+                assert isinstance(ability, ue.HALMovementBoostAbility), (vehicle, mode)
+        else:
+            grants = fields(abilities, "grants")
+            assert len(grants) == 1 and "Input.Ability.Primary" in fields(grants[0], "input_tag").export_text(), vehicle
+            ability = ue.get_default_object(fields(grants[0], "ability"))
+            assert isinstance(ability, getattr(ue, "HAL" + name.split("_")[-1] + "Ability")), vehicle
+            # Water and darts read the grant directly. Other skills read their class defaults.
+            source = grants[0] if num in ("09", "12") else ability
+            profile = load("/Game/Data/Abilities/DA_Ability_" + name)
+            assert fields(source, "skill_config") == profile, vehicle
+            if num in ("10", "11"):
+                assert fields(grants[0], "skill_config") == profile, vehicle
+                assert fields(grants[0], "ability").get_name() == "GA_" + name + "_C", vehicle
+        resolved[num] = name
+    assert resolved == expected, resolved
+    return resolved
+
+
 def main():
     REPORT.mkdir(parents=True, exist_ok=True)
     manifest = json.loads((SOURCE / "Bank.json").read_text())
     expected = {"SW_" + name for name in manifest}
-    assert {p.stem for p in SOURCE.glob("*.wav")} == expected
-    on_disk = {p.rsplit(".", 1)[-1] for p in ue.EditorAssetLibrary.list_assets(ASSETS)}
-    assert len(expected) == 81 and on_disk == expected, on_disk ^ expected
+    # The finish sequence imports its own final whistle into the same folder.
+    separate = {"SW_FinalWhistle"}
+    assert {p.stem for p in SOURCE.glob("*.wav")} - separate == expected
+    on_disk = {p.rsplit(".", 1)[-1] for p in ue.EditorAssetLibrary.list_assets(ASSETS)} - separate
+    assert on_disk == expected, on_disk ^ expected
     with tempfile.TemporaryDirectory(dir=REPORT) as tmp:
         results = {name: check_wave(Path(tmp), name, entry) for name, entry in manifest.items()}
     assert len({item["pcm_sha256"] for item in results.values()}) == len(manifest)
@@ -131,14 +166,7 @@ def main():
         cfg = load("/Game/Data/Balls/DA_Ball_" + ball)
         common = {"BallCapture", "BallLaunch", "BallDrop", "BallBounce", "BallHit", "BallArrival", "BallExpire"}
         assert set(names.split()) | common == check_slots(cfg, manifest), ball
-    for num, name in (("10", "HookThrow"), ("11", "SlipperyTrail")):
-        abilities = fields(load("/Game/Data/MVP_B/DA_Vehicle_Car_" + num), "abilities")
-        grants = fields(abilities, "grants")
-        assert len(grants) == 1 and fields(grants[0], "skill_config") == load("/Game/Data/Abilities/DA_Ability_" + name)
-        assert fields(grants[0], "ability").get_name() == "GA_" + name + "_C"
-        assert "Input.Ability.Primary" in fields(grants[0], "input_tag").export_text()
-        # The vehicle designer owns the recharge time independently of the sound profile.
-        assert 0.1 <= fields(abilities, "full_recharge_seconds") <= 600
+    vehicles = check_vehicle_grants(library)
     assert ue.get_editor_subsystem(ue.LevelEditorSubsystem).load_level("/Game/Maps/MVPB_Match")
     actors = ue.get_editor_subsystem(ue.EditorActorSubsystem).get_all_level_actors()
     fountains = [a for a in actors if isinstance(a, ue.HALStageSparkFountain)]
@@ -161,9 +189,9 @@ def main():
         assert inward > .98 and fields(actor, "spark_material"), actor.get_actor_label()
         stages[actor.get_actor_label()] = round(inward, 5)
     report = dict(waves=results, modern_slots=len(shared), existing_fields=list(LEGACY),
-                  stages=stages, infield=[a.get_actor_label() for a in infield], vehicle_grants={"10":"HookThrow", "11":"SlipperyTrail"})
+                  stages=stages, infield=[a.get_actor_label() for a in infield], vehicle_grants=vehicles)
     (REPORT / "BankReadback.json").write_text(json.dumps(report, indent=2), encoding="utf8")
-    ue.log(f"MATCH_AUDIO_READBACK passed {len(results)} PCM exports, {len(shared)} slots, four existing fields, two grants, four grandstand and four infield points")
+    ue.log(f"MATCH_AUDIO_READBACK passed {len(results)} PCM exports, {len(shared)} slots, four existing fields, {len(vehicles)} vehicle grants, four grandstand and four infield points")
 
 
 if __name__ == "__main__":

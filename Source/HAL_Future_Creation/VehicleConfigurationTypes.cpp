@@ -98,6 +98,11 @@ bool FBallControlFollowConfig::Validate(FString& Error) const
 bool FBallControlLaunchConfig::Validate(FString& Error) const
 {
 	if (!FMath::IsFinite(LaunchSpeedIncrement) || LaunchSpeedIncrement < 0.0f) { Error = TEXT("FBallControlLaunchConfig.LaunchSpeedIncrement is outside its valid finite range."); return false; }
+	if (!FMath::IsFinite(LaunchSpeedAtMaxForwardSpeed) || (LaunchSpeedAtMaxForwardSpeed != 0.f && LaunchSpeedAtMaxForwardSpeed < LaunchSpeedIncrement))
+	{
+		Error = TEXT("LaunchSpeedAtMaxForwardSpeed must be zero (full inheritance) or at least LaunchSpeedIncrement.");
+		return false;
+	}
 	if (!FMath::IsFinite(BaseRecoilDeltaSpeed) || BaseRecoilDeltaSpeed < 0.0f) { Error = TEXT("FBallControlLaunchConfig.BaseRecoilDeltaSpeed is outside its valid finite range."); return false; }
 	if (!FMath::IsFinite(MovingRecoilFraction) || MovingRecoilFraction < 0.0f || MovingRecoilFraction > 1.0f) { Error = TEXT("FBallControlLaunchConfig.MovingRecoilFraction is outside its valid finite range."); return false; }
 	if (!FMath::IsFinite(MaxRecoilDeltaSpeed) || MaxRecoilDeltaSpeed < 0.0f) { Error = TEXT("FBallControlLaunchConfig.MaxRecoilDeltaSpeed is outside its valid finite range."); return false; }
@@ -119,8 +124,13 @@ bool FBallControlDebugConfig::Validate(FString& Error) const
 	return true;
 }
 
-bool FBallControlConfig::Validate(FString& Error) const
+bool FBallControlConfig::Validate(FString& Error, float MaxForwardSpeed) const
 {
+	if (Launch.LaunchSpeedAtMaxForwardSpeed > 0.f && (!FMath::IsFinite(MaxForwardSpeed) || MaxForwardSpeed <= UE_SMALL_NUMBER))
+	{
+		Error = TEXT("A tuned launch speed requires a positive Drive.MaxForwardSpeed.");
+		return false;
+	}
 	return Acquisition.Validate(Error) && Control.Validate(Error) && Launch.Validate(Error) && ForcedRelease.Validate(Error) && Debug.Validate(Error);
 }
 

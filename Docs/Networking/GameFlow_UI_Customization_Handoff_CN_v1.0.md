@@ -2,6 +2,8 @@
 
 日期：2026-11-06。依据当前 `main/328b78e` 的 C++ 接口，覆盖 GF-1～GF-7 及相机输入边界修复。面向制作 UMG／Widget Blueprint 的团队成员。
 
+2026-12-13 补充：现有练习菜单的美术替换以[第 11 节接口基线](#practice-menu-baseline-20261213)为准；该节已核对保存的正式资产，不沿用早期建议名称。
+
 **交付目标：替换界面布局、素材、动画与显示文案，沿用现有创建房间、选车、开赛、观战和结算逻辑。** 本文没有创建或修改任何 Widget Blueprint、DA 或地图；下文 WBP 名称是建议名称，需要团队在 Editor 中创建并接线。
 
 ## 1. 先理解页面与代码的关系
@@ -277,3 +279,122 @@ UI 成员提交新 WBP／图片／字体及实际修改的 GI／品牌 DA／Cata
 - 源码核对入口：`HALNetworkGameInstance.h/.cpp`（三个Screen槽／页面生命周期）、`HALFrontEndViewTypes.h`（View）、`HALArcadeEntryWidget.h`、`HALPracticeRoomWidget.h`（事件与动作）、`HALRoomWidgetInterface.cpp`（View组装）、`HALRoundMatchTypes.h`（结果快照）、`HALMenuWidgetBase.h/.cpp`（焦点／返回）。
 
 本文件是基于当前源码的团队接线说明，不是新增UI功能的施工或验收记录。后续新增独立页面槽或View字段时应同步维护本文与项目状态入口。
+
+<a id="practice-menu-baseline-20261213"></a>
+
+## 11. 练习菜单美术替换接口基线（2026-12-13）
+
+基点 `main/e2199a1`，UE 5.8.3-58210709。已通过 Editor 只读加载核对正式菜单及关联资产，并与当前 C++ 对照。本节记录已保存的接口与行为，不代表本次已经完成 PIE、真实手柄或多人运行验收。美术改版尚未实施。
+
+### 11.1 资产与对外契约
+
+正式资产为 `/Game/UI/GameFlow/Screens/PreMatchFlow/WBP_GF_PracticeMenu`，直接父类是普通 `UserWidget`，不是 `HALGameFlowScreenWidget`。当前菜单通过普通蓝图函数和事件分发器与 Room 协作，不使用通用 `Actions` 映射。
+
+`/Game/UI/GameFlow/WBP_GF_Room` 是菜单唯一的直接包引用方，以 `PracticeMenuWidget` 持有菜单实例。Room 的父类为 `HALPracticeRoomWidget`；Room 的直接包引用方为 `/Game/Blueprints/Network/BP_MVPB_NetworkGameInstance`。保留原菜单资产及 Room 的实例引用可维持现有页面入口。
+
+以下对外名称、参数与语义是替换美术时的兼容基线：
+
+| 接口 | 当前契约 |
+|---|---|
+| `ApplyView(View)` | 输入 `FHALRoomView`，刷新按钮可用性和房主开赛入口显隐 |
+| `GetDefaultFocusTarget()` | 输出 `FocusTarget`，类型为 `Widget`；当前返回继续按钮 |
+| `OnStartMatchRequested` | 无参数事件分发器，请求开始比赛 |
+| `OnResumeRequested` | 无参数事件分发器，请求关闭菜单并继续驾驶 |
+| `OnChangeVehicleRequested` | 无参数事件分发器，请求取消确认并返回选车 |
+| `OnLeaveRequested` | 无参数事件分发器，请求离开房间 |
+
+当前菜单没有 `SetScreenActive` 函数，也没有第五个设置事件分发器。不要把通用页面契约或新的父类当作已存在的资产接口。
+
+### 11.2 五项功能的现有行为
+
+| 功能 | 当前控件／入口 | 现有处理接口 | 必须保留的规则 |
+|---|---|---|---|
+| 开始比赛 | `StartMatchButton`，通知 `OnStartMatchRequested` | Room 的 `StartRoomMatch()` → Controller 的 `RequestStartMatch()` | 仅房主显示；按 `bCanStart` 启用。服务器继续检查人数、所有玩家就绪、阶段和配置 |
+| 继续 | `ResumeButton`，通知 `OnResumeRequested` | `ResumeDriving()` → `ToggleRoomMenu()` | 按 `bCanResume` 启用；关闭本地菜单、恢复驾驶，不重新确认或生成车辆 |
+| 手柄驾驶方式 | C++ 运行时加入的 `DrivingModeButton` | `ToggleDrivingOption()` → 本地玩家的 `HALDrivingControls::Toggle()` | 练习房开放期间允许切换方向盘／画面方向；保存本地偏好，正式比赛锁定。当前不是独立设置页面 |
+| 更换车辆 | `ChangeVehicleButton`，通知 `OnChangeVehicleRequested` | `CancelSelection()` → `CancelRoomConfirmation()` | 按 `bCanCancel` 启用；服务器取消 Ready、清理当前练习车辆并回到选车，不离开房间 |
+| 离开房间 | `LeaveButton`，通知 `OnLeaveRequested` | `LeaveCurrentRoom()` → Controller 的 `LeaveRoom()` | 按 `bCanLeave` 启用。Client 返回入口；Host 关闭房间并通知其他玩家返回入口 |
+
+四个已保存的按钮是普通 `UButton`。`ApplyView` 只控制这四项；驾驶方式按钮的文本和可用性由 C++ 单独刷新。菜单重做为五个按钮组件时，需要适配内部类型和驾驶方式入口，同时保持上述请求语义。
+
+### 11.3 显示、输入与焦点基线
+
+- 练习中，Room 在房间可用、`Phase=Open`、`LocalPhase=Ready`、`bMenuVisible=true`、非结算时显示菜单；其他练习状态收起菜单。驾驶 HUD 与菜单互斥，返回选车依据服务器更新后的玩家阶段。
+- Controller 支持 Esc、Tab（排除 Alt+Tab）和手柄 Menu 打开／切换菜单；菜单返回由既有 Esc／B／Menu 处理。开关菜单不暂停服务器世界。
+- 打开菜单时 C++ 接管本地菜单输入并停止驾驶输入；关闭后恢复游戏输入。美术改版不自行建立第二套 Input Mode 或驾驶输入切换。
+- 当前默认焦点为继续按钮。Room 在菜单新出现时安排焦点，并在短暂延迟后确认菜单仍显示，再把用户焦点交给默认目标。
+- 当前保存菜单没有自定义焦点选中外观逻辑。改版需要为新按钮建立随焦点变化的选中表现；本轮未以真实手柄复现或验收该表现问题。
+- 当前资产还用于正式比赛中的兼容菜单路径。Playing 时可以继续／离房，开赛和换车不可用，驾驶方式锁定；因此美术替换后的回归范围也包括比赛菜单。
+
+### 11.4 核对范围与后续验收
+
+本次核对了菜单父类、事件图、两个普通函数、四个分发器、Room 的绑定与显示逻辑、资产引用关系和五项功能的 C++ 处理路径。175 份受保护的界面资产、网络蓝图及配置前后内容一致；四个读取的蓝图加载时均为 `BS_UP_TO_DATE`。未修改或保存蓝图，未重新编译 C++ 或蓝图。
+
+改版后应按此基线复验练习中开关菜单、默认继续焦点、五项功能、Host／Client 权限差异及正式比赛菜单。真实手柄选中效果、实际离房转场、多人和打包验收仍待执行。此前项目状态中记录的返回标题加载界面 UMG 断言，本轮没有复测，不记为已修复。
+
+<a id="menu-button-widget-20261213"></a>
+
+## 12. 通用菜单按钮 C++ 父类（2026-12-13）
+
+`UHALMenuButtonWidget` 为手工制作的 `WBP_GF_MenuButton` 提供共用交互。容器中的五个按钮使用同一 WBP 类的不同实例，各自配置内容。按钮只转发点击，不决定开赛、换车、驾驶方式或离房规则；第 11 节的菜单对外契约保持。
+
+所需绑定为 `BTN_ClickArea`（Button）、`HB_Content`（HorizontalBox）、`TXT_ActionName`（TextBlock）及 `IMG_NormalPlate`、`IMG_SelectedPlate`、`IMG_SelectedAccent`、`IMG_SelectionMarker`、`IMG_FunctionIcon`（Image）。中间的 Overlay／SizeBox 层级不影响绑定。实际焦点由启用 `Is Focusable` 的内部 Button 承接，外层 UserWidget 不增加第二个导航停靠点。
+
+| 配置／接口 | 功能 |
+|---|---|
+| `ActionName`／`SetActionName` | 实例显示文字，运行时也可更新 |
+| `FunctionIcon`／`SetFunctionIcon` | 实例图标贴图；不改变作者设定的图标尺寸，空值隐藏图标但保留占位 |
+| `NormalContentColor` | 正常／禁用状态的文字与功能图标颜色，默认白色 |
+| `SelectedContentColor` | 选中时的文字与功能图标颜色，默认 `#2D243F` |
+| `DisabledContentOpacity` | 禁用时内容透明度倍率，范围 0～1，默认 0.45 |
+| `PreviewState` | Designer 预览 Normal／Selected／Disabled；不改变游戏中的实际状态 |
+| `OnClicked`／`OnNativeClicked` | 分别供蓝图和 C++ 接收一次按钮激活 |
+| `GetFocusTarget()` | 返回内部 Button，供容器既有焦点接口使用 |
+| `IsButtonSelected()` | 只读查询当前选中表现 |
+| 继承的 `SetIsEnabled` | 同步禁用内部 Button，使其不能点击或参与导航 |
+
+正常与禁用时使用普通底板；选中时显示选中底板、右侧装饰和左侧标记。未显示的底板使用 Hidden 保留布局占位，避免不同宽度的素材导致菜单行跳动。底板贴图、Tint、字体、字号、间距和 SizeBox 尺寸由作者保留；C++ 只管理状态显隐、内容颜色和禁用透明度。
+
+键盘／手柄的实际用户焦点驱动选中表现。鼠标进入或真实移动到按钮时，将同一本地玩家的焦点移至内部 Button；导航离开时同时清除旧悬停选择，静止鼠标不会保留第二处高亮。原生 Button 处理确认键和点击，按钮类转发事件；不新增输入映射、全局输入处理器或 Tick。重复构建保持单次绑定，销毁时解除内部点击订阅。
+
+本环节只实现 C++ 按钮类。现有 WBP 资产由团队手动更换父类和配置，五项菜单业务绑定适配是后续环节；本轮不代理创建、改父类或保存 Widget Blueprint。
+
+验证状态：UE 5.8.3 Editor 构建通过，按钮专项 3 项和既有 UI／输入提示 20 项自动化通过，0 测试警告／失败。实际手工 WBP 仍待接入新父类，PIE、真实手柄观感和正式菜单五项功能接入未在本轮验收。
+
+<a id="practice-menu-buttons-20261213"></a>
+
+## 13. 练习菜单通用按钮接入（2026-12-13）
+
+团队已手动将 `WBP_GF_MenuButton` 派生自 `HALMenuButtonWidget`，并在菜单中放置五个实例。本环节经用户授权，通过 Editor 接口迁移已有未提交的 `WBP_GF_PracticeMenu` 交互连接。该资产仍派生普通 `UserWidget`，第 11 节的两个函数签名和四个无参数请求分发器保持；`WBP_GF_Room` 的原绑定及业务调用链保持。
+
+| 功能 | 旧入口 → 新入口 | 对外行为／条件 |
+|---|---|---|
+| 开赛 | `StartMatchButton` → `BTN_StartMatch.OnClicked` | `OnStartMatchRequested`；按 `bCanStart` 启用，非房主收起 |
+| 继续 | `ResumeButton` → `BTN_Resume.OnClicked` | `OnResumeRequested`；按 `bCanResume` 启用 |
+| 驾驶方式 | 自动加入 `DrivingModeButton` → 现有 `BTN_PadSettings.OnClicked` | C++ `ToggleDrivingOption`；保留本地偏好与原阶段锁定 |
+| 重新选车 | `ChangeVehicleButton` → `BTN_ChangeVehicle.OnClicked` | `OnChangeVehicleRequested`；按 `bCanCancel` 启用 |
+| 离房 | `LeaveButton` → `BTN_LeaveRoom.OnClicked` | `OnLeaveRequested`；按 `bCanLeave` 启用 |
+
+蓝图保存变化限定为：五个新实例的 `Is Variable` 从 false 改为 true；四个点击入口切换到新组件；`ApplyView` 的四项启用目标和房主显隐目标改为新组件；`GetDefaultFocusTarget` 从旧 `ResumeButton` 改为 `BTN_Resume.GetFocusTarget()`，返回内部 `BTN_ClickArea`。字体、素材、Tint、内容和布局保持作者配置，未修改或保存按钮 WBP、Room 或其他资产。
+
+Room 的驾驶方式适配优先使用新组件，动态刷新其标签和启用状态；重复初始化不会叠加订阅，销毁时解除绑定。存在新 `BTN_PadSettings` 时，保留的旧按钮和旧返回提示在运行时禁用并收起，Designer 中仍保留，团队可删除。仅旧布局继续使用原自动插入路径。菜单焦点 API 同时接受新按钮组件并解析内部焦点目标；按钮原有焦点／悬停／禁用表现继续由事件更新，没有新增 Tick 或输入映射。
+
+验证状态：UE 5.8.3 Editor 构建通过；菜单 2 项、通用按钮 3 项、输入提示 7 项、UI 集成 13 项及驾驶方向 1 项，共 26 项自动化通过，0 测试警告／失败。检查涵盖正式菜单四分发器、房主显隐、禁用、内部默认焦点、驾驶方式绑定和内存中移除旧控件后的适配；菜单、按钮与 Room 蓝图均编译通过。布局与美术配置对比一致，菜单图表不再引用四个旧按钮；177 份受保护文件中仅菜单因迁移改变，测试期间全部保持。真实鼠标／键盘／手柄整条业务流程、双端开赛／重新选车／离房、正式比赛驾驶方式锁定和打包尚未在本轮实测。
+
+2026-12-14 复核：上述接口与驾驶方式适配仍完整，跳过重复实现。当前开赛按钮在房主视图显示、非房主视图折叠，启用条件仍为 `bCanStart`；原生请求及服务器保留身份、阶段和就绪检查。菜单／按钮及房间开赛权限 7 项回归通过，0 测试警告／失败；三个相关蓝图状态正常，177 份受保护文件未变。本轮未修改源码或资产、未重新编译 C++，真实双端画面与完整开赛转场仍待实测。
+
+<a id="practice-menu-match-20261214"></a>
+
+## 14. 练习与正式比赛菜单显示（2026-12-14）
+
+现有菜单继续共用按钮组件和原有对外接口，由 C++ 根据房间阶段更新显示。开赛入口仅在房间可用、`Phase=Open` 且本地玩家为房主时显示，启用仍取决于 `bCanStart`；进入比赛流程后统一折叠。
+
+| 控件 | 练习阶段 | 比赛中（Playing） |
+|---|---|---|
+| `BTN_StartMatch` | 仅房主显示，按原条件启用 | 所有玩家均折叠，不能激活或导航 |
+| `BTN_Resume` | `練習に戻る` | `試合に戻る` |
+| `TXT_RoomType` | `PRACTICE ROOM` | `IN MATCH` |
+
+返回练习时恢复对应文案和房主开赛入口；菜单重复打开及重新创建均应用当前阶段。保持原点击、返回、内部焦点和驾驶方式锁定，更新由现有阶段通知驱动，无新增 Tick。字体、图标、素材和布局保持作者配置，本环节不修改蓝图资产。
+
+验证状态：UE 5.8.3 Editor 编译通过，新增阶段显示专项与既有菜单、按钮、输入提示、UI 集成及驾驶方向共 27 项回归通过，0 测试警告／失败。检查包含双方阶段显示、重复打开、菜单重建、返回练习恢复、继续分发器与布局保持；测试期间 182 份受保护文件未变。最终两端画面与按钮操作由用户手动验收。

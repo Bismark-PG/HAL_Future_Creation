@@ -73,7 +73,7 @@
   },
   "PursuitSiren": {
     "loop": true,
-    "volume": 0.66
+    "volume": 0.35
   },
   "PursuitWarning": {
     "loop": false,
@@ -97,15 +97,15 @@
   },
   "FireSiren": {
     "loop": true,
-    "volume": 0.65
+    "volume": 0.38
   },
   "WaterJetLoop": {
     "loop": true,
-    "volume": 0.46
+    "volume": 0.633
   },
   "WaterContactLoop": {
     "loop": true,
-    "volume": 0.38
+    "volume": 0.515
   },
   "HookCast": {
     "loop": false,
@@ -133,7 +133,7 @@
   },
   "PinSignal": {
     "loop": false,
-    "volume": 0.57
+    "volume": 0.64
   },
   "PinnedWarning": {
     "loop": false,
@@ -322,5 +322,65 @@
   "FireworkCrackle": {
     "loop": false,
     "volume": 0.58
+  },
+  "OilOpen": {
+    "loop": false,
+    "volume": 0.61
+  },
+  "OilClose": {
+    "loop": false,
+    "volume": 0.46
+  },
+  "TopStop": {
+    "loop": false,
+    "volume": 0.45
+  },
+  "ChargeDriveLoop": {
+    "loop": true,
+    "volume": 0.42
+  },
+  "ChargeStop": {
+    "loop": false,
+    "volume": 0.47
+  },
+  "TornadoEnd": {
+    "loop": false,
+    "volume": 0.44
+  },
+  "SmokeOpen": {
+    "loop": false,
+    "volume": 0.63
+  },
+  "SmokeClose": {
+    "loop": false,
+    "volume": 0.44
+  },
+  "WaterOpen": {
+    "loop": false,
+    "volume": 0.59
+  },
+  "WaterClose": {
+    "loop": false,
+    "volume": 0.38
+  },
+  "WaterHitFirst": {
+    "loop": false,
+    "volume": 0.505
+  },
+  "WaterHitNext": {
+    "loop": false,
+    "volume": 0.211
+  },
+  "WaterHitLast": {
+    "loop": false,
+    "volume": 0.181
+  },
+  "WaterWall": {
+    "loop": false,
+    "volume": 0.403
+  },
+  "HookSwing": {
+    "loop": false,
+    "volume": 0.53
   }
 }

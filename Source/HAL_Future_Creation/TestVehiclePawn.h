@@ -183,7 +183,7 @@ protected:
 	UPROPERTY(VisibleAnywhere,BlueprintReadOnly,Category="Vehicle|Components")
 	TObjectPtr<UHALPursuitTargetComponent> PursuitTarget;
 
-	/** Visible MVP marker for the physical forward / future launch direction. */
+	/** Editor reference for the physical forward direction. Hidden during play by default. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Vehicle|Components")
 	TObjectPtr<UArrowComponent> ForwardArrow;
 
@@ -333,7 +333,6 @@ private:
 	void OnCameraStick(const FInputActionValue& Value);
 	void OnCameraStickCompleted(const FInputActionValue& Value);
 
-	double LastBodySound = -1.;
 	UFUNCTION()
 	void OnCollisionRootHit(
 		UPrimitiveComponent* HitComponent,

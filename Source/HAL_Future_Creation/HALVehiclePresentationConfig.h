@@ -190,6 +190,15 @@ class HAL_FUTURE_CREATION_API UHALVehiclePresentationConfig : public UHALSoundPr
 	GENERATED_BODY()
 public:
 	UHALVehiclePresentationConfig();
+	/** Shared engine, tires and contact sounds. Entries in this car's Audio map take precedence, including mutes. */
+	UPROPERTY(EditAnywhere, Category = "Audio")
+	TObjectPtr<UHALSoundProfile> DrivingAudio;
+
+	UHALSoundProfile* DrivingProfile(EHALMatchSound Id)
+	{
+		return DrivingAudio && !Audio.Contains(Id) ? DrivingAudio.Get() : this;
+	}
+
 	/** Enable only after importing and calibrating this model; defaults deliberately stay unready. */
 	UPROPERTY(EditAnywhere, Category = "Status")
 	bool bReadyForUse = false;

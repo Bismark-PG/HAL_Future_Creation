@@ -80,7 +80,13 @@ private:
 	bool bSirenStarted = false;
 	FGuid Activation;
 	FHALAttackSourceSnapshot Attack;
-	TMap<TWeakObjectPtr<ATestVehiclePawn>, double> NextHit;
+	struct FTargetPulse
+	{
+		double NextTime = -1.;
+		uint8 SoundIndex = 0;
+	};
+	TMap<TWeakObjectPtr<ATestVehiclePawn>, FTargetPulse> NextHit;
+	bool bTouchingWall = false;
 	TSet<TWeakObjectPtr<ABasicBallActor>> LaunchedContacts;
 	TWeakObjectPtr<ABasicBallActor> PendingBall;
 	struct FBallSample

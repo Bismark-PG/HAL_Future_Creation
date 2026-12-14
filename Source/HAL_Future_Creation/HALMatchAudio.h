@@ -96,6 +96,33 @@ enum class EHALMatchSound : uint8
 	CrowdReaction,
 	FireworkLaunch,
 	FireworkCrackle,
+
+	// Append only. These keys are serialized in the shipped sound profiles.
+	OilOpen,
+	OilClose,
+	TopStop,
+	ChargeDriveLoop,
+	ChargeStop,
+	TornadoEnd,
+	SmokeOpen,
+	SmokeClose,
+	WaterOpen,
+	WaterClose,
+	WaterHitFirst,
+	WaterHitNext,
+	WaterHitLast,
+	WaterWall,
+	HookSwing,
+
+	// Vehicle presentation profiles. EngineLoop is the middle RPM band.
+	Ignition,
+	EngineIdleLoop,
+	EngineHighLoop,
+	ReverseLoop,
+	TireRollLoop,
+	GearShift,
+	ThrottleLift,
+	BrakeRelease,
 };
 
 USTRUCT(BlueprintType)
@@ -153,6 +180,9 @@ public:
 	void Phase(const AActor* Source,EHALMatchSound Id,double AtServerTime,FVector Point,const UHALSoundProfile* Profile=nullptr,bool bScreen=false);
 	static double Clock(const UWorld* World);
 private:
+#if WITH_DEV_AUTOMATION_TESTS
+	friend struct FHALVehicleAbilityTestAccess;
+#endif
 	using FVoiceKey = TPair<TWeakObjectPtr<const AActor>,EHALMatchSound>;
 	struct FVoice
 	{

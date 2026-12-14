@@ -1,11 +1,20 @@
 #include "HALPracticeRoomWidget.h"
 #include "HALDrivingControls.h"
 #include "HALDrivingModeSelectWidget.h"
+#include "HALMenuButtonWidget.h"
+#include "Animation/WidgetAnimation.h"
+#include "Animation/WidgetAnimationState.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Button.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
+#include "MovieScene.h"
+#include "MovieSceneCommonHelpers.h"
+#include "MovieSceneTimeHelpers.h"
+#include "Sections/MovieSceneFloatSection.h"
+#include "Tracks/MovieSceneFloatTrack.h"
+#include "UObject/UnrealType.h"
 #include "HALCameraMath.h"
 #include "HALArcadeStyle.h"
 #include "HALPlayerController.h"
@@ -115,6 +124,12 @@ bool UHALPracticeRoomWidget::CanChangeDrivingOption() const
 }
 void UHALPracticeRoomWidget::RefreshDrivingOption()
 {
+	if (DrivingOptionWidget)
+	{
+		DrivingOptionWidget->SetIsEnabled(CanChangeDrivingOption());
+		const FText Label = DrivingOptionLabel();
+		if (!DrivingOptionWidget->GetActionName().EqualTo(Label)) { DrivingOptionWidget->SetActionName(Label); }
+	}
 	if (DrivingOptionButton) { DrivingOptionButton->SetIsEnabled(CanChangeDrivingOption()); }
 	if (DrivingOptionText)
 	{
@@ -127,12 +142,132 @@ void UHALPracticeRoomWidget::ToggleDrivingOption()
 	if (auto* Driving = UHALDrivingControls::For(GetOwningPlayer())) { Driving->Toggle(); }
 	RefreshDrivingOption();
 }
+void UHALPracticeRoomWidget::RefreshPracticeMenuPresentation(const FHALRoomView& View)
+{
+	if (!DrivingOptionMenu || !DrivingOptionWidget) { return; }
+	// Run after the existing Blueprint view so its host-only visibility cannot reopen Start during a match.
+	if (auto* Start = Cast<UHALMenuButtonWidget>(DrivingOptionMenu->GetWidgetFromName(TEXT("BTN_StartMatch"))))
+	{
+		const bool bShowStart = View.bRoomAvailable && View.Phase == EHALRoomPhase::Open && View.bHost;
+		Start->SetIsEnabled(bShowStart && View.bCanStart);
+		Start->SetVisibility(bShowStart ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+	}
+	const bool bInMatch = View.Phase == EHALRoomPhase::Playing;
+	if (auto* Resume = Cast<UHALMenuButtonWidget>(DrivingOptionMenu->GetWidgetFromName(TEXT("BTN_Resume"))))
+	{
+		const FText Label = bInMatch ? NSLOCTEXT("HALPracticeMenu", "ResumeMatch", "試合に戻る")
+			: NSLOCTEXT("HALPracticeMenu", "ResumePractice", "練習に戻る");
+		if (!Resume->GetActionName().EqualTo(Label)) { Resume->SetActionName(Label); }
+	}
+	if (auto* RoomType = Cast<UTextBlock>(DrivingOptionMenu->GetWidgetFromName(TEXT("TXT_RoomType"))))
+	{
+		const FText Label = bInMatch ? NSLOCTEXT("HALPracticeMenu", "InMatch", "IN MATCH")
+			: NSLOCTEXT("HALPracticeMenu", "PracticeRoom", "PRACTICE ROOM");
+		if (!RoomType->GetText().EqualTo(Label)) { RoomType->SetText(Label); }
+	}
+}
+namespace
+{
+	void ApplyPracticeMenuOpacity(UUserWidget& Menu, const UWidgetAnimation& Animation, bool bAtEnd)
+	{
+		const UMovieScene* Scene = Animation.GetMovieScene();
+		if (!Scene) { return; }
+		const auto Range = Scene->GetPlaybackRange();
+		if (Range.IsEmpty() || Range.GetLowerBound().IsOpen() || Range.GetUpperBound().IsOpen()) { return; }
+
+		// The content fade starts later than the plate slide. Seed its first value before playback,
+		// and show the authored final opacity when the opening is skipped, stopped or finished.
+		const FFrameNumber Frame = bAtEnd ? UE::MovieScene::DiscreteExclusiveUpper(Range) - 1
+			: UE::MovieScene::DiscreteInclusiveLower(Range);
+		for (const FWidgetAnimationBinding& Binding : Animation.GetBindings())
+		{
+			const FMovieSceneBinding* SceneBinding = Scene->FindBinding(Binding.AnimationGuid);
+			UWidget* Widget = Menu.GetWidgetFromName(Binding.WidgetName);
+			if (!SceneBinding || !Widget) { continue; }
+
+			for (const UMovieSceneTrack* Track : SceneBinding->GetTracks())
+			{
+				const auto* FloatTrack = Cast<UMovieSceneFloatTrack>(Track);
+				if (!FloatTrack || FloatTrack->GetPropertyName() != TEXT("RenderOpacity")) { continue; }
+
+				const auto* Section = Cast<UMovieSceneFloatSection>(MovieSceneHelpers::FindNearestSectionAtTime(FloatTrack->GetAllSections(), Frame));
+				float Opacity;
+				if (Section && Section->GetChannel().Evaluate(Frame, Opacity)) { Widget->SetRenderOpacity(Opacity); }
+			}
+		}
+	}
+}
+
+void UHALPracticeRoomWidget::UpdatePracticeMenuOpenAnimation(const FHALRoomView& View)
+{
+	if (!DrivingOptionMenu || !PracticeMenuOpenAnimation) { return; }
+	const bool bOpen = View.bRoomAvailable && View.Phase == EHALRoomPhase::Open
+		&& View.bMenuVisible && DrivingOptionMenu->IsVisible();
+	if (bOpen == bPracticeMenuWasOpen) { return; }
+	if (!bOpen)
+	{
+		StopPracticeMenuOpenAnimation();
+		return;
+	}
+
+	bPracticeMenuWasOpen = true;
+	UUserWidget* Menu = DrivingOptionMenu;
+	UWidgetAnimation* Animation = PracticeMenuOpenAnimation;
+	ApplyPracticeMenuOpacity(*Menu, *Animation, /*bAtEnd=*/false);
+	const auto Playback = Menu->PlayAnimation(Animation, 0.f, 1, EUMGSequencePlayMode::Forward, 1.f, true);
+	if (auto* State = Playback.GetAnimationState())
+	{
+		State->GetOnWidgetAnimationFinished().AddWeakLambda(Menu, [Menu](FWidgetAnimationState& Finished)
+		{
+			ApplyPracticeMenuOpacity(*Menu, *Finished.GetAnimation(), /*bAtEnd=*/true);
+		});
+		Menu->FlushAnimations();
+	}
+	else { ApplyPracticeMenuOpacity(*Menu, *Animation, /*bAtEnd=*/true); }
+}
+
+void UHALPracticeRoomWidget::StopPracticeMenuOpenAnimation()
+{
+	bPracticeMenuWasOpen = false;
+	if (DrivingOptionMenu && PracticeMenuOpenAnimation && DrivingOptionMenu->IsAnimationPlaying(PracticeMenuOpenAnimation))
+	{
+		DrivingOptionMenu->StopAnimation(PracticeMenuOpenAnimation);
+		DrivingOptionMenu->FlushAnimations();
+	}
+}
+
 void UHALPracticeRoomWidget::AddDrivingOptionToMenu()
 {
 	if (!UsesDesignerLayout()) { return; }
 	// The authored practice and match menu share the same button stack.
 	auto* Menu = Cast<UUserWidget>(GetWidgetFromName(TEXT("PracticeMenuWidget")));
 	if (!Menu) { Menu = LocalMenuScreen; }
+	ClearDrivingOptionBindings();
+	if (!Menu) { return; }
+	if (auto* Option = Cast<UHALMenuButtonWidget>(Menu->GetWidgetFromName(TEXT("BTN_PadSettings"))))
+	{
+		DrivingOptionMenu = Menu;
+		DrivingOptionWidget = Option;
+		if (const auto* AnimationProperty = FindFProperty<FObjectPropertyBase>(Menu->GetClass(), TEXT("ANIM_PracticeMenu_Open")))
+		{
+			PracticeMenuOpenAnimation = Cast<UWidgetAnimation>(AnimationProperty->GetObjectPropertyValue_InContainer(Menu));
+			if (PracticeMenuOpenAnimation) { ApplyPracticeMenuOpacity(*Menu, *PracticeMenuOpenAnimation, /*bAtEnd=*/true); }
+		}
+		if (const auto* Resume = Cast<UHALMenuButtonWidget>(Menu->GetWidgetFromName(TEXT("BTN_Resume"))))
+		{ DrivingMenuResumeButton = Cast<UButton>(Resume->GetFocusTarget()); }
+		Option->OnClicked.AddUniqueDynamic(this,&ThisClass::ToggleDrivingOption);
+		// Retained legacy controls must not participate in layout, input or navigation.
+		for (const FName Name : {FName(TEXT("StartMatchButton")), FName(TEXT("ResumeButton")),
+			FName(TEXT("ChangeVehicleButton")), FName(TEXT("LeaveButton")), FName(TEXT("DrivingModeButton")),
+			FName(TEXT("練習に戻るテキスト"))})
+		{
+			if (auto* Legacy = Menu->GetWidgetFromName(Name))
+			{ Legacy->SetIsEnabled(false); Legacy->SetVisibility(ESlateVisibility::Collapsed); }
+		}
+		RefreshDrivingOption();
+		RefreshPracticeMenuPresentation(GetRoomView());
+		return;
+	}
 	auto* Resume = Menu ? Cast<UButton>(Menu->GetWidgetFromName(TEXT("ResumeButton"))) : nullptr;
 	if (!Resume && Menu) { Resume = Cast<UButton>(Menu->GetWidgetFromName(TEXT("Btn_Resume"))); }
 	if (!Resume) { return; }
@@ -172,9 +307,19 @@ void UHALPracticeRoomWidget::AddDrivingOptionToMenu()
 	Button->OnClicked.AddUniqueDynamic(this,&ThisClass::ToggleDrivingOption);
 	RefreshDrivingOption();
 }
+void UHALPracticeRoomWidget::ClearDrivingOptionBindings()
+{
+	StopPracticeMenuOpenAnimation();
+	PracticeMenuOpenAnimation = nullptr;
+	if (DrivingOptionWidget) { DrivingOptionWidget->OnClicked.RemoveDynamic(this,&ThisClass::ToggleDrivingOption); }
+	if (DrivingOptionButton) { DrivingOptionButton->OnClicked.RemoveDynamic(this,&ThisClass::ToggleDrivingOption); }
+	DrivingOptionWidget = nullptr; DrivingOptionButton = nullptr; DrivingOptionText = nullptr;
+	DrivingOptionMenu = nullptr; DrivingMenuResumeButton = nullptr;
+}
 void UHALPracticeRoomWidget::NativeDestruct()
 {
 	DismissDrivingModeDialog();
+	ClearDrivingOptionBindings();
 	ClearRoomScreens();
 	if (GetWorld()) { GetWorld()->GetTimerManager().ClearTimer(InputRefreshTimer); }
 	if (FSlateApplication::IsInitialized()) { FSlateApplication::Get().OnApplicationActivationStateChanged().RemoveAll(this); }

@@ -23,6 +23,7 @@
 #include "Interfaces/IPv4/IPv4Address.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/PackageName.h"
+#include "UObject/UObjectGlobals.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogHALNetworkMenu, Log, All);
 
@@ -30,6 +31,7 @@ void UHALNetworkGameInstance::Init()
 {
 	Super::Init();
 	RegisterTravelLoadingMovie();
+	FCoreUObjectDelegates::PreLoadMapWithContext.AddUObject(this,&ThisClass::PrepareLoadingBeforeMap);
 	if (GEngine)
 	{
 		GEngine->OnNetworkFailure().AddUObject(this, &UHALNetworkGameInstance::OnNetworkFailure);
@@ -39,6 +41,8 @@ void UHALNetworkGameInstance::Init()
 
 void UHALNetworkGameInstance::Shutdown()
 {
+	FTSTicker::GetCoreTicker().RemoveTicker(LoadingStartupTicker); LoadingStartupTicker.Reset();
+	FCoreUObjectDelegates::PreLoadMapWithContext.RemoveAll(this);
 	ResetMatchResources();
 	bReturnToEntryLoadingPending = false;
 	FinishConnection(); EndTravelPresentation();
@@ -49,6 +53,8 @@ void UHALNetworkGameInstance::Shutdown()
 		GEngine->OnTravelFailure().RemoveAll(this);
 	}
 	ReplaceVisibleWidget(nullptr);
+	PreparedLoadingSlate.Reset(); PreparedLoadingWidget=nullptr;
+	LoadingTextAtlas.Reset(); LoadingTextAtlasTexture=nullptr;
 	Super::Shutdown();
 }
 
@@ -68,6 +74,7 @@ void UHALNetworkGameInstance::LoadComplete(const float LoadTime, const FString& 
 bool UHALNetworkGameInstance::HostMatch()
 {
 	if (bConnecting || bReturningToEntry || bPracticeRoomActive) { return false; }
+	if (!EnsureLoadingPresentationReady()) { return false; }
 	if (!GetWorld() || MatchMapPath.IsEmpty() || !FPackageName::DoesPackageExist(MatchMapPath))
 	{
 		SetConnectionMessage(TEXT("Match map is not configured."));
@@ -120,6 +127,7 @@ bool UHALNetworkGameInstance::JoinFromRoomBrowser(const FHALLANRoom& Target, con
 		SetConnectionMessage(TEXT("No local player is available to join the match."));
 		return false;
 	}
+	if (!EnsureLoadingPresentationReady()) { return false; }
 
 	SetConnectionMessage(FString::Printf(TEXT("Connecting to %s:%d..."), *Address.ToString(), Port));
 	LastHostAddress=Address.ToString(); bConnecting=true; bHasPassedInitialAttract=true;
@@ -206,6 +214,7 @@ void UHALNetworkGameInstance::ShowEntryMenu()
 void UHALNetworkGameInstance::ShowPracticeRoom(APlayerController* PC)
 {
 	if (bReturningToEntry || bReturnToEntryLoadingPending || !GetWorld() || GetWorld()->bIsTearingDown || !PC || PC->IsActorBeingDestroyed() || !PC->IsLocalController() || !PC->GetLocalPlayer()) { return; }
+	if (!EnsureLoadingPresentationReady()) { return; }
 	bPracticeRoomActive = true; bHasPassedInitialAttract = true;
 	BrowserJoinAttempt.Reset();
 	if (const auto* State=PC->GetWorld()->GetGameState<AHALMatchGameState>(); State && State->GetRoom()->GetData().Phase==EHALRoomPhase::Open)

@@ -127,7 +127,7 @@ bool UVehicleDefinition::Validate(FString& Error) const
 	{
 		return Fail(Error, TEXT("Invalid control point or marker configuration."));
 	}
-	return Movement.Validate(Error) && BallControl.Validate(Error)
+	return Movement.Validate(Error) && BallControl.Validate(Error, Movement.Drive.MaxForwardSpeed)
 		&& (LocalConfig ? LocalConfig->Validate(Error) : Fail(Error, TEXT("Driving vehicle requires LocalConfig.")));
 }
 
