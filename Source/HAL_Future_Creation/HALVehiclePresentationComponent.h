@@ -4,6 +4,7 @@
 #include "Components/ActorComponent.h"
 #include "HALVehiclePresentationTypes.h"
 #include "HALVehicleFXTargets.h"
+#include "HALVehicleDrivingAudio.h"
 #include "HALVehiclePresentationComponent.generated.h"
 
 class UHALVehiclePresentationConfig;
@@ -64,6 +65,7 @@ public:
 		const AActor* SourceActor = nullptr, const AActor* InstigatorActor = nullptr);
 	/** Game-thread chassis contact on the authority. Purely cosmetic; never changes the bodies. */
 	void HandleSparkContact(UPrimitiveComponent* Other, const FVector& Impulse, const FHitResult& Hit);
+	void HandleBodyContactSound(UPrimitiveComponent* Other, const FVector& Impulse, const FHitResult& Hit);
 	/** This car's cosmetic identity colour (its tire mark colour). False when the car has none configured. */
 	bool GetIdentityColor(FLinearColor& OutColor) const;
 private:
@@ -71,6 +73,8 @@ private:
 	friend struct FHALPresentationTestAccess;
 #endif
 	void StopPresentation();
+	void UpdateDrivingAudio(float DeltaTime, const FVector& Velocity);
+	void StopDrivingAudio();
 	FSimpleMulticastDelegate StatusFXBindingsChanged;
 	TMap<FName, TWeakObjectPtr<UMeshComponent>> StatusFXParts;
 	uint32 StatusFXBindingRevision = 0;
@@ -156,8 +160,9 @@ private:
 	float SuspensionDebugElapsed = 0;
 	float SpinDegrees[4] {};
 	FVector PreviousPosition = FVector::ZeroVector;
-	float LastDownwardSpeed = 0.f;
-	bool bHadWheelSupport = false;
+	FHALDriveAudioState DriveAudio;
+	double LastBodySound = -1.;
+	bool bIgnitionPlayed = false;
 	float PublishElapsed = 0;
 	bool bHasSample = false;
 	bool bConfigured = false;

@@ -333,7 +333,6 @@ private:
 	void OnCameraStick(const FInputActionValue& Value);
 	void OnCameraStickCompleted(const FInputActionValue& Value);
 
-	double LastBodySound = -1.;
 	UFUNCTION()
 	void OnCollisionRootHit(
 		UPrimitiveComponent* HitComponent,

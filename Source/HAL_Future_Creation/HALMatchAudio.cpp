@@ -98,7 +98,9 @@ float UHALMatchAudio::MixScale(EHALMatchSound Id, const AActor* Source) const
 {
 	if (!bThreatMix) { return 1.f; }
 	if (Id==EHALMatchSound::CrowdLoop || Id==EHALMatchSound::CrowdReaction) { return .62f; }
-	return Id==EHALMatchSound::EngineLoop && !HALSound::IsListener(Source) ? .72f : 1.f;
+	const bool bMotor = Id == EHALMatchSound::EngineLoop || Id == EHALMatchSound::EngineIdleLoop
+		|| Id == EHALMatchSound::EngineHighLoop || Id == EHALMatchSound::ReverseLoop;
+	return bMotor && !HALSound::IsListener(Source) ? .72f : 1.f;
 }
 
 void UHALMatchAudio::SetThreatMix(bool bActive)
@@ -140,7 +142,7 @@ void UHALMatchAudio::Shot(const AActor* Source,EHALMatchSound Id,FVector Point,f
 	if (!Cleanup.IsValid()) { GetWorld()->GetTimerManager().SetTimer(Cleanup,this,&ThisClass::Prune,3.f,true); }
 	if (CVarAudioTrace.GetValueOnGameThread())
 	{
-		UE_LOG(LogHALMatchAudio,Display,TEXT("Shot %s source=%s screen=%d"),*UEnum::GetValueAsString(Id),*GetNameSafe(Source),bScreen);
+		UE_LOG(LogHALMatchAudio,Display,TEXT("Shot %s source=%s screen=%d sound=%s"),*UEnum::GetValueAsString(Id),*GetNameSafe(Source),bScreen,*GetNameSafe(Slot->Sound.Get()));
 	}
 	if (bScreen) { UGameplayStatics::PlaySound2D(GetWorld(),Slot->Sound,Volume*Slot->Volume,Pitch); }
 	else { UGameplayStatics::PlaySoundAtLocation(GetWorld(),Slot->Sound,Point,FRotator::ZeroRotator,Volume*Slot->Volume,Pitch,0,Attenuation(*Slot)); }
@@ -208,7 +210,7 @@ void UHALMatchAudio::UpdateLoop(AActor* Source,EHALMatchSound Id,float Volume,fl
 	if (!Cleanup.IsValid()) { GetWorld()->GetTimerManager().SetTimer(Cleanup,this,&ThisClass::Prune,3.f,true); }
 	if (CVarAudioTrace.GetValueOnGameThread())
 	{
-		UE_LOG(LogHALMatchAudio,Display,TEXT("Loop %s source=%s screen=%d"),*UEnum::GetValueAsString(Id),*GetNameSafe(Source),bScreen);
+		UE_LOG(LogHALMatchAudio,Display,TEXT("Loop %s source=%s screen=%d sound=%s"),*UEnum::GetValueAsString(Id),*GetNameSafe(Source),bScreen,*GetNameSafe(Slot->Sound.Get()));
 	}
 }
 

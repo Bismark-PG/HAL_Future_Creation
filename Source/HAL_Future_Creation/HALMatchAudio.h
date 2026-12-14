@@ -113,6 +113,16 @@ enum class EHALMatchSound : uint8
 	WaterHitLast,
 	WaterWall,
 	HookSwing,
+
+	// Vehicle presentation profiles. EngineLoop is the middle RPM band.
+	Ignition,
+	EngineIdleLoop,
+	EngineHighLoop,
+	ReverseLoop,
+	TireRollLoop,
+	GearShift,
+	ThrottleLift,
+	BrakeRelease,
 };
 
 USTRUCT(BlueprintType)
