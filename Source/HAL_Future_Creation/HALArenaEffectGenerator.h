@@ -65,6 +65,10 @@ struct HAL_FUTURE_CREATION_API FHALArenaGeneratorConfig
 	UPROPERTY(EditAnywhere, Category="Pillar") bool bSolidPillar = true;
 	/** Local Z offset of the text / forecast panel above the Box. Positive raises it; Actor scale applies. */
 	UPROPERTY(EditAnywhere, Category="Presentation", meta=(ClampMin="-10000", ClampMax="10000", Units="cm")) float TextHeightOffset = 0.f;
+	/** Hint colour of a Traps pillar: ground warning ring, locked forecast highlight and Hint/Delay text. Presentation only. */
+	UPROPERTY(EditAnywhere, Category="Presentation|Hint", meta=(HideAlphaChannel)) FLinearColor TrapsHintColor = FLinearColor(1.f,.06f,.04f);
+	/** Hint colour of a Positive Areas pillar: ground warning ring, locked forecast highlight and Hint/Delay text. Presentation only. */
+	UPROPERTY(EditAnywhere, Category="Presentation|Hint", meta=(HideAlphaChannel)) FLinearColor PositiveAreasHintColor = FLinearColor(.08f,1.f,.16f);
 	/** Camera-facing hologram row above the pillar. Empty keeps the plain debug text. Presentation only. */
 	UPROPERTY(EditAnywhere, Category="Presentation|Forecast") TObjectPtr<UMaterialInterface> ForecastMaterial;
 	/** Optional per-effect icons; empty slots keep the material's own default textures. */
@@ -101,6 +105,8 @@ struct HAL_FUTURE_CREATION_API FHALArenaGeneratorConfig
 	int32 EffectSlot(EHALArenaEffect Effect) const;
 	UTexture2D* IconAtSlot(int32 Slot) const;
 	bool CanShowForecast() const;
+	/** Opaque hint colour of the current Effect Pool. */
+	FLinearColor HintColor() const;
 	static EHALArenaEffect Draw(FRandomStream& Random, EHALArenaEffectPool Pool = EHALArenaEffectPool::Traps);
 };
 

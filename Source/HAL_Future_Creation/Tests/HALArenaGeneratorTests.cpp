@@ -231,6 +231,12 @@ bool FHALArenaGeneratorCycleTest::RunTest(const FString& Parameters)
 		FHALArenaGeneratorTestAccess::Due(G);
 		TestTrue(TEXT("Hint displays a real noncolliding ring"),G->GetGeneratorState().Stage==EHALArenaGeneratorStage::Hint && FHALArenaGeneratorTestAccess::Warning(G));
 		TestEqual(TEXT("Warning ring has geometry"),FHALArenaGeneratorTestAccess::HintTriangles(G),128);
+		{
+			const auto* RingMesh=Cast<UDynamicMeshComponent>(FHALArenaGeneratorTestAccess::Ring(G));
+			const FColor PoolColor=(C.EffectPool==EHALArenaEffectPool::PositiveAreas ? FLinearColor(.08f,1.f,.16f) : FLinearColor(1.f,.06f,.04f)).ToFColor(true);
+			TestTrue(TEXT("Hint ring uses the pool colour (positive green, traps red)"),RingMesh
+				&& RingMesh->GetColorOverrideMode()==EDynamicMeshComponentColorOverrideMode::Constant && RingMesh->GetConstantOverrideColor()==PoolColor);
+		}
 		TestEqual(TEXT("Hint radius matches selected class"),G->GetGeneratorState().WarningRadius,C.PreviewRadius(Choice));
 		FHALArenaGeneratorTestAccess::Due(G);
 		TestTrue(TEXT("Warning remains through reaction delay"),G->GetGeneratorState().Stage==EHALArenaGeneratorStage::Delay && FHALArenaGeneratorTestAccess::Warning(G));

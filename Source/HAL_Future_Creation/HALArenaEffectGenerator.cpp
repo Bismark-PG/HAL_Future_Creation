@@ -177,6 +177,12 @@ bool FHALArenaGeneratorConfig::CanShowForecast() const
 	return ForecastMaterial && (EffectPool == EHALArenaEffectPool::Traps
 		|| (EffectPool == EHALArenaEffectPool::PositiveAreas && HealingAreaIcon && EnergyAreaIcon && BoostAreaIcon));
 }
+FLinearColor FHALArenaGeneratorConfig::HintColor() const
+{
+	FLinearColor Color = EffectPool == EHALArenaEffectPool::PositiveAreas ? PositiveAreasHintColor : TrapsHintColor;
+	Color.A = 1.f;
+	return Color;
+}
 EHALArenaEffect FHALArenaGeneratorConfig::Draw(FRandomStream& Random, EHALArenaEffectPool Pool)
 {
 	if (Pool != EHALArenaEffectPool::Traps && Pool != EHALArenaEffectPool::PositiveAreas) { return EHALArenaEffect::None; }
@@ -224,6 +230,10 @@ void AHALArenaEffectGenerator::RefreshGeometry()
 	PillarVisual->SetRelativeLocation(FVector(0,0,Extent.Z));
 	PillarVisual->SetMaterial(0,UMaterial::GetDefaultMaterial(MD_Surface));
 	HintRing->SetMaterial(0,UMaterial::GetDefaultMaterial(MD_Surface));
+	// Constant colour override renders the ring with the engine vertex-colour material; no project asset needed.
+	const FColor RingColor = Settings.HintColor().ToFColor(true);
+	if (HintRing->GetColorOverrideMode() != EDynamicMeshComponentColorOverrideMode::Constant) { HintRing->SetColorOverrideMode(EDynamicMeshComponentColorOverrideMode::Constant); }
+	if (HintRing->GetConstantOverrideColor() != RingColor) { HintRing->SetConstantOverrideColor(RingColor); }
 	const float TextOffset = FMath::IsFinite(Settings.TextHeightOffset) ? FMath::Clamp(Settings.TextHeightOffset,-10000.f,10000.f) : 0.f;
 	StageText->SetRelativeLocation(FVector(0,0,Extent.Z*2+12+TextOffset));
 	// The billboard is sized in world cm, so lift its centre by half its world height above the scaled anchor.
@@ -444,7 +454,7 @@ void AHALArenaEffectGenerator::RefreshPresentation()
 	const float Remaining = GetStageRemainingSeconds();
 	StageText->SetText(FText::FromString(Remaining >= 0 ? FString::Printf(TEXT("%s\n%s\n%.1f"),Label,EffectName(Displayed),Remaining)
 		: FString::Printf(TEXT("%s\n%s"),Label,EffectName(Displayed))));
-	StageText->SetTextRenderColor(EffectColor(Displayed));
+	StageText->SetTextRenderColor(bWarning ? Settings.HintColor().ToFColor(true) : EffectColor(Displayed));
 	if (bReady && (!bPresented || PresentedStage != State.Stage || PresentedCycle != State.Cycle))
 	{
 		bPresented=true; PresentedStage=State.Stage; PresentedCycle=State.Cycle;
@@ -529,7 +539,7 @@ void AHALArenaEffectGenerator::UpdateForecast()
 	const bool bLocked = State.Stage == EHALArenaGeneratorStage::Hint || State.Stage == EHALArenaGeneratorStage::Delay;
 	ForecastMID->SetScalarParameterValue(TEXT("Lock"),bLocked ? 1.f : 0.f);
 	ForecastMID->SetScalarParameterValue(TEXT("Progress"),GetForecastCountdown());
-	ForecastMID->SetVectorParameterValue(TEXT("LockColor"),FLinearColor(EffectColor(State.Effect)));
+	ForecastMID->SetVectorParameterValue(TEXT("LockColor"),Settings.HintColor());
 }
 
 void AHALArenaEffectGenerator::UpdatePillarCollision()

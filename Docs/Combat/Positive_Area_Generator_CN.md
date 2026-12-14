@@ -26,6 +26,8 @@
 
 現有 `BP_PositiveAreaGenerator` 由 `BP_HALArenaEffectGenerator` 複製而來，Effect Pool 已設為 Positive Areas，並指定上表的三個區域 BP。新 BP 可獨立設定時序、材質、三張圖示與各區域的位置偏移；既有陷阱 BP 繼續使用 Traps。轉盤時序沿用原 BP：輪播 0.8 秒、減速 1.3 秒、提示 0.5 秒、反應倒數 2 秒、復位 0.5 秒。
 
+提示顏色依生成器所屬的池決定，不再依抽中的效果：`Positive Areas`（回血／回能／加速）為綠色，`Traps`（打滑／黑洞／電場）為紅色。套用於地面範圍提示圈、全息面板鎖定後的選取色，以及提示／倒數期間的文字。可在 `Settings → Presentation → Hint` 的 `Traps Hint Color`、`Positive Areas Hint Color` 調整；僅影響表現，不改變抽選、時序或效果。
+
 全息面板沿用原有三格材質，正面池的格位依序為回血、回能、加速。可使用現有的 `T_PickupProjection_Heal`、`T_PickupProjection_Energy`、`T_PickupProjection_Boost` 作為辨識圖示。正面池未指定完整三張圖示時顯示 HEALING／ENERGY／BOOST 文字，不顯示陷阱佔位圖。未指定 Forecast Material 時同樣採用文字。
 
 拖入正式場地後，預設等比賽開始。預覽場地若需立即運作，可關閉 Wait For Match Start；比賽結束清理仍保留。轉盤與效果壽命分開：生成器只等待區域結束，不提前收掉區域或額外延長其壽命。區域 Class 無效時會停止並報錯，不偷偷縮小抽選池或改生其他效果。
