@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "HALNetworkGameInstance.h"
+#include "HALMusic.h"
 
 #include "Blueprint/UserWidget.h"
 #include "Engine/Engine.h"
@@ -188,6 +189,7 @@ UClass* UHALNetworkGameInstance::ResolveRoomScreen(APlayerController* LocalContr
 }
 void UHALNetworkGameInstance::ShowEntryMenu()
 {
+	if (auto* Music = GetSubsystem<UHALMusicPlayer>()) { Music->ShowTitle(); }
 	APlayerController* LocalController = GetFirstLocalPlayerController();
 	if (!LocalController || !LocalController->IsLocalController() || !LocalController->GetLocalPlayer())
 	{

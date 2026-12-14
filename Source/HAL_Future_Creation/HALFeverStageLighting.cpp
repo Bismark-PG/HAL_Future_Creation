@@ -114,6 +114,7 @@ void AHALFeverStageLighting::RefreshFever()
 	if (StartedAt == FeverStartedAt) { return; }
 	FeverStartedAt = StartedAt;
 	MusicStartedAt.Reset();
+	ScoreBarSeconds = 0.;
 	GetWorldTimerManager().ClearTimer(AccentTimer);
 	if (FeverStartedAt >= 0.) { UpdateAccent(); }
 	else { ApplyWeight(0.f); }
@@ -124,17 +125,28 @@ void AHALFeverStageLighting::SynchronizeMusicPlayback(double PositionSeconds)
 	// A music listener may receive the same room notification before this actor's listener.
 	RefreshFever();
 	if (FeverStartedAt < 0. || !FMath::IsFinite(PositionSeconds)) { return; }
+	ScoreBarSeconds = 0.;
 	if (PositionSeconds >= 0.) { MusicStartedAt = ServerTime() - PositionSeconds; }
 	else { MusicStartedAt.Reset(); }
+	UpdateAccent();
+}
+
+void AHALFeverStageLighting::SynchronizeScore(double FirstBarServerTime, double BarSeconds)
+{
+	RefreshFever();
+	if (FeverStartedAt < 0. || BarSeconds <= 0.) { return; }
+	MusicStartedAt = FirstBarServerTime;
+	ScoreBarSeconds = BarSeconds;
 	UpdateAccent();
 }
 
 FHALFeverBeat AHALFeverStageLighting::SampleBeat(double ServerNow, double RoundFeverStart) const
 {
 	constexpr double Rise = .08, Hold = .16, Release = .44;
-	const double Period = FMath::Clamp(BeatsPerAccent, 4, 64) * 60. / FMath::Clamp(TempoBPM, 30.f, 240.f);
+	const bool bScore = RoundFeverStart == FeverStartedAt && ScoreBarSeconds > 0.;
+	const double Period = bScore ? ScoreBarSeconds : FMath::Clamp(BeatsPerAccent, 4, 64) * 60. / FMath::Clamp(TempoBPM, 30.f, 240.f);
 	const double Origin = RoundFeverStart == FeverStartedAt ? MusicStartedAt.Get(RoundFeverStart) : RoundFeverStart;
-	const double SinceFirstRise = ServerNow - Origin - FMath::Max(FirstDownbeatSeconds, 0.f) + Rise;
+	const double SinceFirstRise = ServerNow - Origin - (bScore ? 0. : FMath::Max(FirstDownbeatSeconds, 0.f)) + Rise;
 	if (SinceFirstRise < 0.) { return {SinceFirstRise - Rise, 0.f, -SinceFirstRise}; }
 	// Sample absolute time. Late joiners and skipped frames go straight to the current accent.
 	const double Phase = FMath::Fmod(SinceFirstRise, Period);

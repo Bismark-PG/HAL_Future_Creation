@@ -7,6 +7,7 @@
 #include "HALMatchAudio.generated.h"
 
 class UAudioComponent;
+class UHALMusicDefinition;
 class USceneComponent;
 class USoundAttenuation;
 class USoundBase;
@@ -171,6 +172,7 @@ class HAL_FUTURE_CREATION_API UHALMatchAudioSettings : public UDeveloperSettings
 	GENERATED_BODY()
 public:
 	UPROPERTY(Config,EditAnywhere,Category="Audio") TSoftObjectPtr<UHALMatchSoundLibrary> Library;
+	UPROPERTY(Config,EditAnywhere,Category="Audio") TSoftObjectPtr<UHALMusicDefinition> Music;
 };
 
 /** Local mixer for one-shots and moving loops. Authoritative events never depend on audio availability. */

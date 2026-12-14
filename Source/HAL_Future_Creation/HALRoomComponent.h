@@ -19,6 +19,8 @@ class HAL_FUTURE_CREATION_API UHALRoomComponent : public UActorComponent
 	GENERATED_BODY()
 public:
 	UHALRoomComponent();
+	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 	UFUNCTION(BlueprintPure, Category="Room") const FHALRoomData& GetData() const { return Data; }
 	bool IsEnabled() const { return Data.Phase != EHALRoomPhase::Inactive; }
 	int32 GetOccupiedSeatCount() const { return Data.Members.Num() + PendingTravelSeats.Num(); }

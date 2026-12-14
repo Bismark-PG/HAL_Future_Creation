@@ -1,4 +1,6 @@
 #include "HALRoomComponent.h"
+#include "HALMusic.h"
+#include "Engine/GameInstance.h"
 #include "HALRoomConfig.h"
 #include "HALMatchFeverDefinition.h"
 #include "HALStageSparkFountain.h"
@@ -17,6 +19,16 @@
 #include "Net/UnrealNetwork.h"
 
 UHALRoomComponent::UHALRoomComponent() { PrimaryComponentTick.bCanEverTick = false; SetIsReplicatedByDefault(true); }
+void UHALRoomComponent::BeginPlay()
+{
+	Super::BeginPlay();
+	if (auto* Music = UGameInstance::GetSubsystem<UHALMusicPlayer>(GetWorld()->GetGameInstance())) { Music->FollowRoom(this); }
+}
+void UHALRoomComponent::EndPlay(const EEndPlayReason::Type Reason)
+{
+	if (auto* Music = UGameInstance::GetSubsystem<UHALMusicPlayer>(GetWorld()->GetGameInstance())) { Music->LeaveRoom(this); }
+	Super::EndPlay(Reason);
+}
 void UHALRoomComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 { Super::GetLifetimeReplicatedProps(OutLifetimeProps); DOREPLIFETIME(UHALRoomComponent,Data); }
 const UHALMatchFeverDefinition* UHALRoomComponent::GetActiveFever() const

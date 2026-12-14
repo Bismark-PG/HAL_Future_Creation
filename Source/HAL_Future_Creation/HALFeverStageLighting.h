@@ -35,6 +35,8 @@ public:
 	    A negative value returns to the server's Fever timeline. */
 	UFUNCTION(BlueprintCallable, Category="Fever|Music")
 	void SynchronizeMusicPlayback(double PositionSeconds);
+	/** The game score provides an absolute first downbeat and bar length, including its pickup. */
+	void SynchronizeScore(double FirstBarServerTime, double BarSeconds);
 	/** A local music seek applies only to the round that initiated it. Also usable on the class defaults in unlit arenas. */
 	FHALFeverBeat SampleBeat(double ServerNow, double RoundFeverStart) const;
 
@@ -103,6 +105,7 @@ private:
 	FTimerHandle AccentTimer;
 	double FeverStartedAt = -1.;
 	TOptional<double> MusicStartedAt;
+	double ScoreBarSeconds = 0.;
 	float LastWeight = 0.f;
 	bool bFixturesReady = false;
 

@@ -13,6 +13,7 @@
 #include "Components/DynamicMeshComponent.h"
 #include "Components/MaterialBillboardComponent.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Components/TextRenderComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -233,9 +234,13 @@ bool FHALArenaGeneratorCycleTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("Warning ring has geometry"),FHALArenaGeneratorTestAccess::HintTriangles(G),128);
 		{
 			const auto* RingMesh=Cast<UDynamicMeshComponent>(FHALArenaGeneratorTestAccess::Ring(G));
-			const FColor PoolColor=(C.EffectPool==EHALArenaEffectPool::PositiveAreas ? FLinearColor(.08f,1.f,.16f) : FLinearColor(1.f,.06f,.04f)).ToFColor(true);
-			TestTrue(TEXT("Hint ring uses the pool colour (positive green, traps red)"),RingMesh
-				&& RingMesh->GetColorOverrideMode()==EDynamicMeshComponentColorOverrideMode::Constant && RingMesh->GetConstantOverrideColor()==PoolColor);
+			const FLinearColor PoolColor=C.EffectPool==EHALArenaEffectPool::PositiveAreas ? FLinearColor(.08f,1.f,.16f) : FLinearColor(1.f,.06f,.04f);
+			const auto* Tint = RingMesh ? Cast<UMaterialInstanceDynamic>(RingMesh->GetMaterial(0)) : nullptr;
+			FLinearColor Color;
+			TestTrue(TEXT("Hint ring uses its own runtime material after travel"),Tint && Tint->GetOuter()==RingMesh
+				&& RingMesh->GetColorOverrideMode()==EDynamicMeshComponentColorOverrideMode::None);
+			TestTrue(TEXT("Hint ring uses the pool colour (positive green, traps red)"),Tint
+				&& Tint->GetVectorParameterValue(FMaterialParameterInfo(TEXT("Color")),Color) && Color.Equals(PoolColor));
 		}
 		TestEqual(TEXT("Hint radius matches selected class"),G->GetGeneratorState().WarningRadius,C.PreviewRadius(Choice));
 		FHALArenaGeneratorTestAccess::Due(G);

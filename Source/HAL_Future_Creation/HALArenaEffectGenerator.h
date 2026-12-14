@@ -128,7 +128,7 @@ struct HAL_FUTURE_CREATION_API FHALArenaGeneratorState
 };
 
 /** Server-owned looping arena pillar. A BP child only supplies effect classes and presentation. */
-UCLASS(Blueprintable)
+UCLASS(Blueprintable, Config=Game)
 class HAL_FUTURE_CREATION_API AHALArenaEffectGenerator : public AActor
 {
 	GENERATED_BODY()
@@ -164,6 +164,8 @@ private:
 	friend struct FHALFeverNetworkTestAccess;
 #endif
 	UFUNCTION() void OnRep_Settings();
+	/** Runtime surface exposing a Color vector parameter for both warning pools. */
+	UPROPERTY(GlobalConfig) TSoftObjectPtr<UMaterialInterface> HintRingMaterial;
 	UFUNCTION() void OnRep_State();
 	UFUNCTION() void EffectEnded(AActor* Actor, EEndPlayReason::Type Reason);
 	void UpdateGenerator();

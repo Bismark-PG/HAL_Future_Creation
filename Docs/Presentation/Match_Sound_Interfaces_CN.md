@@ -2,6 +2,29 @@
 
 **2026-12-14 · 第二版场地机关音效**　比赛音库共 112 种用途，含 43 项车辆技能声音。大小车各有一份驾驶音效 DA，十份专属技能 DA 和五份特殊球 DA 可调各自的声音。表内“已有”标记沿用的四个字段。终场哨由结算演出单独管理。 [共用音效 DA](../../Content/Data/Audio/DA_MatchAudio.uasset) · [比赛音源](../../SourceArt/Audio/Match) · [驾驶音源](../../SourceArt/Audio/Driving)
 
+## 比赛配乐与替换
+
+四个阶段共用 [DA_BGM](../../Content/Data/Audio/DA_BGM.uasset)，在内容浏览器打开 `/Game/Data/Audio/DA_BGM`。原始文件见 [Music](../../SourceArt/Audio/Music)。音乐独立于下表的比赛音效，终场哨、欢呼、烟花和技能音仍走原有接口。
+
+| DA 栏位 | 本版曲目 | 播放方式 |
+|---|---|---|
+| Title and Selection | V1 · BGM_Title | 标题、选车和练习房共用 64 秒循环，开赛倒计时淡出 |
+| Match | V2 · BGM_Match | 开赛后循环 128 秒，转观战保持进度 |
+| Fever | V2 · BGM_Fever | 接续普通比赛的相同小节，循环 128 秒 |
+| Fever In | V2 · BGM_Fever_In | 2 秒切入音，仅进 Fever 时播放一次，可留空 |
+| Awards | V1 · BGM_Awards | 冠军亮相时播放一次，4 秒，可留空 |
+| Results | V1 · BGM_Results | 颁奖短句之后循环 32 秒，离开结算时停止 |
+
+**换歌**　把新的立体声 WAV 导入 `/Game/Assets/Audio/Music`，建议 48 kHz。打开 Sound Wave，把四条循环曲的 `Looping` 打开，另两条短音关闭。在 DA 展开对应栏位，把新音源拖到 `Sound`，保存后重新开始游戏。只换音频内容且沿用资产名时，也可以直接对原 Sound Wave 重新导入。随项目更新对应源文件。
+
+**对拍**　替换同曲变奏时，建议保留 Fever 的 Sound Wave 设置 `Looping` 和 `Virtualization Mode → Play When Silent`。比赛和变奏会同步起播，变奏先静音，切入时直接接上同一个小节。比赛中会为此多占一条立体声音轨。如果没有开启静音播放，切换时会临时定位音频，可能听到短暂延迟。
+
+**音量**　`Master Volume` 控制整套配乐，设为 0 可静音。每条的 `Volume` 乘在总音量上。试听混音里的人群和比赛音效无需混进正式音乐母带。
+
+**换节奏**　比赛和 Fever 采用 4/4 拍，`Tempo (BPM)` 默认 120，首拍放在文件开头。Fever 触发后选下一小节首拍切入，已经踩在首拍时直接切入。场灯、护网和 HUD 共用该重拍。勾选 `Match Fever Position` 时，两条曲目应等长、整小节、段落对齐。若 Fever 换成独立曲目，取消勾选即可在切换点从头播。没有 Fever 曲目时继续播放普通比赛曲。
+
+`Fever Lead Seconds` 表示切入音开头到重音的秒数，原版为 0.5 秒。没有前奏的短音填 0。触发距离首拍过近时跳过已错过的前奏，保留落拍。颁奖短句的时长从音源读取，留空则冠军亮相时直接进入结算循环。
+
 ## 范围和读法
 
 | 配置范围 | 首轮 | 剩余选配 | 正式已配 |

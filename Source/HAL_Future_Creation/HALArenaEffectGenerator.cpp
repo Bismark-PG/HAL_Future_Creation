@@ -229,11 +229,23 @@ void AHALArenaEffectGenerator::RefreshGeometry()
 	FinishNormals(Mesh); PillarVisual->SetMesh(MoveTemp(Mesh));
 	PillarVisual->SetRelativeLocation(FVector(0,0,Extent.Z));
 	PillarVisual->SetMaterial(0,UMaterial::GetDefaultMaterial(MD_Surface));
-	HintRing->SetMaterial(0,UMaterial::GetDefaultMaterial(MD_Surface));
-	// Constant colour override renders the ring with the engine vertex-colour material; no project asset needed.
-	const FColor RingColor = Settings.HintColor().ToFColor(true);
-	if (HintRing->GetColorOverrideMode() != EDynamicMeshComponentColorOverrideMode::Constant) { HintRing->SetColorOverrideMode(EDynamicMeshComponentColorOverrideMode::Constant); }
-	if (HintRing->GetConstantOverrideColor() != RingColor) { HintRing->SetConstantOverrideColor(RingColor); }
+	// UE 5.8 can lose the debug vertex-colour material across travel. Keep the runtime
+	// tint on the mesh itself, including on placements saved with the old override.
+	if (HintRing->GetColorOverrideMode() != EDynamicMeshComponentColorOverrideMode::None)
+	{
+		HintRing->SetColorOverrideMode(EDynamicMeshComponentColorOverrideMode::None);
+	}
+	if (UMaterialInterface* Surface = HintRingMaterial.LoadSynchronous())
+	{
+		auto* Tint = Cast<UMaterialInstanceDynamic>(HintRing->GetMaterial(0));
+		if (!Tint || Tint->Parent != Surface)
+		{
+			Tint = UMaterialInstanceDynamic::Create(Surface,HintRing);
+			HintRing->SetMaterial(0,Tint);
+		}
+		Tint->SetVectorParameterValue(TEXT("Color"),Settings.HintColor());
+	}
+	else { HintRing->SetMaterial(0,UMaterial::GetDefaultMaterial(MD_Surface)); }
 	const float TextOffset = FMath::IsFinite(Settings.TextHeightOffset) ? FMath::Clamp(Settings.TextHeightOffset,-10000.f,10000.f) : 0.f;
 	StageText->SetRelativeLocation(FVector(0,0,Extent.Z*2+12+TextOffset));
 	// The billboard is sized in world cm, so lift its centre by half its world height above the scaled anchor.
