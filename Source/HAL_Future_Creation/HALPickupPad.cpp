@@ -21,6 +21,8 @@ namespace
 	/** Landing floor may sit this far from the arena's floor height, cm; stands, ramps and holes fall outside it. */
 	constexpr double ArenaFloorTolerance = 60.;
 	constexpr double FallbackFloorTolerance = 150.;
+	/** Landing checks look down from this far above the floor, cm, however low the throw itself flies. */
+	constexpr double LandingProbeHeight = 1800.;
 	bool Between(float Value, float Low, float High) { return FMath::IsFinite(Value) && Value >= Low && Value <= High; }
 }
 
@@ -80,6 +82,23 @@ bool UHALPickupSupply::CanSupply() const
 	return bRunning && Settings && State && State->HasAuthority() && State->GetMatchPhase()==EHALMatchPhase::Playing
 		&& !GetWorld()->bIsTearingDown && !GetWorld()->IsInSeamlessTravel() && HALGameFlow::Permissions(GetWorld()).bWorldInteractions;
 }
+const FHALPickupExtraMap* UHALPickupSupply::FindExtraMap() const
+{
+	const FString Map=UWorld::RemovePIEPrefix(GetWorld()->GetOutermost()->GetName());
+	return GetDefault<UHALPickupSupplySettings>()->ExtraMaps.FindByPredicate([&Map](const FHALPickupExtraMap& Entry)
+	{ return Entry.Map.ToSoftObjectPath().GetLongPackageName()==Map; });
+}
+const FHALMatchBallArena* UHALPickupSupply::FindArena() const
+{
+	const auto Registered=[](const FString& Map)
+	{
+		return GetDefault<UHALMatchBallSettings>()->Arenas.FindByPredicate([&Map](const FHALMatchBallArena& Entry)
+		{ return Entry.IsValid() && Entry.MatchMap.ToSoftObjectPath().GetLongPackageName()==Map; });
+	};
+	if (const auto* Own=Registered(UWorld::RemovePIEPrefix(GetWorld()->GetOutermost()->GetName()))) { return Own; }
+	const auto* Extra=FindExtraMap();
+	return Extra && !Extra->ArenaOf.IsNull() ? Registered(Extra->ArenaOf.ToSoftObjectPath().GetLongPackageName()) : nullptr;
+}
 void UHALPickupSupply::ClearSupply()
 {
 	GetWorld()->GetTimerManager().ClearTimer(Timer);
@@ -93,11 +112,11 @@ void UHALPickupSupply::SetPlaying(bool bPlaying)
 	if (!GetOwner()->HasAuthority() || (bPlaying && bRunning)) { return; }
 	ClearSupply(); if (!bPlaying) { return; }
 	const FString Map=UWorld::RemovePIEPrefix(GetWorld()->GetOutermost()->GetName());
-	const bool bArena=GetDefault<UHALMatchBallSettings>()->Arenas.ContainsByPredicate([&Map](const FHALMatchBallArena& Entry)
-	{ return Entry.IsValid() && Entry.MatchMap.ToSoftObjectPath().GetLongPackageName()==Map; });
-	const bool bListed=GetDefault<UHALPickupSupplySettings>()->ExtraMaps.ContainsByPredicate([&Map](const TSoftObjectPtr<UWorld>& Entry)
-	{ return Entry.ToSoftObjectPath().GetLongPackageName()==Map; });
-	if (!bArena && !bListed) { return; }
+	const bool bArena=FindArena()!=nullptr;
+	const auto* Extra=FindExtraMap();
+	if (!bArena && !Extra) { return; }
+	if (!bArena && !Extra->ArenaOf.IsNull())
+	{ UE_LOG(LogHALPickupSupply,Warning,TEXT("Map %s borrows the arena of %s, which has no valid Match Ball entry; dropping around the players."),*Map,*Extra->ArenaOf.ToString()); }
 	Settings=GetDefault<UHALPickupSupplySettings>()->Supply.LoadSynchronous();
 	if (!Settings || !Settings->IsValid())
 	{ UE_LOG(LogHALPickupSupply,Warning,TEXT("Map %s takes pickup drops but has no valid configured supply DA."),*Map); Settings=nullptr; return; }
@@ -155,9 +174,7 @@ void UHALPickupSupply::Launch()
 }
 bool UHALPickupSupply::ResolveArea(TConstArrayView<FVector> Players, FArea& Out) const
 {
-	const FString Map=UWorld::RemovePIEPrefix(GetWorld()->GetOutermost()->GetName());
-	if (const auto* Arena=GetDefault<UHALMatchBallSettings>()->Arenas.FindByPredicate([&Map](const FHALMatchBallArena& Entry)
-		{ return Entry.IsValid() && Entry.MatchMap.ToSoftObjectPath().GetLongPackageName()==Map; }))
+	if (const auto* Arena=FindArena())
 	{
 		Out.Center=Arena->FloorCenter; Out.Radius=Arena->PlayableRadius; Out.FloorZ=Arena->FloorCenter.Z; Out.bArena=true; return true;
 	}
@@ -182,7 +199,7 @@ bool UHALPickupSupply::FindLanding(const FArea& Area, const FVector& XY, TConstA
 	for (const FVector& Player:Players) { if (FVector::DistSquared2D(Player,XY)<FMath::Square(double(Settings->MinVehicleDistance))) { return false; } }
 	// From well above, so a stand or a roof over the spot is found first and rejected by its height.
 	const double Tolerance=Area.bArena ? ArenaFloorTolerance : FallbackFloorTolerance;
-	const FVector Top(XY.X,XY.Y,Area.FloorZ+Settings->ArcHeight), Bottom(XY.X,XY.Y,Area.FloorZ-Tolerance-10.);
+	const FVector Top(XY.X,XY.Y,Area.FloorZ+LandingProbeHeight), Bottom(XY.X,XY.Y,Area.FloorZ-Tolerance-10.);
 	const FCollisionQueryParams Query(SCENE_QUERY_STAT(HALPickupLanding),false);
 	FHitResult Floor;
 	if (!GetWorld()->LineTraceSingleByObjectType(Floor,Top,Bottom,FCollisionObjectQueryParams(ECC_WorldStatic),Query)
@@ -247,7 +264,11 @@ bool UHALPickupSupply::ChooseLanding(TConstArrayView<FVector> Players, FVector& 
 	}
 	OutGround=Spots[Chosen].Ground;
 	const FVector Center(Area.Center.X,Area.Center.Y,Area.FloorZ);
-	OutLaunch=LaunchPoint(Center,Area.Radius,OutGround,Settings->LaunchOutside,Settings->LaunchHeight,
+	// The throw leaves from the side its landing spot is on, unless this map fixes the side.
+	const auto* Extra=FindExtraMap();
+	const FVector Side=Extra && Extra->bFixedEntrySide && FMath::IsFinite(Extra->EntrySideYaw)
+		? Center+FRotator(0.,Extra->EntrySideYaw,0.).Vector() : OutGround;
+	OutLaunch=LaunchPoint(Center,Area.Radius,Side,Settings->LaunchOutside,Settings->LaunchHeight,
 		Random.FRandRange(-Settings->LaunchSpread,Settings->LaunchSpread));
 	return true;
 }

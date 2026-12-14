@@ -10,6 +10,7 @@
 
 class UHALPickupProjectionComponent;
 class UStaticMeshComponent;
+struct FHALMatchBallArena;
 
 /** Independent item supply clock/pool. Each drop is thrown in from outside the arena and lands on a random free spot,
  * preferring spots near groups of players. Also the sound profile of the incoming cue. */
@@ -48,11 +49,28 @@ public:
 	UPROPERTY(EditAnywhere, Category="Landing", meta=(ClampMin="0", ClampMax="5000", Units="cm")) float MinVehicleDistance = 600.f;
 	/** Kept clear inside the arena's playable edge. */
 	UPROPERTY(EditAnywhere, Category="Landing", meta=(ClampMin="0", ClampMax="5000", Units="cm")) float EdgeMargin = 600.f;
-	/** On maps without a Match Ball arena entry, spots are tried within this distance of the players' middle. */
+	/** On extra maps that name no arena, spots are tried within this distance of the players' middle. */
 	UPROPERTY(EditAnywhere, Category="Landing", meta=(ClampMin="500", ClampMax="20000", Units="cm")) float FallbackSearchRadius = 3000.f;
 	/** Bottom of the free-space sphere above the drive surface, keeping the sphere clear of the floor. */
 	UPROPERTY(EditAnywhere, Category="Landing", meta=(ClampMin="3", ClampMax="50", Units="cm")) float SpawnClearance = 8.f;
 	bool IsValid() const;
+};
+
+/** A map that takes drops without a Match Ball arena entry of its own. */
+USTRUCT()
+struct HAL_FUTURE_CREATION_API FHALPickupExtraMap
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category="Pickup Supply") TSoftObjectPtr<UWorld> Map;
+	/** Match map whose registered arena this one copies, so drops use its floor and come from outside its edge.
+	 * Empty: there is no known edge, so drops land around the players and are thrown from just beyond that circle. */
+	UPROPERTY(EditAnywhere, Category="Pickup Supply") TSoftObjectPtr<UWorld> ArenaOf;
+	/** Throw every drop in from the same side instead of the one nearest its landing spot. */
+	UPROPERTY(EditAnywhere, Category="Pickup Supply") bool bFixedEntrySide = false;
+	/** World direction of that side from the arena's middle: 0 = +X, the top of the match camera's view; 90 = +Y, its right.
+	 * The supply's LaunchSpread still turns each throw either way from here. */
+	UPROPERTY(EditAnywhere, Category="Pickup Supply", meta=(EditCondition="bFixedEntrySide", ClampMin="-180", ClampMax="180", Units="deg")) float EntrySideYaw = 0.f;
 };
 
 UCLASS(Config=Game, DefaultConfig, meta=(DisplayName="HAL Pickup Supply"))
@@ -61,8 +79,8 @@ class HAL_FUTURE_CREATION_API UHALPickupSupplySettings : public UDeveloperSettin
 	GENERATED_BODY()
 public:
 	UPROPERTY(Config, EditAnywhere, Category="Pickup Supply") TSoftObjectPtr<UHALPickupSupplyDefinition> Supply;
-	/** Drops run on maps with a Match Ball arena entry. Maps listed here get them too, landing around the players. */
-	UPROPERTY(Config, EditAnywhere, Category="Pickup Supply") TArray<TSoftObjectPtr<UWorld>> ExtraMaps;
+	/** Drops run on maps with a Match Ball arena entry. Maps listed here get them too. */
+	UPROPERTY(Config, EditAnywhere, Category="Pickup Supply") TArray<FHALPickupExtraMap> ExtraMaps;
 };
 
 /** Retired fixed drop site: drops now land at random arena spots. Kept so maps that still place one keep loading.
@@ -105,6 +123,9 @@ private:
 	void Launch();
 	void ClearSupply();
 	bool CanSupply() const;
+	/** This map's own arena entry, else the one its extra-map entry names; null when neither is valid. */
+	const FHALMatchBallArena* FindArena() const;
+	const FHALPickupExtraMap* FindExtraMap() const;
 	bool ResolveArea(TConstArrayView<FVector> Players, FArea& Out) const;
 	/** Floor point under XY on the arena deck, or false over a hole, a slope, a stand or an occupied spot. */
 	bool FindLanding(const FArea& Area, const FVector& XY, TConstArrayView<FVector> Players, FVector& OutGround) const;
