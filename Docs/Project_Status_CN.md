@@ -1,5 +1,9 @@
 # HAL Future Creation：项目状态与接续入口
 
+**2026-12-15　PickupTest 的補給一律落在車子附近（程式與設定完成，編譯與自動化通過，測試圖 PIE 實拍確認）。** `HAL Pickup Supply → ExtraMaps` 每筆新增 `bDropNearPlayers` 與 `NearPlayersRadius`：開啟後落點只在玩家周圍半徑內挑選，仍與每台車保持 `MinVehicleDistance`，場上沒有玩家時退回整個場地；未開啟的地圖與正式比賽圖邏輯不變。PickupTest 已開啟，半徑 15 m。
+- 診斷：補給、拾取與道具投影自動化 15 項通過，含玩家附近落點範圍、不壓車與固定進場側。
+- 診斷：測試圖投放實拍，治療道具落在距車約 14.7 m 處，畫面內可見。
+
 **2026-12-15　道具飛入加上漸細光帶拖尾（程式與資產完成，編譯與自動化通過，測試圖 PIE 實拍確認），正式比賽圖與雙端待實看。** 飛行中的道具球後方拖出一條由球往後收細、淡出的光帶，顏色跟隨道具種類；落地即停止產生，留下的一段約 0.4 秒在原處淡出。曾試做沿路徑灑落的閃爍光點，依用戶決定移除，只保留光帶。純表現，只在本機產生，不新增複製資料，也不影響何時能撿取。
 - **資產**：粒子系統 `Assets/FX/PickupProjection/NS_PickupFlightTrail`（單一光帶發射器 Band）、光帶材質 `M_PickupFlightRibbon`；在 `Pickup Projection → FlightTrail` 指定，留空即關閉拖尾。寬度、壽命與密度直接在粒子系統調整，收細與淡出寫在材質內，顏色由程式寫入 `User.TrailColor`。
 - **已知限制**：Editor 內新開工程後的第一次投放，可能因粒子系統尚在編譯而缺少開頭一段拖尾；`Assets/FX/PickupProjection` 仍未列入必定 Cook 的目錄，與既有投影材質相同。

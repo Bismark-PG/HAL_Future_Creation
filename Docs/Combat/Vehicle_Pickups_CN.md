@@ -80,7 +80,7 @@ UBT 診斷完整命令（工作目錄 `D:\Unreal Shit\UE_5.8\Engine\Source`，�
 
 - **時間**：首次落地在進入 Playing 後 `FirstDropSeconds`，之後每 `DropInterval` 一次（落地到落地）；道具在落地前 `FlightSeconds` 擲出。道具袋與不重複規則不變。
 - **落點**：每次取樣 `CandidateCount` 個點，一半在場地內均勻分佈，一半在隨機玩家周圍 `CrowdRadius` 內。有效落點必須是接近場地地板高度的平坦靜態地面、在場邊 `EdgeMargin` 以內、距每輛存活車至少 `MinVehicleDistance`，且不與實體阻擋、未拾取道具（包括飛行中的）或球的範圍重疊。每個有效點的擁擠度是周圍玩家各自依距離遞減的貢獻總和；抽選權重為 `lerp(1, (擁擠度/最高擁擠度)², CrowdBias)`。全部無效時在 `BlockedGrace` 內每 0.25 秒重試，仍失敗就跳過本輪、不消耗道具袋。
-- **場地範圍**：取自 `HAL Match Ball` 對該地圖登記的中心與可玩半徑。未登記的地圖只有列在 `HAL Pickup Supply → ExtraMaps` 才會投放。從比賽圖複製來的地圖要在 `ArenaOf` 填那張比賽圖，就會沿用它的場地範圍，從真正的場邊外拋入；`ArenaOf` 留空時沒有場邊可依據，改以玩家中心為圓心、`FallbackSearchRadius` 為半徑找落點，並從這個圓外拋出，在大場地上起點可能仍在場內。
+- **場地範圍**：取自 `HAL Match Ball` 對該地圖登記的中心與可玩半徑。未登記的地圖只有列在 `HAL Pickup Supply → ExtraMaps` 才會投放。從比賽圖複製來的地圖要在 `ArenaOf` 填那張比賽圖，就會沿用它的場地範圍，從真正的場邊外拋入；`ArenaOf` 留空時沒有場邊可依據，改以玩家中心為圓心、`FallbackSearchRadius` 為半徑找落點，並從這個圓外拋出，在大場地上起點可能仍在場內。`ExtraMaps` 的地圖可開啟 `bDropNearPlayers`：落點只在玩家周圍 `NearPlayersRadius` 內找（仍與每台車保持 `MinVehicleDistance`，人多處依然較易被選），場上沒有玩家時才退回整個場地；`PickupTest` 開啟此項、半徑 15 m，讓道具每次都掉在車子附近。
 - **飛行**：起點在場地中心指向落點方向、場邊外 `LaunchOutside`、地板上 `LaunchHeight`，左右隨機偏 `LaunchSpread`。`ExtraMaps` 的地圖可開啟 `bFixedEntrySide`，改為一律從 `EntrySideYaw` 指定的世界方向進場（0 = +X，即畫面上方）。道具 Actor 一生成就在落點上（`FHALPickupDelivery` 複製起點、開始時間、秒數與弧高），只有表現沿拋物線移動：水平等速、中點比直線高 `ArcHeight`。各端依同步的伺服器時間計算位置；道具只在飛行中開啟 Tick，落地即關閉。
 - **落點提示**：飛行期間地面圈在落點閃爍，從 `LandingRingStartScale` 倍收縮到實際拾取半徑；同時播放 `SupplyIncoming` 音效。
 - **飛行拖尾**：飛行中的球後方拖出一條由球往後收細、淡出的光帶（`Pickup Projection → FlightTrail`），顏色與該道具的投影色相同；落地或隱藏時停止產生，已畫出的一段在原處淡出。拖尾只是本機表現，不複製、不影響拾取。
