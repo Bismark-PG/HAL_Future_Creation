@@ -58,6 +58,7 @@ struct HAL_FUTURE_CREATION_API FBallRepState
 	UPROPERTY(BlueprintReadOnly, Category = "Ball|State")
 	int32 ServerPhysicsFrame = INDEX_NONE;
 
+	/** Last drop in this snapshot only. The authority retains all unexpired vehicle deadlines across handoffs. */
 	UPROPERTY(BlueprintReadOnly, Category = "Ball|State")
 	TObjectPtr<AActor> ReacquireLockedVehicle;
 
@@ -265,6 +266,9 @@ private:
 
 	UPROPERTY(ReplicatedUsing = OnRep_BallRepState, VisibleInstanceOnly, Category = "Ball|State")
 	FBallRepState RepState;
+
+	// Authority only. A new holder or launcher must not erase another car's recent drop.
+	TMap<TWeakObjectPtr<const AActor>, double> ReacquireDeadlines;
 	UPROPERTY(Transient)
 	FBallRepState LastAppliedRepState;
 	UPROPERTY(Transient) FBallRepState PendingCapture;

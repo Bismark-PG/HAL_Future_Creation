@@ -6,6 +6,8 @@
 
 class AHALSmokeScreen;
 class UMaterialInstanceDynamic;
+class USceneCaptureComponent2D;
+class UTextureRenderTarget2D;
 
 /** Short local dissolve when a live field is removed during play. */
 USTRUCT()
@@ -29,6 +31,7 @@ class HAL_FUTURE_CREATION_API UHALSmokeScreenView : public UUserWidget
 public:
 	virtual TSharedRef<SWidget> RebuildWidget() override;
 	virtual void NativeConstruct() override;
+	virtual void NativeDestruct() override;
 	virtual void NativeTick(const FGeometry& G,float Delta) override;
 	virtual int32 NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlateRect& C,FSlateWindowElementList& E,int32 L,const FWidgetStyle& S,bool B) const override;
 	float GetObscuration() const { return Obscuration; }
@@ -36,6 +39,12 @@ public:
 	/** Custom world-space target widgets can use the same policy as the native labels. */
 	UFUNCTION(BlueprintPure,Category="Smoke|Presentation") static bool ShouldHideWorldTarget(const AActor* Target);
 private:
+	void UpdateOutlines(APawn* Viewer,UMaterialInterface* Material,double Now);
+	void ReleaseOutlines();
+	UPROPERTY(Transient) TObjectPtr<USceneCaptureComponent2D> OutlineCapture;
+	UPROPERTY(Transient) TObjectPtr<UTextureRenderTarget2D> OutlineDepth;
+	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> OutlineMID;
+	bool bDrawOutlines=false;
 	UPROPERTY(Transient) TMap<TObjectPtr<AHALSmokeScreen>,TObjectPtr<UMaterialInstanceDynamic>> CloudMaterials;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> ScreenMaterial;
 	UPROPERTY(Transient) TArray<FHALFadingSmokeField> FadingFields;

@@ -342,6 +342,46 @@ bool FConfigurationPlayerBallTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBallContestedPickupTest,
+	"HAL.FutureCreation.Ball.ContestedPickupLocks",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FBallContestedPickupTest::RunTest(const FString& Parameters)
+{
+	FConfigurationTestWorld Fixture;
+	UWorld* World = Fixture.World;
+	if (!TestNotNull(TEXT("Transient world"), World)) { return false; }
+	auto* A = World->SpawnActor<ATestVehiclePawn>();
+	auto* B = World->SpawnActor<ATestVehiclePawn>();
+	auto* C = World->SpawnActor<ATestVehiclePawn>();
+	auto* Ball = World->SpawnActor<ABasicBallActor>();
+	auto* Other = World->SpawnActor<ABasicBallActor>();
+	if (!A || !B || !C || !Ball || !Other) { AddError(TEXT("Contested pickup fixture failed to spawn")); return false; }
+	World->TimeSeconds = 10.;
+	TestTrue(TEXT("A drops with a lock"), Ball->BeginControl(A) && Ball->ReleaseFromControl(A, .75f));
+	World->TimeSeconds += .05;
+	TestTrue(TEXT("B can immediately claim A's drop"), Ball->BeginControl(B));
+	TestTrue(TEXT("B drops with its own lock"), Ball->ReleaseFromControl(B, .75f));
+	TestFalse(TEXT("B's drop cannot unlock A"), Ball->BeginControl(A));
+	TestFalse(TEXT("B also remains locked"), Ball->BeginControl(B));
+	TestEqual(TEXT("Rejected claims publish no extra state"), Ball->GetBallStateSequence(), 4u);
+	TestTrue(TEXT("The lock is local to this ball"), Other->CanBeControlledBy(A) && Other->CanBeControlledBy(B));
+	TestTrue(TEXT("An uninvolved C is eligible"), Ball->BeginControl(C));
+	TestTrue(TEXT("A zero duration drop leaves C eligible"), Ball->ReleaseFromControl(C, 0.f) && Ball->CanBeControlledBy(C));
+	World->TimeSeconds = 10.749;
+	TestFalse(TEXT("A's deadline survives a second handoff"), Ball->CanBeControlledBy(A));
+	World->TimeSeconds = 10.75;
+	TestTrue(TEXT("At A's deadline A is eligible"), Ball->CanBeControlledBy(A));
+	TestFalse(TEXT("B's independent deadline has not elapsed"), Ball->CanBeControlledBy(B));
+	TestTrue(TEXT("A can reacquire after expiry"), Ball->BeginControl(A));
+	const uint32 BeforeExit = Ball->GetBallStateSequence();
+	TestTrue(TEXT("B can exit while A holds the ball"), Ball->HandleVehicleExit(B));
+	TestFalse(TEXT("Exit cleanup is idempotent"), Ball->HandleVehicleExit(B));
+	TestEqual(TEXT("Removing a hidden deadline cannot interrupt A's grip"), Ball->GetBallStateSequence(), BeforeExit);
+	TestTrue(TEXT("A drops the ball again"), Ball->ReleaseFromControl(A, .75f));
+	TestTrue(TEXT("Exit cleared only B's lock"), Ball->CanBeControlledBy(B) && !Ball->CanBeControlledBy(A));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBallVehicleExitCleanupTest,
 	"HAL.FutureCreation.Ball.VehicleExitCleanup",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

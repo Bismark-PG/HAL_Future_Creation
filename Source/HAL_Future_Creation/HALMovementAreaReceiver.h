@@ -24,7 +24,7 @@ public:
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 private:
 	void Rebuild();
-	void TryOilSpin();
+	void TryOilSpin(const FHALMovementAreaConfig& Config);
 	double NextOilSpinTime = 0;
 	uint32 OilSpinSequence = 0;
 	void UpdateEffects();

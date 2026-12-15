@@ -115,10 +115,15 @@ bool FHALSmokeAuthorityTest::RunTest(const FString&)
 	TestFalse(TEXT("Caster has no own vision GE"),ASC->HasMatchingGameplayTag(HALGameplayTags::State_Vision_SmokeObscured));
 	TestEqual(TEXT("Caster does not receive own screen veil"),Smoke->Influence(*A,true,HALSmoke::ServerTime(W)),0.f);
 	TestTrue(TEXT("Target world label policy hides in smoke"),UHALSmokeScreenView::ShouldHideWorldTarget(B));
+	TestTrue(TEXT("Caster recognizes own silhouette"),HALSmoke::CanOutline(A,A,HALSmoke::ServerTime(W)));
+	TestTrue(TEXT("Caster recognizes opponents in own smoke"),HALSmoke::CanOutline(A,B,HALSmoke::ServerTime(W)));
+	TestFalse(TEXT("Other drivers get no silhouettes"),HALSmoke::CanOutline(B,A,HALSmoke::ServerTime(W)));
+	TestFalse(TEXT("No marker outside the field"),HALSmoke::CanOutline(A,Other,HALSmoke::ServerTime(W)));
 	TestEqual(TEXT("Smoke never damages HP"),B->FindComponentByClass<UVehicleHealthComponent>()->GetCurrentHP(),HP);
 	TestFalse(TEXT("Smoke is not Stun"),BSC->IsStunned());
 	auto* Second=W->SpawnActor<AHALSmokeScreen>(); Second->SetOwner(Other); TestTrue(TEXT("Independent second source"),Second->Start(*Config,Ground));
 	FHALSmokeTestAccess::Age(*Second,1); FHALSmokeTestAccess::Receivers(*Second);
+	TestFalse(TEXT("An overlapping enemy field still conceals the target"),HALSmoke::CanOutline(A,B,HALSmoke::ServerTime(W)));
 	FHALSmokeTestAccess::Age(*Smoke, Config->Rules.EmissionSeconds + .01f);
 	FHALSmokeTestAccess::Step(*Smoke);
 	TestFalse(TEXT("Old cloud remains after emission ends"), Smoke->IsActorBeingDestroyed());
@@ -133,6 +138,7 @@ bool FHALSmokeAuthorityTest::RunTest(const FString&)
 	auto* Wall=Box(Ground+FVector(45,0,150),FVector(8,500,150)); FHALSmokeTestAccess::Clip(*Second); FHALSmokeTestAccess::Receivers(*Second);
 	TestFalse(TEXT("Wall blocks smoke GE"),BSC->HasMatchingGameplayTag(HALGameplayTags::State_Vision_SmokeObscured));
 	TestFalse(TEXT("Wall also blocks concealment, not only damage-side state"),HALSmoke::IsConcealed(B));
+	TestFalse(TEXT("No outline beyond a solid wall"),HALSmoke::CanOutline(Other,B,HALSmoke::ServerTime(W)));
 	Wall->SetCollisionEnabled(ECollisionEnabled::NoCollision); FHALSmokeTestAccess::Clip(*Second); FHALSmokeTestAccess::Receivers(*Second);
 	TestTrue(TEXT("Removed wall restores correct overlap"),BSC->HasMatchingGameplayTag(HALGameplayTags::State_Vision_SmokeObscured));
 	auto* Ceiling=Box(Ground+FVector(0,0,145),FVector(300,300,10)); B->SetActorLocation(Ground+FVector(90,0,200));
@@ -160,7 +166,8 @@ bool FHALSmokeAssetTest::RunTest(const FString&)
 	const auto* C=LoadObject<UHALSmokeScreenConfig>(nullptr,TEXT("/Game/Data/Abilities/DA_Ability_Car08_SmokeScreen"));
 	if(!TestNotNull(TEXT("Authored Car08 smoke config"),C)) { return false; } FString Error;
 	TestTrue(TEXT("Saved configuration passes runtime validation"),C->Validate(Error));
-	if(!TestTrue(TEXT("All three resources referenced for Cook"),C->FX.JetSystem&&C->FX.CloudMaterial&&C->FX.ScreenMaterial)) { return false; }
+	if(!TestTrue(TEXT("All four resources referenced for Cook"),C->FX.JetSystem&&C->FX.CloudMaterial&&C->FX.ScreenMaterial&&C->FX.OutlineMaterial)) { return false; }
+	TestEqual(TEXT("Caster silhouette is drawn over cloud coverage"),C->FX.OutlineMaterial->GetMaterial()->MaterialDomain,MD_UI);
 	TestEqual(TEXT("World coverage uses explicit scene-above/HUD-below composition"),C->FX.CloudMaterial->GetMaterial()->MaterialDomain,MD_UI);
 	TestEqual(TEXT("Local veil shares the UI-safe layer"),C->FX.ScreenMaterial->GetMaterial()->MaterialDomain,MD_UI);
 	const auto& Params=C->FX.JetSystem->GetExposedParameters();

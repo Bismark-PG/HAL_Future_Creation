@@ -48,10 +48,10 @@ bool UHALMovementAreaReceiver::RegisterArea(AActor* Source, const FHALMovementAr
 		Source->OnEndPlay.AddUniqueDynamic(this, &ThisClass::SourceEnded);
 		Rebuild();
 	}
-	if (Config.bTriggersOilSpin) { TryOilSpin(); }
+	if (Config.bTriggersOilSpin) { TryOilSpin(Config); }
 	return true;
 }
-void UHALMovementAreaReceiver::TryOilSpin()
+void UHALMovementAreaReceiver::TryOilSpin(const FHALMovementAreaConfig& Config)
 {
 	const double Now = GetWorld()->GetTimeSeconds();
 	if (Now < NextOilSpinTime || !ASC || ASC->IsStunned()) { return; }
@@ -72,9 +72,10 @@ void UHALMovementAreaReceiver::TryOilSpin()
 	FHALOilSpinMotion Motion;
 	if (++OilSpinSequence == 0) { ++OilSpinSequence; }
 	Motion.Sequence = OilSpinSequence;
-	Motion.Seconds = FMath::Clamp(Rules->SpinSeconds, .25f, 2.f);
+	Motion.Seconds = Config.TrailTurns ? Config.TrailSpinSeconds : FMath::Clamp(Rules->SpinSeconds, .25f, 2.f);
 	Motion.HandbackSeconds = FMath::Clamp(Rules->HandbackSeconds, .02f, Motion.Seconds);
-	Motion.SignedDegrees = FMath::Clamp(Rules->TurnDegrees, 90.f, 540.f) * ((FMath::Abs(Yaw) > .25f ? Yaw : Intent) < 0 ? -1.f : 1.f);
+	const float Degrees = Config.TrailTurns ? 360.f * Config.TrailTurns : FMath::Clamp(Rules->TurnDegrees, 90.f, 540.f);
+	Motion.SignedDegrees = Degrees * ((FMath::Abs(Yaw) > .25f ? Yaw : Intent) < 0 ? -1.f : 1.f);
 	Bridge->SetOilSpin(Motion);
 	NextOilSpinTime = Now + FMath::Max(Rules->RetriggerInterval, Motion.Seconds);
 	if (CVarHALMovementAreaLog.GetValueOnGameThread())

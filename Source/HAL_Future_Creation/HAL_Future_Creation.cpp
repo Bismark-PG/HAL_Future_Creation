@@ -18,10 +18,10 @@ public:
 	virtual void StartupModule() override
 	{
 		FDefaultGameModuleImpl::StartupModule();
-		// Launch replies and replicated flight samples now carry an optional guidance payload.
+		// Flight samples distinguish a loose ball from a shot even before the state property arrives.
 		// Keep room discovery and the native handshake on the same wire-format version.
 		FNetworkVersion::RegisterNetworkCustomVersion(FGuid(0x1A9C6634, 0x46A0402B, 0xAE4CE657, 0x9634C008),
-			1, 1, TEXT("HALBallFlight"));
+			2, 2, TEXT("HALBallFlight"));
 		// Hook press RPC and replicated lateral geometry must agree on both ends of a LAN match.
 		FNetworkVersion::RegisterNetworkCustomVersion(FGuid(0xA6B64B71, 0x24D84E47, 0x90F11E5D, 0xCA827D5A),
 			1, 1, TEXT("HALHookCast"));

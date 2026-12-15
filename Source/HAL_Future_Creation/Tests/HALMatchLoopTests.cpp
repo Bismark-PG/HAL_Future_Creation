@@ -27,6 +27,8 @@
 #include "Engine/TextureRenderTarget2D.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Slate/WidgetRenderer.h"
+#include "ImageUtils.h"
+#include "Misc/FileHelper.h"
 #endif
 
 struct FHALMatchLoopTestAccess
@@ -428,6 +430,27 @@ bool FHALFeverHUDRenderTest::RunTest(const FString&)
 	};
 	const auto Rest = Render(12.50), Early = Render(12.91), Late = Render(13.03), Arrival = Render(13.18);
 	if (!TestTrue(TEXT("Four complete frames rendered"), Rest.Num()==Width*Height && Early.Num()==Rest.Num() && Late.Num()==Rest.Num() && Arrival.Num()==Rest.Num())) { return false; }
+	if (FParse::Param(FCommandLine::Get(),TEXT("HALFeverFrames")))
+	{
+		const FString Dir=FPaths::ProjectSavedDir()/TEXT("Diagnostics/FeverFrames");
+		IFileManager::Get().MakeDirectory(*Dir,true);
+		// Optional local review strip. Reuse the render target and read only the clock.
+		Renderer.SetShouldClearTarget(true);
+		const FIntRect Rect(760,0,1160,156);
+		auto* Target = FWidgetRenderer::CreateTargetFor(FVector2D(Width,Height),TF_Bilinear,true);
+		FReadSurfaceDataFlags Flags; Flags.SetLinearToGamma(false);
+		for (int32 Index=0; Index<60; ++Index)
+		{
+			F.W->TimeSeconds = 12.0 + Index/30.;
+			Renderer.DrawWidget(Target,SlateHUD,FVector2D(Width,Height),1.f/30.f);
+			FlushRenderingCommands();
+			TArray<FColor> Frame;
+			if (!Target->GameThread_GetRenderTargetResource()->ReadPixels(Frame,Flags,Rect)) { AddError(TEXT("Clock readback failed")); return false; }
+			TArray64<uint8> PNG;
+			FImageUtils::PNGCompressImageArray(Rect.Width(),Rect.Height(),Frame,PNG);
+			FFileHelper::SaveArrayToFile(PNG,*(Dir/FString::Printf(TEXT("Clock%02d.png"),Index)));
+		}
+	}
 	struct FChange { int32 Count=0; double CenterX=0.; };
 	const auto Changes = [&](UWidget* Anchor, FVector2D MinUV, FVector2D MaxUV, const TArray<FColor>& Frame)
 	{
@@ -454,6 +477,8 @@ bool FHALFeverHUDRenderTest::RunTest(const FString&)
 	AddInfo(FString::Printf(TEXT("Fever pixels: flame %d, HP slats %d, rail %d @ %.2f to %d @ %.2f, terminal lights %d"),
 		Flame.Count, Slats.Count, SweepStart.Count, SweepStart.CenterX, SweepEnd.Count, SweepEnd.CenterX, EndSlats.Count));
 	TestTrue(TEXT("Clock flame lifts on the stage beat"), Flame.Count>80);
+	TestTrue(TEXT("Flame keeps moving between peaks"), Changes(Plate,{0,-.75},{1,-.01},Early).Count>40);
+	TestEqual(TEXT("Fire leaves clock digits unobscured"),Changes(Plate,{.15,.1},{.85,.9},Late).Count,0);
 	TestTrue(TEXT("Health plate lights its end slats"), Slats.Count>10);
 	TestTrue(TEXT("A distinct highlight travels left to right under a nine-percent energy fill"), SweepStart.Count>12 && SweepEnd.Count>12 && SweepEnd.CenterX-SweepStart.CenterX>.3);
 	TestTrue(TEXT("Energy end slats catch the completed sweep"), EndSlats.Count>5);

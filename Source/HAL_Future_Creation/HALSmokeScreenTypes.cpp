@@ -1,5 +1,6 @@
 #include "HALSmokeScreenTypes.h"
 #include "HALSmokeScreen.h"
+#include "TestVehiclePawn.h"
 #include "EngineUtils.h"
 #include "Components/PrimitiveComponent.h"
 #include "GameFramework/GameStateBase.h"
@@ -29,7 +30,7 @@ bool FHALSmokeScreenFX::IsValid() const
 {
 	const auto Color=[](FLinearColor C) { return IsSmokeScreenValueInRange(C.R,0,4)&&IsSmokeScreenValueInRange(C.G,0,4)&&IsSmokeScreenValueInRange(C.B,0,4); };
 	const auto UI=[](const UMaterialInterface* M) { return !M||M->GetMaterial()->MaterialDomain==MD_UI; };
-	return Color(DarkColor)&&Color(LightColor)&&UI(CloudMaterial)&&UI(ScreenMaterial)
+	return Color(DarkColor)&&Color(LightColor)&&UI(CloudMaterial)&&UI(ScreenMaterial)&&UI(OutlineMaterial)
 		&&IsSmokeScreenValueInRange(CloudOpacity,.1f,1)&&IsSmokeScreenValueInRange(FlowSpeed,.1f,4)&&IsSmokeScreenValueInRange(MaximumObscuration,0,.95f)
 		&&IsSmokeScreenValueInRange(FadeInSeconds,.01f,2)&&IsSmokeScreenValueInRange(FadeOutSeconds,.01f,3)&&IsSmokeScreenValueInRange(JetRate,1,100)
 		&&IsSmokeScreenValueInRange(UpwardSpeed,20,1000)&&IsSmokeScreenValueInRange(BackwardSpeed,0,500);
@@ -60,6 +61,20 @@ bool HALSmoke::IsConcealed(const AActor* Target)
 	for(TActorIterator<AHALSmokeScreen> It(Target->GetWorld());It;++It)
 	{ if(!It->IsActorBeingDestroyed()&&It->Influence(*Target,false,ServerTime(Target->GetWorld()))>.15f) { return true; } }
 	return false;
+}
+bool HALSmoke::CanOutline(const AActor* Viewer,const AActor* Target,double Now)
+{
+	if(!IsValid(Viewer)||!IsValid(Target)||Viewer->IsActorBeingDestroyed()||Target->IsActorBeingDestroyed()
+		||!Viewer->IsA<ATestVehiclePawn>()||!Target->IsA<ATestVehiclePawn>()
+		||!Viewer->GetWorld()||Viewer->GetWorld()!=Target->GetWorld()) { return false; }
+	bool bInsideOwnField=false;
+	for(TActorIterator<AHALSmokeScreen> It(Viewer->GetWorld());It;++It)
+	{
+		if(It->Influence(*Target,false,Now)<=.15f) { continue; }
+		if(It->GetOwner()!=Viewer) { return false; }
+		bInsideOwnField=true;
+	}
+	return bInsideOwnField;
 }
 float HALSmoke::AdvanceObscuration(float Current,float Desired,float Delta,float InSeconds,float OutSeconds,float FullStrength)
 {

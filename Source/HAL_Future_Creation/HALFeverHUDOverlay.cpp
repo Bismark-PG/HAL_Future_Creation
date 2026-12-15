@@ -2,7 +2,6 @@
 #include "HALFeverStageLighting.h"
 #include "HALMatchHUDWidget.h"
 #include "Blueprint/WidgetTree.h"
-#include "CompGeom/PolygonTriangulation.h"
 #include "Components/Border.h"
 #include "Components/TextBlock.h"
 #include "Engine/World.h"
@@ -18,7 +17,7 @@
 namespace
 {
 	// Colours in the same sRGB space as the HUD artwork.
-	const FColor Ember(225, 67, 57), Orange(252, 122, 49), Apricot(255, 179, 86);
+	const FColor Orange(255, 77, 7);
 	const FColor Rail(79, 58, 117), Lilac(225, 210, 255);
 
 	struct FAccentMesh
@@ -46,63 +45,77 @@ namespace
 		}
 	};
 
-	// One continuous silhouette so that the flame still reads at small HUD scales.
-	struct FFlameSilhouette
+	// Swept, tapered strips share a hot root. Advect the curl from root to tip
+	// continuously so a beat adds lift without restarting the animation.
+	void DrawClock(FAccentMesh& Mesh, const FGeometry& Geo, const FGeometry& HUD, const FHALFeverBeat& Beat, double Elapsed)
 	{
-		TArray<FVector2f> Points;
-		TArray<UE::Geometry::FIndex3i> Faces;
-
-		FFlameSilhouette()
-		{
-			Points.Add({0,0});
-			const auto Curve = [this](FVector2f B, FVector2f C, FVector2f End)
-			{
-				const FVector2f Start = Points.Last();
-				for (int32 I=1; I<=7; ++I)
-				{
-					const float T = I/7.f, S = 1.f-T;
-					Points.Add(Start*(S*S*S) + B*(3.f*S*S*T) + C*(3.f*S*T*T) + End*(T*T*T));
-				}
-			};
-			Curve({.03f,.23f}, {.12f,.51f}, {.27f,.52f});
-			Curve({.19f,.44f}, {.20f,.32f}, {.25f,.33f});
-			Curve({.37f,.34f}, {.47f,.98f}, {.70f,1.f});
-			Curve({.76f,1.01f}, {.80f,.99f}, {.84f,.94f});
-			Curve({.73f,.92f}, {.68f,.80f}, {.67f,.62f});
-			Curve({.80f,.54f}, {.91f,.73f}, {.97f,.89f});
-			Curve({.96f,.69f}, {.90f,.36f}, {.82f,.24f});
-			Curve({.87f,.16f}, {.94f,.23f}, {1.f,.43f});
-			Curve({.98f,.26f}, {.96f,.10f}, {.92f,0});
-			PolygonTriangulation::TriangulateSimplePolygon(Points, Faces, false);
-		}
-
-		void Draw(FAccentMesh& Mesh, const FGeometry& Geo, float X, float W, float H, float Lean, FColor Base, FColor Tip) const
-		{
-			const SlateIndex First = Mesh.Vertices.Num();
-			const FLinearColor Low(Base), High(Tip);
-			for (const FVector2f& P : Points)
-			{
-				const FColor Tint = FMath::Lerp(Low, High, FMath::Clamp(P.Y,0.f,1.f)).ToFColorSRGB();
-				Mesh.Vertex(Geo, {X + W*(P.X + Lean*P.Y*P.Y), 1.f - H*P.Y}, Tint);
-			}
-			for (const auto& Face : Faces)
-			{
-				Mesh.Indices.Append({SlateIndex(First+Face.A), SlateIndex(First+Face.B), SlateIndex(First+Face.C)});
-			}
-		}
-	};
-
-	void DrawClock(FAccentMesh& Mesh, const FGeometry& Geo, const FGeometry& HUD, const FHALFeverBeat& Beat)
-	{
-		static const FFlameSilhouette Flame;
 		const FVector2f Size(Geo.GetLocalSize());
-		const float TopOfHUD = Geo.AbsoluteToLocal(HUD.LocalToAbsolute(FVector2D::ZeroVector)).Y;
-		const float RoomAbove = FMath::Max(0.f, -TopOfHUD - 6.f);
-		const float H = FMath::Min(Size.Y*.44f, RoomAbove) * FMath::Lerp(.30f, 1.f, Beat.Weight);
-		const float Lean = Beat.Weight*.025f*FMath::Sin(float(Beat.SecondsFromPeak)*10.f);
-		Mesh.Band(Geo, 0, Size.X, -1.f, 2.f, 0, Ember, Orange);
-		Flame.Draw(Mesh, Geo, 0, Size.X, H, Lean, Orange, Apricot);
-		Flame.Draw(Mesh, Geo, Size.X*.07f, Size.X*.84f, H*.55f, -Lean, Ember, Orange);
+		const float Room = -Geo.AbsoluteToLocal(HUD.LocalToAbsolute(FVector2D::ZeroVector)).Y - 2.f;
+		if (Room < 3.f) { return; }
+		const float Rim = FMath::Min(Size.Y*.045f, 4.f);
+		const float Height = FMath::Min(Size.Y*.72f, Room + Rim);
+		const float Time = float(FMath::Max(0., Elapsed));
+		const float Lift = .76f + .24f*Beat.Weight;
+		const float W = Size.X;
+		const FColor Gold(255,164,12), Hot(255,245,142), Scarlet(253,22,37);
+		struct FPlume { float X, HalfWidth, Height, Lean; };
+		static constexpr FPlume Plumes[] = {
+			{.099f,.099f,.46f,-.067f}, {.212f,.121f,.74f,.039f}, {.343f,.125f,.45f,.058f},
+			{.49f,.166f,.99f,.069f}, {.636f,.105f,.50f,.071f}, {.754f,.138f,.79f,.086f}, {.893f,.107f,.42f,.069f}
+		};
+		// Draw the whole outer layer before the cores, leaving no internal outlines at the seams.
+		for (int32 Pass=0; Pass<3; ++Pass)
+		{
+			for (int32 I=0; I<UE_ARRAY_COUNT(Plumes); ++I)
+			{
+				const FPlume& P=Plumes[I];
+				const float Phase = Time*(6.6f + .37f*(I%3)) + I*2.39f;
+				const float MaxH = Height * Lift * P.Height * (.92f + .08f*FMath::Sin(Phase));
+				const float Length = Pass==0 ? 1.f : Pass==1 ? .72f : .38f;
+				const float Width = Pass==0 ? 1.f : Pass==1 ? .81f : .64f;
+				const FColor Root = Pass==0 ? Orange : Pass==1 ? Gold : Hot;
+				const FColor Tip = Pass==0 ? Scarlet : Pass==1 ? FColor(255,100,4) : Gold;
+				constexpr int32 Steps = 12;
+				for (int32 J=0; J<=Steps; ++J)
+				{
+					const float T = float(J)/Steps, V=T*Length;
+					const float Curl = FMath::Sin(Phase - 5.4f*V) * V * .24f + .16f*FMath::Sin(6.28f*V);
+					const float X = W*(P.X + P.Lean*V*V + P.HalfWidth*Curl);
+					const float R = W*P.HalfWidth*Width*(1.f-T)*(.99f + .22f*FMath::Sin(T*5.5f));
+					const float Y = Rim-MaxH*V;
+					const auto Channel = [T](uint8 A,uint8 B){ return uint8(FMath::Lerp(float(A),float(B),T)); };
+					const FColor Tint(Channel(Root.R,Tip.R),Channel(Root.G,Tip.G),Channel(Root.B,Tip.B));
+					const SlateIndex First = Mesh.Vertex(Geo,{X-R,Y},Tint);
+					Mesh.Vertex(Geo,{X+R,Y},Tint);
+					if (J) { Mesh.Join(First-2); }
+				}
+			}
+		}
+		// Return the luminous rim down the two outer corners of the plate.
+		for (int32 Side=0; Side<2; ++Side)
+		{
+			const float X = Side ? W : 0.f, In = Side ? -1.f : 1.f;
+			const auto Start = Mesh.Vertex(Geo,{X,Rim},Gold);
+			Mesh.Vertex(Geo,{X+In*Rim*2.8f,Rim},Hot);
+			Mesh.Vertex(Geo,{X,Size.Y*.40f},FColor(250,32,25,0));
+			Mesh.Vertex(Geo,{X+In*Rim*.55f,Size.Y*.16f},Orange);
+			Mesh.Join(Start);
+		}
+		Mesh.Band(Geo, 0.f, W, Rim*.52f, Rim*.48f, 0.f, Gold, Hot);
+		// Small detached, wind-swept cinders. Each has its own lifespan and clears the digits.
+		for (int32 I=0; I<7; ++I)
+		{
+			const float T = FMath::Frac(Time*(1.13f+.12f*(I%4)) + I*.618f);
+			const float R = FMath::Min(Height*.066f,W*.012f)*FMath::Sin(PI*T);
+			const float X = W*(.028f + .143f*I + .055f*T*T);
+			const float Y = Rim-Height*(.33f+.58f*T);
+			const FColor Tint = I%2 ? Gold : Hot;
+			const auto Start = Mesh.Vertex(Geo,{X+R,Y-1.72f*R},Tint);
+			Mesh.Vertex(Geo,{X-.85f*R,Y},Tint);
+			Mesh.Vertex(Geo,{X+.85f*R,Y},Tint);
+			Mesh.Vertex(Geo,{X-R,Y+1.72f*R},Tint);
+			Mesh.Join(Start);
+		}
 	}
 
 	void DrawSlats(FAccentMesh& Mesh, const FGeometry& Geo, float Right, float Top, float H, const FHALFeverBeat& Beat, double Arrival)
@@ -223,12 +236,12 @@ int32 SHALFeverHUDOverlay::OnPaint(const FPaintArgs&, const FGeometry& HUD, cons
 	const auto* Rig = Stage.IsValid() ? Stage.Get() : GetDefault<AHALFeverStageLighting>();
 	const FHALFeverBeat Beat = Rig->SampleBeat(State->GetServerWorldTimeSeconds(), StartedAt);
 	FAccentMesh Mesh;
-	Mesh.Vertices.Reserve(272);
-	Mesh.Indices.Reserve(620);
+	Mesh.Vertices.Reserve(720);
+	Mesh.Indices.Reserve(1800);
 	const auto Parent = GetParentWidget();
 	const float Opacity = Style.GetColorAndOpacityTint().A;
 	const TSharedPtr<SWidget> Clock = ClockPlate.IsValid() ? ClockPlate->GetCachedWidget() : FallbackPlate.Pin();
-	if (const auto* Geo = VisibleGeometry(Clock, Parent.Get(), Opacity, Mesh)) { DrawClock(Mesh, *Geo, HUD, Beat); }
+	if (const auto* Geo = VisibleGeometry(Clock, Parent.Get(), Opacity, Mesh)) { DrawClock(Mesh, *Geo, HUD, Beat, State->GetServerWorldTimeSeconds()-StartedAt); }
 	for (const auto& Track : HealthTracks)
 	{
 		if (const auto* Geo = VisibleGeometry(Track.IsValid() ? Track->GetCachedWidget() : nullptr, Parent.Get(), Opacity, Mesh))

@@ -1,6 +1,8 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
 #include "../HALSlipperyTrailAbility.h"
+#include "../HALOilSpinSettings.h"
+#include "../VehicleDefinition.h"
 #include "DynamicMesh/DynamicMesh3.h"
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
 #include "Serialization/MemoryReader.h"
@@ -239,24 +241,31 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALOilSpinReplayTest, "HAL.FutureCreation.Slip
 bool FHALOilSpinReplayTest::RunTest(const FString&)
 {
 	constexpr float Step = 1.f / 60.f;
-	for (const float Angle : {-360.f, 360.f})
+	const auto* Rules = GetDefault<UHALOilSpinSettings>();
+	const auto* Car11 = Rules->TrailSpins.Find(TSoftObjectPtr<UVehicleDefinition>(FSoftObjectPath(TEXT("/Game/Data/MVP_B/DA_Vehicle_Car_11.DA_Vehicle_Car_11"))));
+	if (!TestNotNull(TEXT("Car11 trail has an emitter override"), Car11)) { return false; }
+	TestEqual(TEXT("Car11 applies three turns"), Car11->Turns, 3);
+	TestEqual(TEXT("Arena oil still has one turn"), Rules->TurnDegrees, 360.f);
+	for (const float Angle : {-360.f, 360.f, -1080.f, 1080.f})
 	{
 		FHALMovementSnapshot Enter;
 		Enter.Epoch = FGuid::NewGuid(); Enter.Revision = 1;
 		Enter.bHasAreaState = true; Enter.AreaGrip.Target = .3f;
 		Enter.OilSpin.Sequence = 1; Enter.OilSpin.SignedDegrees = Angle;
-		Enter.OilSpin.Seconds = .75f; Enter.OilSpin.HandbackSeconds = .15f;
+		Enter.OilSpin.Seconds = FMath::Abs(Angle)>360.f ? Car11->Seconds : .75f; Enter.OilSpin.HandbackSeconds = .15f;
 		Enter.Stamp(nullptr, 100, Step);
+		const int32 End = 100+Enter.OilSpin.Frames;
+		TestTrue(TEXT("Stamped angle accepted"),Enter.OilSpin.IsValid(true));
 		auto Exit = Enter;
 		Exit.Revision++; Exit.AreaGrip.Target = 1;
 		Exit.Stamp(&Enter, 102, Step);
 		TestEqual(TEXT("A narrow strip cannot truncate or restart a turn"), Exit.OilSpin.StartFrame, 100);
 		TestEqual(TEXT("Driver control is fully suppressed initially"), Exit.OilSpin.DriverWeight(120), 0.f);
-		TestTrue(TEXT("Steering progressively returns in the last 150 ms"), Exit.OilSpin.DriverWeight(141) > 0.f && Exit.OilSpin.DriverWeight(141) < 1.f);
-		TestEqual(TEXT("Full control returns at expiry"), Exit.OilSpin.DriverWeight(145), 1.f);
+		TestTrue(TEXT("Steering progressively returns in the last 150 ms"), Exit.OilSpin.DriverWeight(End-4) > 0.f && Exit.OilSpin.DriverWeight(End-4) < 1.f);
+		TestEqual(TEXT("Full control returns at expiry"), Exit.OilSpin.DriverWeight(End), 1.f);
 		float Turn = 0;
-		for (int32 Frame = 100; Frame < 145; ++Frame) { Turn += FMath::RadiansToDegrees(Exit.OilSpin.TargetYawRate(Frame, Step) * Step); }
-		TestTrue(TEXT("Yaw curve integrates to one signed revolution"), FMath::IsNearlyEqual(Turn, Angle, .01f));
+		for (int32 Frame = 100; Frame < End; ++Frame) { Turn += FMath::RadiansToDegrees(Exit.OilSpin.TargetYawRate(Frame, Step) * Step); }
+		TestTrue(TEXT("Yaw curve integrates to the authored signed angle"), FMath::IsNearlyEqual(Turn, Angle, .01f));
 		auto Next = Exit; Next.Revision++; Next.OilSpin.Sequence++;
 		Next.Stamp(&Exit, 190, Step);
 		TestEqual(TEXT("Second event starts on its own frame"), Next.OilSpin.StartFrame, 190);

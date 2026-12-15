@@ -156,7 +156,8 @@ bool ABasicBallActor::PassesPickupLocks(const AActor* CandidateVehicle) const
 		return false;
 	}
 
-	return CandidateVehicle != RepState.ReacquireLockedVehicle || CurrentTime >= RepState.ReacquireLockEndServerTime;
+	const double* Deadline = ReacquireDeadlines.Find(CandidateVehicle);
+	return !Deadline || CurrentTime >= *Deadline;
 }
 
 bool ABasicBallActor::ApplyDefinition(bool bPreview)
@@ -391,11 +392,22 @@ bool ABasicBallActor::ReleaseFromControl(AActor* ExpectedHolder, const float Rea
 		return false;
 	}
 
-	UWorld* World = GetWorld();
+	const UWorld* World = GetWorld();
+	const double Now = World ? World->GetTimeSeconds() : 0.;
+	for (auto It = ReacquireDeadlines.CreateIterator(); It; ++It)
+	{
+		if (!It.Key().IsValid() || It.Value() <= Now) { It.RemoveCurrent(); }
+	}
+	double Deadline = Now + FMath::Max(0.0f, ReacquireLockDuration);
+	if (ExpectedHolder && Deadline > Now)
+	{
+		double& StoredDeadline = ReacquireDeadlines.FindOrAdd(ExpectedHolder);
+		Deadline = FMath::Max(StoredDeadline, Deadline);
+		StoredDeadline = Deadline;
+	}
 	FBallRepState Next;
 	Next.ReacquireLockedVehicle = ExpectedHolder;
-	Next.ReacquireLockEndServerTime = (World ? World->GetTimeSeconds() : 0.0f)
-		+ FMath::Max(0.0f, ReacquireLockDuration);
+	Next.ReacquireLockEndServerTime = Deadline;
 	CommitRepState(Next, ExpectedHolder);
 	return true;
 }
@@ -403,6 +415,7 @@ bool ABasicBallActor::ReleaseFromControl(AActor* ExpectedHolder, const float Rea
 bool ABasicBallActor::HandleVehicleExit(const AActor* LeavingVehicle)
 {
 	if (!HasAuthority() || !LeavingVehicle) { return false; }
+	const bool bRemovedDeadline = ReacquireDeadlines.Remove(LeavingVehicle) > 0;
 	FBallRepState Next = RepState;
 	bool bChanged = false;
 	if (Next.Holder == LeavingVehicle)
@@ -435,7 +448,7 @@ bool ABasicBallActor::HandleVehicleExit(const AActor* LeavingVehicle)
 		Next.AttackSnapshot.InstigatorPlayerState.Reset();
 		bChanged = true;
 	}
-	if (!bChanged) { return false; }
+	if (!bChanged) { return bRemovedDeadline; }
 	Next.ServerPhysicsFrame = INDEX_NONE;
 	CommitRepState(Next, nullptr);
 	UE_LOG(LogTemp, Log, TEXT("Ball vehicle-exit cleanup: %s Leaving=%s State=%s Seq=%u Holder=%s Launcher=%s PlayerId=%d"),

@@ -17,6 +17,8 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialExpressionCustom.h"
 #include "Materials/MaterialExpressionTextureCoordinate.h"
+#include "Materials/MaterialExpressionTextureObjectParameter.h"
+#include "Engine/Texture2D.h"
 #include "Materials/MaterialExpressionVertexColor.h"
 #include "Materials/MaterialExpressionVectorParameter.h"
 #include "Materials/MaterialExpressionScalarParameter.h"
@@ -100,6 +102,36 @@ return n*(9+34*grow)*(1+.54*fold)*float3(1.23,.87,.94)+float3(6*grow*n.z,3*fold,
 		else { SetCloudShader(*M,*H,CloudCode); }
 		SmokeConnect(*M,*H); return M;
 	}
+	UMaterial* SmokeOutline()
+	{
+		auto* M=SmokeAsset<UMaterial>(SmokeRoot+TEXT("M_SmokeScreen_VehicleOutline"));
+		M->MaterialDomain=MD_UI; M->BlendMode=BLEND_Translucent;
+		auto* H=SmokeNode<UMaterialExpressionCustom>(*M); H->OutputType=CMOT_Float4;
+		auto* Depth=SmokeNode<UMaterialExpressionTextureObjectParameter>(*M);
+		Depth->ParameterName=TEXT("VehicleDepth");
+		Depth->Texture=LoadObject<UTexture2D>(nullptr,TEXT("/Engine/EngineResources/WhiteSquareTexture.WhiteSquareTexture"));
+		Depth->AutoSetSampleType();
+		SmokeInput(*H,TEXT("VehicleDepth"),Depth);
+		SmokeInput(*H,TEXT("UV"),SmokeNode<UMaterialExpressionTextureCoordinate>(*M));
+		SmokeInput(*H,TEXT("Texel"),SmokeColor(*M,TEXT("Texel"),FLinearColor(1.f/960,1.f/540,0,0)));
+		SmokeInput(*H,TEXT("EdgeTint"),SmokeColor(*M,TEXT("EdgeTint"),FLinearColor(.34f,.98f,1.f)));
+		// Scene depth in cm. Ignore both clear values and the far plane. Only the boundary
+		// is drawn, with a dimmer inside stroke so nearby vehicles retain their silhouette.
+		H->Code=TEXT(R"(
+float d=Texture2DSampleLevel(VehicleDepth,VehicleDepthSampler,UV,0).r;
+float body=(d>1.0 && d<100000.0) ? 1.0 : 0.0;
+float hits=0;
+[unroll] for(int i=0;i<8;++i)
+{
+    float2 v=float2(cos(i*0.78539816),sin(i*0.78539816));
+    float z=Texture2DSampleLevel(VehicleDepth,VehicleDepthSampler,saturate(UV+v*Texel.xy*1.32),0).r;
+    hits+=(z>1.0 && z<100000.0) ? 1.0 : 0.0;
+}
+float edge=saturate(lerp(hits,8-hits,body)*.43);
+return float4(EdgeTint.rgb*lerp(1,.57,body),edge*.96);
+)");
+		SmokeConnect(*M,*H); return M;
+	}
 	UMaterial* SmokeJetMaterial()
 	{
 		auto* M=SmokeAsset<UMaterial>(SmokeRoot+TEXT("M_SmokeScreen_ToonPuff"));
@@ -179,6 +211,18 @@ return n*(9+34*grow)*(1+.54*fold)*float3(1.23,.87,.94)+float3(6*grow*n.z,3*fold,
 }
 int32 UHALBuildSmokeScreenFXCommandlet::Main(const FString& Params)
 {
+	const FString ConfigPath(TEXT("/Game/Data/Abilities/DA_Ability_Car08_SmokeScreen"));
+	if(FParse::Param(*Params,TEXT("AddVehicleOutline")))
+	{
+		auto* Config=LoadObject<UHALSmokeScreenConfig>(nullptr,*ConfigPath);
+		FString Error;
+		if(!Config||!Config->Validate(Error)||Config->FX.OutlineMaterial||FPackageName::DoesPackageExist(SmokeRoot+TEXT("M_SmokeScreen_VehicleOutline")))
+		{ UE_LOG(LogTemp,Error,TEXT("Missing/invalid config or existing outline. No assets changed. %s"),*Error); return 1; }
+		UE_LOG(LogTemp,Display,TEXT("Preserve cloud=%s veil=%s jet=%s. Add missing caster outline."),*GetNameSafe(Config->FX.CloudMaterial),*GetNameSafe(Config->FX.ScreenMaterial),*GetNameSafe(Config->FX.JetSystem));
+		auto* Outline=SmokeOutline();
+		Config->FX.OutlineMaterial=Outline;
+		return Config->Validate(Error)&&SmokeSave(*Outline)&&SmokeSave(*Config,false)?0:2;
+	}
 	FString CloudCode;
 	if(!FFileHelper::LoadFileToString(CloudCode,*(FPaths::ProjectDir()/TEXT("Tools/SmokeScreen/CloudCoverage.hlsl")))) { return 1; }
 	if(FParse::Param(*Params,TEXT("RefreshMaterials")))
@@ -195,13 +239,13 @@ int32 UHALBuildSmokeScreenFXCommandlet::Main(const FString& Params)
 		Shade->Code=PuffColorCode; Shape->Code=PuffShapeCode; Cloud->PostEditChange(); Puff->PostEditChange();
 		return SmokeSave(*Cloud,false)&&SmokeSave(*Puff,false)?0:3;
 	}
-	const FString ConfigPath(TEXT("/Game/Data/Abilities/DA_Ability_Car08_SmokeScreen"));
-	for(const auto& Path:{SmokeRoot+TEXT("M_SmokeScreen_CloudCoverage"),SmokeRoot+TEXT("M_SmokeScreen_LocalVeil"),SmokeRoot+TEXT("M_SmokeScreen_ToonPuff"),SmokeRoot+TEXT("NS_SmokeScreen_UpwardJet"),ConfigPath})
+	for(const auto& Path:{SmokeRoot+TEXT("M_SmokeScreen_CloudCoverage"),SmokeRoot+TEXT("M_SmokeScreen_LocalVeil"),SmokeRoot+TEXT("M_SmokeScreen_ToonPuff"),SmokeRoot+TEXT("NS_SmokeScreen_UpwardJet"),SmokeRoot+TEXT("M_SmokeScreen_VehicleOutline"),ConfigPath})
 	{ if(FPackageName::DoesPackageExist(Path)) { UE_LOG(LogTemp,Error,TEXT("Refusing to overwrite %s"),*Path); return 1; } }
 	auto* Cloud=SmokeOverlay(false,CloudCode); auto* Screen=SmokeOverlay(true,CloudCode); auto* Puff=SmokeJetMaterial(); auto* Jet=SmokeJet(*Puff);
 	auto* Config=SmokeAsset<UHALSmokeScreenConfig>(ConfigPath); Config->FX.CloudMaterial=Cloud; Config->FX.ScreenMaterial=Screen; Config->FX.JetSystem=Jet;
+	auto* Outline=SmokeOutline(); Config->FX.OutlineMaterial=Outline;
 	FString Error; if(!Config->Validate(Error)||!Jet->IsReadyToRun()) { UE_LOG(LogTemp,Error,TEXT("Smoke authoring validation: %s Ready=%d"),*Error,Jet->IsReadyToRun()); return 2; }
-	const TArray<UObject*> Objects{Cloud,Screen,Puff,Jet,Config};
+	const TArray<UObject*> Objects{Cloud,Screen,Puff,Jet,Outline,Config};
 	for(UObject* Object:Objects) { if(!SmokeSave(*Object)) { return 3; } }
-	UE_LOG(LogTemp,Display,TEXT("Car08 smoke: created five new resources; no BP, map or existing DA modified.")); return 0;
+	UE_LOG(LogTemp,Display,TEXT("Car08 smoke: created six new resources; no BP, map or existing DA modified.")); return 0;
 }

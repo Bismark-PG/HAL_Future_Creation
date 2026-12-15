@@ -56,6 +56,7 @@ private:
 	void UpdateClient(float DeltaTime);
 	void ApplyVisualFacing();
 	void BlendRelativeSample(const FTransform& HolderPose, bool bContinuingPossession, float DeltaTime, float CaptureAge);
+	void BridgeCapturePosition(const FVector& Previous, const FVector& TargetVelocity, bool bNewTarget, float DeltaTime);
 	void RestoreVisual();
 	void ApplyDisplayPose();
 	void SampleAuthorityFlight();
@@ -83,6 +84,8 @@ private:
 	FTransform AuthoredVisual=FTransform::Identity, DisplayPose=FTransform::Identity, RelativePose=FTransform::Identity;
 	FTransform HandoffStart=FTransform::Identity;
 	FTransform EntryStartRelative=FTransform::Identity;
+	// Negative once caught up. RelativePose itself always stays in the current holder's frame.
+	float CaptureCorrectionRemaining = -1.f;
 	float EntryAge=0;
 	bool bVisualOverride=false, bAuthoredAbsoluteLocation=false, bAuthoredAbsoluteRotation=false;
 	bool bHadVisualFacing = false;

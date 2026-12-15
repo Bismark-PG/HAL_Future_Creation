@@ -32,6 +32,9 @@ struct HAL_FUTURE_CREATION_API FHALMovementAreaConfig
 	/** Set by authored skill sources. Fixed Slow/Slippery actors retain their existing behavior. */
 	FHALMovementAreaSway Sway;
 	bool bTriggersOilSpin = false;
+	/** Zero uses the common arena settings. Copied once when the skill creates its trail. */
+	int32 TrailTurns = 0;
+	float TrailSpinSeconds = 0.f;
 	/** Optional runtime flow supplied by a Drag source; no flow means grip-only Drag. */
 	FHALGravityDrive DragDrive;
 	bool operator==(const FHALMovementAreaConfig& Other) const = default;

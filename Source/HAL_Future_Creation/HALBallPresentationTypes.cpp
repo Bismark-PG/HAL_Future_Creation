@@ -28,7 +28,7 @@ bool FHALBallPresentationConfig::Validate(FString& Error) const
 {
 	const auto In=[](float V,float Min,float Max) { return FMath::IsFinite(V) && V>=Min && V<=Max; };
 	if (!In(SendRateHz,5,60) || !In(RelativeBlendSeconds,0,.25f) || !In(HandoffSeconds,.01f,.5f)
-		|| !In(StaleSeconds,.1f,2) || !In(MaximumExtrapolationSeconds,0,.2f)
+		|| !In(CaptureCorrectionSpeed,500,20000) || !In(StaleSeconds,.1f,2) || !In(MaximumExtrapolationSeconds,0,.2f)
 		|| MaximumExtrapolationSeconds>StaleSeconds || !In(MaximumRelativeDistance,100,10000)
 		|| !In(FastFlightSpeed,100,5000) || !In(FlightSendRateHz,10,60) || !In(FlightExtrapolationSeconds,.05f,.35f))
 	{ Error=TEXT("Ball Presentation requires finite bounded rates/times/distances and extrapolation <= stale timeout."); return false; }
@@ -52,6 +52,7 @@ bool FHALBallFlightSample::NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bO
 	bool bPositionOK = false, bVelocityOK = false;
 	Position.NetSerialize(Ar,Map,bPositionOK);
 	Velocity.NetSerialize(Ar,Map,bVelocityOK);
+	Ar.SerializeBits(&bFreeFlight, 1);
 	bool bGuided = IsGuided();
 	Ar.SerializeBits(&bGuided, 1);
 	if (bGuided)

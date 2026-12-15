@@ -207,6 +207,7 @@ void UHALBallPresentationComponent::RestoreVisual()
 		Visual->SetRelativeRotation(AuthoredVisual.GetRotation());
 	}
 	bHadVisualFacing = false;
+	CaptureCorrectionRemaining = -1.f;
 	bVisualOverride=false; DisplayHolder.Reset(); DisplaySequence=0; SetMode(EHALBallVisualMode::Physics);
 }
 
@@ -223,8 +224,8 @@ void UHALBallPresentationComponent::BlendRelativeSample(const FTransform& Holder
 		DisplaySequence = AcceptedPose.StateSequence;
 	}
 
-	if (CaptureAge >= 0.f && Mode != EHALBallVisualMode::RelativeHold
-		&& (!bContinuingPossession || CaptureAge <= Config.HandoffSeconds))
+	if (CaptureAge >= 0.f && (!bContinuingPossession
+		|| (Mode != EHALBallVisualMode::RelativeHold && CaptureAge <= Config.HandoffSeconds)))
 	{
 		// The constraint already eased into this sample on the Host. Replaying the local handoff would ease it twice.
 		const auto& Start = Ball->GetPresentationState().CaptureStart;
@@ -248,6 +249,31 @@ void UHALBallPresentationComponent::BlendRelativeSample(const FTransform& Holder
 		const float Alpha = Config.RelativeBlendSeconds > 0.f ? 1.f - FMath::Exp(-DeltaTime / Config.RelativeBlendSeconds) : 1.f;
 		RelativePose = HALBallPresentation::Blend(RelativePose, Target, Alpha);
 	}
+}
+
+void UHALBallPresentationComponent::BridgeCapturePosition(const FVector& Previous, const FVector& TargetVelocity, bool bNewTarget, float DeltaTime)
+{
+	// An on-time relative sample may be meters away in the proxy car's older coordinate frame.
+	// Cross that gap in world space, even if another holder supersedes this one in the meantime.
+	const FVector Delta = DisplayPose.GetLocation() - Previous;
+	if (bNewTarget)
+	{
+		CaptureCorrectionRemaining = Delta.SizeSquared() > FMath::Square(Ball->GetPhysicsRoot()->GetScaledSphereRadius())
+			? Config.HandoffSeconds : 0.f;
+	}
+	if (CaptureCorrectionRemaining < 0.f) { return; }
+
+	const float Alpha = DeltaTime / FMath::Max(DeltaTime, CaptureCorrectionRemaining);
+	CaptureCorrectionRemaining = FMath::Max(0.f, CaptureCorrectionRemaining - DeltaTime);
+	// Only add the speed at which the target moves away. An approaching proxy already helps close the gap.
+	const double AwaySpeed = FMath::Max(0., FVector::DotProduct(TargetVelocity, Delta.GetSafeNormal()));
+	const double Step = (Config.CaptureCorrectionSpeed + AwaySpeed) * DeltaTime;
+	if (Alpha >= 1.f && Delta.SizeSquared() <= FMath::Square(Step))
+	{
+		CaptureCorrectionRemaining = -1.f;
+		return;
+	}
+	DisplayPose.SetLocation(Previous + (Delta * Alpha).GetClampedToMaxSize(Step));
 }
 
 void UHALBallPresentationComponent::UpdateClient(float DeltaTime)
@@ -282,7 +308,23 @@ void UHALBallPresentationComponent::UpdateClient(float DeltaTime)
 	const bool bCanHold = bContinuingPossession && Age <= 2.f * Config.StaleSeconds;
 	const FTransform PhysicsPose(Ball->GetActorQuat(),Ball->GetActorLocation());
 	if (!bVisualOverride) { DisplayPose=PhysicsPose; }
-	if (UpdateFlight(DeltaTime,PhysicsPose)) { ApplyDisplayPose(); return; }
+	const FVector Previous = DisplayPose.GetLocation();
+	const EHALBallVisualMode PreviousMode = Mode;
+	if (UpdateFlight(DeltaTime,PhysicsPose))
+	{
+		// An impact may produce one frame of fast free flight between two grips. Do not snap
+		// to the newly seeded physics root, or smooth a real shot, a prediction or a portal exit.
+		const bool bFromGrip = PreviousMode == EHALBallVisualMode::Relative || PreviousMode == EHALBallVisualMode::RelativeHold
+			|| PreviousMode == EHALBallVisualMode::Capture || PreviousMode == EHALBallVisualMode::Handoff;
+		if (!PendingShot && AcceptedFlight.bFreeFlight && !AcceptedFlight.IsGuided()
+			&& (bFromGrip || (PreviousMode == EHALBallVisualMode::Flight && CaptureCorrectionRemaining >= 0.f)))
+		{
+			BridgeCapturePosition(Previous, DisplayVelocity, bFromGrip, DeltaTime);
+		}
+		else { CaptureCorrectionRemaining = -1.f; }
+		ApplyDisplayPose();
+		return;
+	}
 	if (bMatchingSample && (bFresh || bCanHold))
 	{
 		const FTransform HolderPose(Holder->GetActorQuat(), Holder->GetActorLocation());
@@ -291,6 +333,13 @@ void UHALBallPresentationComponent::UpdateClient(float DeltaTime)
 			BlendRelativeSample(HolderPose, bContinuingPossession, DeltaTime, CaptureAge);
 		}
 		DisplayPose = HALBallPresentation::Compose(HolderPose, RelativePose);
+		const bool bEnteringGrip = !bContinuingPossession || (Mode != EHALBallVisualMode::RelativeHold
+			&& (CaptureCorrectionRemaining >= 0.f || CaptureAge <= Config.HandoffSeconds));
+		if (CaptureAge >= 0.f && bFresh && bEnteringGrip)
+		{
+			BridgeCapturePosition(Previous, Holder->GetVelocity(), !bContinuingPossession || CaptureCorrectionRemaining < 0.f, DeltaTime);
+		}
+		else { CaptureCorrectionRemaining = -1.f; }
 		++RelativeFrames;
 		SetMode(bFresh ? EHALBallVisualMode::Relative : EHALBallVisualMode::RelativeHold);
 	}
@@ -303,6 +352,9 @@ void UHALBallPresentationComponent::UpdateClient(float DeltaTime)
 			Config.MaximumExtrapolationSeconds + Config.HandoffSeconds, CaptureAge);
 		DisplayPose = PhysicsPose;
 		DisplayPose.SetLocation(FMath::Lerp(PhysicsPose.GetLocation(), Start, Weight));
+		const bool bStartChanged = Mode != EHALBallVisualMode::Capture || DisplaySequence != View.StateSequence;
+		BridgeCapturePosition(Previous, View.CaptureStart.Velocity, bStartChanged || CaptureCorrectionRemaining < 0.f, DeltaTime);
+		DisplaySequence = View.StateSequence;
 		SetMode(EHALBallVisualMode::Capture);
 	}
 	else if (Mode == EHALBallVisualMode::Flight || Mode == EHALBallVisualMode::FlightHandoff)

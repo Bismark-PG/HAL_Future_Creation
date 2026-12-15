@@ -4,7 +4,7 @@
 bool FHALOilSpinMotion::IsValid(bool bStamped) const
 {
 	if (!Sequence) { return *this == FHALOilSpinMotion{}; }
-	return FMath::IsWithinInclusive(FMath::Abs(SignedDegrees), 90.f, 540.f)
+	return FMath::IsWithinInclusive(FMath::Abs(SignedDegrees), 90.f, 1080.f)
 		&& Seconds >= .25f && Seconds <= 2.f && HandbackSeconds >= .02f && HandbackSeconds <= Seconds
 		&& Frames >= 0 && Frames <= 6000 && StartFrame >= INDEX_NONE
 		&& (!bStamped || (StartFrame >= 0 && Frames > 0));

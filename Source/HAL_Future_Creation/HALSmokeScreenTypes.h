@@ -41,6 +41,8 @@ struct HAL_FUTURE_CREATION_API FHALSmokeScreenFX
 	/** UI-domain cloud material, composed below normal HUD and above all scene render passes. */
 	UPROPERTY(EditAnywhere, Category="Resources") TObjectPtr<UMaterialInterface> CloudMaterial;
 	UPROPERTY(EditAnywhere, Category="Resources") TObjectPtr<UMaterialInterface> ScreenMaterial;
+	/** Only the emitter's local view composites this vehicle edge over its own smoke. */
+	UPROPERTY(EditAnywhere, Category="Resources") TObjectPtr<UMaterialInterface> OutlineMaterial;
 	UPROPERTY(EditAnywhere, Category="World Smoke", meta=(HideAlphaChannel)) FLinearColor DarkColor=FLinearColor(.012f,.016f,.02f);
 	UPROPERTY(EditAnywhere, Category="World Smoke", meta=(HideAlphaChannel)) FLinearColor LightColor=FLinearColor(.16f,.18f,.20f);
 	UPROPERTY(EditAnywhere, Category="World Smoke", meta=(ClampMin="0.1", ClampMax="1")) float CloudOpacity=1;
@@ -72,5 +74,7 @@ namespace HALSmoke
 	HAL_FUTURE_CREATION_API FVector TargetPosition(const AActor& Target);
 	/** No Tag/health mutation. Shared authority/presentation geometry and concealment policy. */
 	HAL_FUTURE_CREATION_API bool IsConcealed(const AActor* Target);
+	/** Other players' clouds keep priority wherever their concealment overlaps. */
+	HAL_FUTURE_CREATION_API bool CanOutline(const AActor* Viewer,const AActor* Target,double Now);
 	HAL_FUTURE_CREATION_API float AdvanceObscuration(float Current,float Desired,float Delta,float InSeconds,float OutSeconds,float FullStrength=.8f);
 }

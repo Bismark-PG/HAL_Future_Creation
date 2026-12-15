@@ -8,6 +8,8 @@
 #include "GameFramework/GameStateBase.h"
 #include "HALGameFlowPermissions.h"
 #include "HALMovementAreaReceiver.h"
+#include "HALOilSpinSettings.h"
+#include "VehicleDefinition.h"
 #include "HALPlayerController.h"
 #include "Misc/App.h"
 #include "Net/UnrealNetwork.h"
@@ -170,6 +172,15 @@ bool AHALSlipperyTrail::Start(const FHALSlipperyTrailShape& InShape, const FHALS
 	Area.LateralGripMultiplier = Handling.LateralGripMultiplier;
 	Area.RecoverySeconds = Handling.RecoverySeconds;
 	Area.bTriggersOilSpin = Handling.bTriggersOilSpin;
+	if (Area.bTriggersOilSpin && Vehicle->GetVehicleDefinition())
+	{
+		const TSoftObjectPtr<UVehicleDefinition> Emitter(FSoftObjectPath(Vehicle->GetVehicleDefinition()));
+		if (const auto* Spin = GetDefault<UHALOilSpinSettings>()->TrailSpins.Find(Emitter))
+		{
+			Area.TrailTurns = FMath::Clamp(Spin->Turns, 1, 3);
+			Area.TrailSpinSeconds = FMath::Clamp(Spin->Seconds, .25f, 2.f);
+		}
+	}
 	StartTime = ServerTime();
 	AddPoint(FirstPoint, FirstNormal, 0);
 	bPumpActive=true; OnRep_Pump();

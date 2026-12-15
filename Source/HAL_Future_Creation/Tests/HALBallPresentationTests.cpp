@@ -46,6 +46,8 @@ bool FHALBallCaptureClockTest::RunTest(const FString&)
 	Holder->AddInstanceComponent(Anchor); Holder->SetRootComponent(Anchor); Anchor->RegisterComponent();
 	auto* Ball = W->SpawnActor<ABasicBallActor>();
 	Ball->DispatchBeginPlay(); Ball->SetRole(ROLE_SimulatedProxy);
+	// An aligned free ball must still use the very first solved sample without an extra ease-in.
+	Ball->SetActorLocation(FVector(200,0,0), false, nullptr, ETeleportType::TeleportPhysics);
 	auto* Display = Ball->GetBallPresentation();
 	const FVector Root = Ball->GetActorLocation();
 	W->TimeSeconds = 2.;
@@ -78,7 +80,7 @@ bool FHALBallCaptureClockTest::RunTest(const FString&)
 	FHALBallPresentationTestAccess::Capture(*Ball, *Holder, 3, Start);
 	FHALBallRelativePose Sample;
 	Sample.Holder = Holder; Sample.StateSequence = 3; Sample.PhysicsFrame = 72;
-	Sample.ServerPublishSeconds = W->GetTimeSeconds(); Sample.Position = FVector(120,0,0);
+	Sample.ServerPublishSeconds = W->GetTimeSeconds(); Sample.Position = FVector(165,0,0);
 	FHALBallPresentationTestAccess::Receive(Display, Sample);
 	FHALBallPresentationTestAccess::Tick(Display,.016f);
 	TestTrue(TEXT("When the fast cue is lost a late property joins the solved pose without replay"), Display->GetDisplayedRootPose().GetLocation().Equals(Sample.Position,.01));
@@ -90,6 +92,71 @@ bool FHALBallCaptureClockTest::RunTest(const FString&)
 	Display->ResetPortalDisplay(0, 5);
 	FHALBallPresentationTestAccess::Tick(Display,.016f);
 	TestEqual(TEXT("Portal exit cannot replay the entrance world anchor"), Display->GetVisualMode(), EHALBallVisualMode::Physics);
+
+	auto* Other = W->SpawnActor<AActor>();
+	auto* OtherRoot = NewObject<USphereComponent>(Other);
+	Other->AddInstanceComponent(OtherRoot); Other->SetRootComponent(OtherRoot); OtherRoot->RegisterComponent();
+	Other->SetActorLocation(FVector(-620,0,0));
+	uint32 Sequence = 5;
+	const FHALBallPresentationConfig Defaults;
+	for (const int32 Hz : {30, 60, 120})
+	{
+		const float Dt = 1.f / Hz;
+		auto Step = [&]()
+		{
+			const FVector Previous = Display->GetDisplayedRootPose().GetLocation();
+			W->TimeSeconds += Dt;
+			FHALBallPresentationTestAccess::Tick(Display, Dt);
+			const double Travel = FVector::Distance(Previous, Display->GetDisplayedRootPose().GetLocation());
+			TestTrue(TEXT("A grip cannot teleport the mesh between stationary proxies"), Travel <= Defaults.CaptureCorrectionSpeed * Dt + .01);
+		};
+		auto Grip = [&](AActor* Car, double X)
+		{
+			Sequence += 2;
+			Start.ServerSeconds = W->GetTimeSeconds() - .04;
+			Start.Position = FVector(X,0,0);
+			Start.Velocity = FVector::ZeroVector;
+			FHALBallPresentationTestAccess::Capture(*Ball, *Car, Sequence, Start);
+			Sample.Holder = Car;
+			Sample.StateSequence = Sequence;
+			Sample.PhysicsFrame += 10;
+			Sample.ServerPublishSeconds = W->GetTimeSeconds();
+			Sample.Position = FVector(200,0,0);
+		};
+		Grip(Other, -300.);
+		Step();
+		TestEqual(TEXT("State alone bridges to the new world anchor"), Display->GetVisualMode(), EHALBallVisualMode::Capture);
+		FHALBallPresentationTestAccess::Receive(Display, Sample);
+		Step();
+		const auto Superseded = Sample;
+		Grip(Holder, 350.);
+		FHALBallPresentationTestAccess::Receive(Display, Sample);
+		FHALBallPresentationTestAccess::Receive(Display, Superseded);
+		for (int32 I=0; I<Hz/4; ++I) { Step(); }
+		TestTrue(TEXT("A superseding grip converges to its own car"), Display->GetDisplayedRootPose().GetLocation().Equals(FVector(200,0,0), .01));
+		Holder->SetActorRotation(FRotator(0,90,0));
+		FHALBallPresentationTestAccess::Tick(Display, Dt);
+		TestTrue(TEXT("Settled grip follows an abrupt turn immediately"), Display->GetDisplayedRootPose().GetLocation().Equals(FVector(0,200,0), .01));
+		Holder->SetActorRotation(FRotator::ZeroRotator);
+		FHALBallPresentationTestAccess::Tick(Display, Dt);
+		TestTrue(TEXT("Grip corrections never move the physics root"), Ball->GetActorLocation().Equals(Root));
+	}
+	const FVector BeforeDrop = Display->GetDisplayedRootPose().GetLocation();
+	FHALBallFlightSample Drop;
+	Drop.Segment = 1; Drop.StateSequence = ++Sequence; Drop.ServerSeconds = W->GetTimeSeconds();
+	Drop.bFreeFlight = true;
+	Drop.Position = BeforeDrop + FVector(0,350,0); Drop.Velocity = FVector(800,0,0);
+	FHALBallPresentationTestAccess::Flight(Display, Drop);
+	for (int32 I=0; I<2; ++I)
+	{
+		// The first RPC arrives while this client still sees the old Controlled snapshot.
+		if (I == 1) { FHALBallPresentationTestAccess::State(Ball, EBasicBallState::Free, Sequence, nullptr); }
+		const FVector Previous = Display->GetDisplayedRootPose().GetLocation();
+		FHALBallPresentationTestAccess::Tick(Display, 1.f / 60.f);
+		TestEqual(TEXT("A hard drop enters fast free flight"), Display->GetVisualMode(), EHALBallVisualMode::Flight);
+		const double Travel = FVector::Dist(Previous, Display->GetDisplayedRootPose().GetLocation());
+		TestTrue(TEXT("A brief free flight continues from the visible grip"), Travel > 0. && Travel <= (Defaults.CaptureCorrectionSpeed + Drop.Velocity.Size()) / 60. + .01);
+	}
 	W->DestroyWorld(false); GEngine->DestroyWorldContext(W);
 	return true;
 }
@@ -100,6 +167,7 @@ bool FHALBallRelativeMathTest::RunTest(const FString&)
 {
 	FHALBallPresentationConfig Config; FString Error; TestTrue(TEXT("Default presentation config valid"),Config.Validate(Error));
 	Config.SendRateHz=std::numeric_limits<float>::quiet_NaN(); TestFalse(TEXT("Nonfinite presentation rate rejected"),Config.Validate(Error));
+	Config={}; Config.CaptureCorrectionSpeed=0.f; TestFalse(TEXT("A zero grip correction speed would stall handoffs"),Config.Validate(Error));
 	Config={}; Config.MaximumExtrapolationSeconds=.2f; Config.StaleSeconds=.1f;
 	TestFalse(TEXT("Extrapolation cannot outlive stale timeout"),Config.Validate(Error));
 	const FTransform Holder(FRotator(0,90,0),FVector(1000,2000,0),FVector(3));
@@ -124,6 +192,18 @@ bool FHALBallRelativeMathTest::RunTest(const FString&)
 	TestFalse(TEXT("RPC and property for the same sample deduplicate"),Bounce.IsNewerThan(Bounce));
 	auto Advance=Bounce; Advance.ServerSeconds+=.04;
 	TestTrue(TEXT("New periodic point in the same flight accepted"),Advance.IsNewerThan(Bounce));
+	FHALBallFlightSample Decoded;
+	for (bool bFree : {true, false})
+	{
+		Advance.bFreeFlight = bFree;
+		FBitWriter Bits(512, true);
+		bool bWrote = false, bRead = false;
+		Advance.NetSerialize(Bits, nullptr, bWrote);
+		FBitReader Reader(Bits.GetData(), Bits.GetNumBits());
+		Decoded.NetSerialize(Reader, nullptr, bRead);
+		TestTrue(TEXT("Loose impacts and shots remain distinct across the wire"), bWrote && bRead
+			&& Decoded.bFreeFlight == bFree && !Decoded.IsGuided() && Decoded.Segment == Advance.Segment);
+	}
 	Advance.ServerSeconds=std::numeric_limits<double>::quiet_NaN();
 	TestFalse(TEXT("Nonfinite flight clock rejected"),Advance.IsNewerThan(Bounce));
 	return true;

@@ -32,6 +32,8 @@ struct HAL_FUTURE_CREATION_API FHALBallPresentationConfig
 	UPROPERTY(EditAnywhere, Category="Controlled", meta=(ClampMin="5",ClampMax="60")) float SendRateHz = 20;
 	UPROPERTY(EditAnywhere, Category="Controlled", meta=(ClampMin="0",ClampMax="0.25",Units="s")) float RelativeBlendSeconds = .05f;
 	UPROPERTY(EditAnywhere, Category="Controlled", meta=(ClampMin="0.01",ClampMax="0.5",Units="s")) float HandoffSeconds = .12f;
+	/** Closing speed for discontinuities between a confirmed grip and the visible car. Does not cap driving or shots. */
+	UPROPERTY(EditAnywhere, Category="Controlled", meta=(ClampMin="500",ClampMax="20000",Units="cm/s")) float CaptureCorrectionSpeed = 3000.f;
 	/** After this sample age, hold the last displayed offset for one more such interval while possession still matches. */
 	UPROPERTY(EditAnywhere, Category="Controlled", meta=(ClampMin="0.1",ClampMax="2",Units="s")) float StaleSeconds = .5f;
 	UPROPERTY(EditAnywhere, Category="Controlled", meta=(ClampMin="0",ClampMax="0.2",Units="s")) float MaximumExtrapolationSeconds = .1f;
@@ -73,6 +75,8 @@ struct HAL_FUTURE_CREATION_API FHALBallFlightSample
 	UPROPERTY() double ServerSeconds = 0.;
 	UPROPERTY() FVector_NetQuantize10 Position = FVector::ZeroVector;
 	UPROPERTY() FVector_NetQuantize10 Velocity = FVector::ZeroVector;
+	/** A free-ball impact can beat or entirely skip the replicated Free snapshot between grips. */
+	UPROPERTY() bool bFreeFlight = false;
 	UPROPERTY() float GuidanceAge = -1.f;
 	UPROPERTY() float RemainingTurnDegrees = 0.f;
 	bool IsGuided() const { return GuidanceAge >= 0.f; }

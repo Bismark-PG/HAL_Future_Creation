@@ -46,6 +46,7 @@ void UHALBallPresentationComponent::PublishFlight(FHALBallFlightSample Sample, b
 		FlightBurstEnd = Now + Config.FlightExtrapolationSeconds;
 	}
 	Sample.StateSequence = Ball->GetBallStateSequence();
+	Sample.bFreeFlight = Ball->GetBallState() == EBasicBallState::Free;
 	Sample.ServerSeconds = Now;
 	ReplicatedFlight = Sample;
 	PreviousFlightVelocity = Sample.Velocity;

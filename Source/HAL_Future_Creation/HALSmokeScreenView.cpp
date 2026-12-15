@@ -2,6 +2,14 @@
 #include "HALMatchAudio.h"
 #include "HALSmokeScreen.h"
 #include "HALPlayerController.h"
+#include "HALVehiclePresentationComponent.h"
+#include "TestVehiclePawn.h"
+#include "VehicleHealthComponent.h"
+#include "Components/MeshComponent.h"
+#include "Components/SceneCaptureComponent2D.h"
+#include "Engine/GameViewportClient.h"
+#include "Engine/TextureRenderTarget2D.h"
+#include "SceneView.h"
 #include "Blueprint/WidgetLayoutLibrary.h"
 #include "Engine/LocalPlayer.h"
 #include "EngineUtils.h"
@@ -19,6 +27,76 @@ void UHALSmokeScreenView::NativeConstruct()
 	Super::NativeConstruct(); SetVisibility(ESlateVisibility::HitTestInvisible); SetIsFocusable(false);
 	ForceVolatile(true); // Camera projection and cloud growth must repaint while this view is active.
 }
+void UHALSmokeScreenView::NativeDestruct()
+{
+	ReleaseOutlines();
+	Super::NativeDestruct();
+}
+void UHALSmokeScreenView::ReleaseOutlines()
+{
+	bDrawOutlines=false;
+	if(IsValid(OutlineCapture)) { OutlineCapture->DestroyComponent(); }
+	OutlineCapture=nullptr; OutlineDepth=nullptr; OutlineMID=nullptr;
+}
+void UHALSmokeScreenView::UpdateOutlines(APawn* Viewer,UMaterialInterface* Material,double Now)
+{
+	bDrawOutlines=false;
+	auto* PC=GetOwningPlayer();
+	auto* LP=GetOwningLocalPlayer();
+	if(!Viewer||!Material||!PC||!LP||!LP->ViewportClient||!LP->ViewportClient->Viewport||!FApp::CanEverRender())
+	{ ReleaseOutlines(); return; }
+
+	// Only visible presentation meshes participate. A remote pawn has no local Controller.
+	TArray<UMeshComponent*,TInlineAllocator<8>> Meshes;
+	for(TActorIterator<ATestVehiclePawn> It(GetWorld());It;++It)
+	{
+		const auto* Health=It->FindComponentByClass<UVehicleHealthComponent>();
+		if(It->IsHidden() || (Health&&Health->IsHealthReady()&&Health->GetCurrentHP()<=0)
+			|| !HALSmoke::CanOutline(Viewer,*It,Now)) { continue; }
+		if(const auto* Provider=It->FindComponentByClass<UHALVehiclePresentationComponent>())
+		{
+			FHALVehicleFXTargetSnapshot Snapshot;
+			Provider->CaptureStatusFXTargets(Snapshot);
+			for(const auto& Target:Snapshot.Targets)
+			{ if(auto* Mesh=Target.Mesh.Get()) { Meshes.AddUnique(Mesh); } }
+		}
+	}
+	if(Meshes.IsEmpty()) { return; }
+	FSceneViewProjectionData Projection;
+	if(!LP->GetProjectionData(LP->ViewportClient->Viewport,Projection)) { return; }
+	const FIntRect Rect=Projection.GetConstrainedViewRect();
+	if(Rect.Width()<1||Rect.Height()<1) { return; }
+	// A single bounded depth pass shared by all eligible cars. No stencil leases or CPU readback.
+	const float Scale=FMath::Min(1.f,960.f/float(FMath::Max(Rect.Width(),Rect.Height())));
+	const int32 W=FMath::Max(1,FMath::RoundToInt(Rect.Width()*Scale)), H=FMath::Max(1,FMath::RoundToInt(Rect.Height()*Scale));
+	if(!IsValid(OutlineCapture))
+	{
+		OutlineDepth=NewObject<UTextureRenderTarget2D>(this);
+		OutlineDepth->Filter=TF_Nearest;
+		OutlineDepth->InitCustomFormat(W,H,PF_R32_FLOAT,true);
+		OutlineCapture=NewObject<USceneCaptureComponent2D>(PC,NAME_None,RF_Transient);
+		OutlineCapture->bCaptureEveryFrame=false; OutlineCapture->bCaptureOnMovement=false;
+		OutlineCapture->PrimitiveRenderMode=ESceneCapturePrimitiveRenderMode::PRM_UseShowOnlyList;
+		OutlineCapture->CaptureSource=SCS_SceneDepth;
+		OutlineCapture->ShowFlags.DisableFeaturesForUnlit();
+		OutlineCapture->ShowFlags.SetAntiAliasing(false);
+		OutlineCapture->bUseCustomProjectionMatrix=true;
+		OutlineCapture->TextureTarget=OutlineDepth;
+		OutlineCapture->RegisterComponent();
+	}
+	if(OutlineDepth->SizeX!=W||OutlineDepth->SizeY!=H) { OutlineDepth->ResizeTarget(W,H); }
+	OutlineCapture->ClearShowOnlyComponents();
+	for(auto* Mesh:Meshes) { OutlineCapture->ShowOnlyComponent(Mesh); }
+	FVector Eye; FRotator Rotation; PC->GetPlayerViewPoint(Eye,Rotation);
+	OutlineCapture->SetWorldLocationAndRotation(Projection.ViewOrigin,Rotation);
+	OutlineCapture->CustomProjectionMatrix=Projection.ProjectionMatrix;
+	OutlineCapture->CaptureScene();
+	if(!OutlineMID||OutlineMID->Parent!=Material)
+	{ OutlineMID=UMaterialInstanceDynamic::Create(Material,this); }
+	OutlineMID->SetTextureParameterValue(TEXT("VehicleDepth"),OutlineDepth);
+	OutlineMID->SetVectorParameterValue(TEXT("Texel"),FLinearColor(1.f/W,1.f/H,0,0));
+	bDrawOutlines=true;
+}
 void UHALSmokeScreenView::NativeTick(const FGeometry& G,float Delta)
 {
 	Super::NativeTick(G,Delta); auto* PC=GetOwningPlayer(); if(!PC||!PC->IsLocalController()) { return; }
@@ -28,12 +106,14 @@ void UHALSmokeScreenView::NativeTick(const FGeometry& G,float Delta)
 	if(LastPawn.Get()!=Pawn) { Obscuration=0; bHasPosition=false; LastPawn=Pawn; }
 	TSet<AHALSmokeScreen*> Active; float Desired=0; const FHALSmokeScreenFX* Chosen=nullptr;
 	const double Now=HALSmoke::ServerTime(GetWorld());
+	UMaterialInterface* OutlineStyle=nullptr;
 	FadingFields.RemoveAll([Now](const FHALFadingSmokeField& Field){ return Now-Field.ReleaseTime>=Field.ReleaseSeconds; });
 	for(const auto& Field:FadingFields) { Field.Material->SetScalarParameterValue(TEXT("Clock"),float(Now)); }
 	for(TActorIterator<AHALSmokeScreen> It(GetWorld());It;++It)
 	{
 		auto* Source=*It; if(Source->IsActorBeingDestroyed()||Source->GetStartTime()<0) { continue; }
 		Active.Add(Source); const auto& FX=Source->GetFX();
+		if(Pawn&&Source->GetOwner()==Pawn&&FX.CloudMaterial&&FX.OutlineMaterial) { OutlineStyle=FX.OutlineMaterial; }
 		if(FX.CloudMaterial)
 		{
 			auto& M=CloudMaterials.FindOrAdd(Source);
@@ -45,6 +125,7 @@ void UHALSmokeScreenView::NativeTick(const FGeometry& G,float Delta)
 		if(!Chosen||Weight>Desired) { Chosen=&FX; Desired=Weight; }
 	}
 	for(auto It=CloudMaterials.CreateIterator();It;++It) { if(!Active.Contains(It.Key())) { It.RemoveCurrent(); } }
+	UpdateOutlines(Pawn,OutlineStyle,Now);
 	if(Pawn) { PreviousPosition=HALSmoke::TargetPosition(*Pawn); bHasPosition=true; }
 	else { bHasPosition=false; Obscuration=0; }
 	if(Chosen)
@@ -118,12 +199,17 @@ int32 UHALSmokeScreenView::NativePaint(const FPaintArgs& A,const FGeometry& G,co
 		if(IsValid(Source)&&!Source->IsActorBeingDestroyed()&&Pair.Value)
 		{ PaintField(Pair.Value,Source->GetRules(),Source->GetPuffs(),Source->GetStartTime(),Source->GetFX().CloudOpacity,1); }
 	}
+	if(bDrawOutlines&&OutlineMID&&LastPawn.IsValid()&&LastPawn==GetOwningPlayer()->GetPawn())
+	{
+		FSlateBrush Brush; Brush.SetResourceObject(OutlineMID);
+		FSlateDrawElement::MakeBox(E,Base+2,G.ToPaintGeometry(),&Brush,ESlateDrawEffect::None,FLinearColor::White);
+	}
 	if(ScreenMaterial&&Obscuration>.001f)
 	{
 		FSlateBrush Brush; Brush.SetResourceObject(ScreenMaterial);
-		FSlateDrawElement::MakeBox(E,Base+2,G.ToPaintGeometry(),&Brush,ESlateDrawEffect::None,FLinearColor::White);
+		FSlateDrawElement::MakeBox(E,Base+3,G.ToPaintGeometry(),&Brush,ESlateDrawEffect::None,FLinearColor::White);
 	}
-	return Base+2;
+	return Base+3;
 }
 void UHALSmokeScreenView::FadeField(AHALSmokeScreen& Source)
 {

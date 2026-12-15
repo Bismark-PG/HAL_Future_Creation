@@ -196,9 +196,10 @@ bool AHALTimedBombBall::TryMount(ATestVehiclePawn& Target, AActor* Passer)
 {
 	if (!HasAuthority() || !CanUseBall() || IsActorBeingDestroyed()) { return false; }
 	if (ResolveDueFuse()) { return false; }
+	// Picking up a loose bomb respects drop cooldowns. A forced ram transfer already uses OnRam's return lock.
 	if (!Target.CanReceiveSkillEffects() || UHALAbilitySystemComponent::IsActorStunned(&Target)
 		|| (Passer ? GetControlledBy() != Passer : GetBallState() != EBasicBallState::Free)
-		|| &Target == Passer || !PassesPickupLocks(&Target)) { return false; }
+		|| &Target == Passer || (!Passer && !PassesPickupLocks(&Target))) { return false; }
 	if (auto* Recovery = Target.FindComponentByClass<UVehicleRecoveryComponent>(); Recovery && Recovery->IsExecuting()) { return false; }
 	auto* Receiver = Target.FindComponentByClass<UBallControlComponent>();
 	auto* Previous = Passer ? Passer->FindComponentByClass<UBallControlComponent>() : nullptr;

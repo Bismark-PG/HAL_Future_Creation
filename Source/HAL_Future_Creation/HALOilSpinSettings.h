@@ -3,7 +3,19 @@
 #include "Engine/DeveloperSettings.h"
 #include "HALOilSpinSettings.generated.h"
 
-/** Handling shared by skill oil and arena oil, regardless of the source or vehicle model. */
+class UVehicleDefinition;
+
+USTRUCT()
+struct FHALTrailSpin
+{
+	GENERATED_BODY()
+	UPROPERTY(EditAnywhere, Category="Oil Spin", meta=(ClampMin="1", ClampMax="3"))
+	int32 Turns = 1;
+	UPROPERTY(EditAnywhere, Category="Oil Spin", meta=(ClampMin="0.25", ClampMax="2", Units="s"))
+	float Seconds = .75f;
+};
+
+/** Common defaults for arena oil and trails. Only a trail's emitter can override its turn. */
 UCLASS(Config=Game, DefaultConfig, meta=(DisplayName="Oil Spin"))
 class HAL_FUTURE_CREATION_API UHALOilSpinSettings : public UDeveloperSettings
 {
@@ -20,6 +32,9 @@ public:
 	float HandbackSeconds = .15f;
 	UPROPERTY(Config, EditAnywhere, Category="Oil Spin", meta=(ClampMin="90", ClampMax="540", Units="deg"))
 	float TurnDegrees = 360.f;
+	/** Keyed by the emitting vehicle DA. One continuous physical spin per trigger, in game seconds. */
+	UPROPERTY(Config, EditAnywhere, Category="Oil Spin")
+	TMap<TSoftObjectPtr<UVehicleDefinition>, FHALTrailSpin> TrailSpins;
 	/** Minimum speed along the ground to start a spin. Parked vehicles can drive out. */
 	UPROPERTY(Config, EditAnywhere, Category="Oil Spin", meta=(ClampMin="10", ClampMax="1500", Units="cm/s"))
 	float MinimumSpeed = 100.f;
