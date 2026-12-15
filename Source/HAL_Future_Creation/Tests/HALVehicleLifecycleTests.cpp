@@ -25,6 +25,7 @@
 #include "Engine/Texture2D.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/PrimitiveComponent.h"
+#include "Components/PointLightComponent.h"
 #include "PreviewScene.h"
 #include "UObject/StructOnScope.h"
 
@@ -199,6 +200,15 @@ bool FHALConfiguredRoomAssetsTest::RunTest(const FString&)
 	FPreviewScene Scene(FPreviewScene::ConstructionValues().SetCreateDefaultLighting(false));
 	AActor* Preview = Scene.GetWorld()->SpawnActor<AActor>(PreviewClass);
 	if (!TestNotNull(TEXT("Room preview instance"), Preview)) { return false; }
+	// Rim lights must remain in the local studio when the vehicle turns.
+	TInlineComponentArray<UPointLightComponent*> Lights(Preview);
+	for (const FName Name : {FName(TEXT("StageCyan")), FName(TEXT("StagePink")), FName(TEXT("StageFill"))})
+	{
+		auto** Found = Lights.FindByPredicate([Name](const UPointLightComponent* Light){ return Light->GetFName()==Name; });
+		if (!TestTrue(Name.ToString()+TEXT(" is present on the selection preview"), Found!=nullptr)) { continue; }
+		TestTrue(Name.ToString()+TEXT(" stays fixed with bounded lighting"), (*Found)->GetAttachParent()==Preview->GetRootComponent()
+			&& (*Found)->Intensity>0 && (*Found)->AttenuationRadius<3000.f && !(*Found)->CastShadows);
+	}
 	auto* Mesh = Preview->FindComponentByClass<USkeletalMeshComponent>();
 	auto* Select = Preview->FindFunction(TEXT("SetPreviewVehicle"));
 	const auto* IdParam = Select ? FindFProperty<FNameProperty>(Select, TEXT("VehicleId")) : nullptr;

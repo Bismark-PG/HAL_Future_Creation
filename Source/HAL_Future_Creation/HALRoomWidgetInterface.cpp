@@ -17,15 +17,19 @@
 #include "HALHealthAttributeSet.h"
 #include "HALGameFlowPermissions.h"
 #include "TestVehiclePawn.h"
+#include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
 #include "Components/PanelWidget.h"
 #include "Components/Button.h"
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
+#include "Components/Image.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/TextBlock.h"
 #include "Components/WidgetSwitcher.h"
 #include "ContentStreaming.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Misc/App.h"
 #include "UObject/UnrealType.h"
 
 namespace
@@ -228,6 +232,12 @@ void UHALPracticeRoomWidget::PublishRoomView()
 	const auto View=GetRoomView();
 	if (!bHasPublishedView || !FHALRoomView::StaticStruct()->CompareScriptStruct(&View,&PublishedView,0))
 	{ PublishedView=View; bHasPublishedView=true; DeliverRoomView(View); }
+	else if (View.LocalPhase == EHALRoomPlayerPhase::Selecting && !View.SelectedVehicleId.IsNone())
+	{
+		// The authored preview can finish swapping its mesh after the selection has replicated.
+		// Catch up on the existing room refresh without rebroadcasting the view or restarting the cue.
+		if (const auto* Entry = FindSelectedCatalogEntry(View)) { UpdatePreviewStage(Entry); }
+	}
 }
 void UHALPracticeRoomWidget::DeliverRoomView(const FHALRoomView& View)
 {
@@ -253,17 +263,36 @@ void UHALPracticeRoomWidget::UpdateSelectionPresentation(const FHALRoomView& Vie
 		SelectionSkillSummary->SetText(Summary);
 	}
 	if (SkillDetailsPopup) { SkillDetailsPopup->SetSelectedVehicle(Entry); }
-	USkeletalMeshComponent* Mesh=nullptr;
-	if (Entry && Entry->bFullDetailSelectionPreview)
+	UpdatePreviewStage(Entry);
+}
+void UHALPracticeRoomWidget::UpdatePreviewStage(const FHALVehicleCatalogEntry* Entry)
+{
+	if (!Entry && StageVehicleId.IsNone()) { SetFullDetailPreviewMesh(nullptr); return; }
+	// The designer owns the preview actor. Only its local UI material gets the cue.
+	auto* Selection = RoomScreens.FindRef(EHALRoomScreen::Selection).Get();
+	if (!Selection) { Selection = Cast<UUserWidget>(GetWidgetFromName(TEXT("VehicleSelectionWidget"))); }
+	const auto* Property = Selection ? FindFProperty<FObjectPropertyBase>(Selection->GetClass(),TEXT("PreviewActor")) : nullptr;
+	const auto* Preview = Property ? Cast<AActor>(Property->GetObjectPropertyValue_InContainer(Selection)) : nullptr;
+	auto* Mesh = IsValid(Preview) ? Preview->FindComponentByClass<USkeletalMeshComponent>() : nullptr;
+	SetFullDetailPreviewMesh(Entry && Entry->bFullDetailSelectionPreview ? Mesh : nullptr);
+
+	const auto* VehicleAsset = Mesh ? Mesh->GetSkeletalMeshAsset() : nullptr;
+	const FName VisibleId = Entry && VehicleAsset && Mesh->IsVisible() ? Entry->VehicleId : NAME_None;
+	if (VisibleId.IsNone() && StageVehicleId.IsNone()) { return; }
+	auto* Image = Selection ? Cast<UImage>(Selection->GetWidgetFromName(TEXT("VehiclePreviewImage"))) : nullptr;
+	if (auto* Stage = Image ? Image->GetDynamicMaterial() : nullptr)
 	{
-		// The designer room owns its preview in the selection child and applies the mesh in ReceiveRoomView.
-		UWidget* Selection=RoomScreens.FindRef(EHALRoomScreen::Selection).Get();
-		if (!Selection) { Selection=GetWidgetFromName(TEXT("VehicleSelectionWidget")); }
-		const auto* Property=Selection ? FindFProperty<FObjectPropertyBase>(Selection->GetClass(),TEXT("PreviewActor")) : nullptr;
-		const auto* Preview=Property ? Cast<AActor>(Property->GetObjectPropertyValue_InContainer(Selection)) : nullptr;
-		if (IsValid(Preview)) { Mesh=Preview->FindComponentByClass<USkeletalMeshComponent>(); }
+		// The forward extent is independent of the display rotation. The MID ignores unchanged values.
+		const float HalfLengthCm = VisibleId.IsNone() ? 0.f :
+			float(VehicleAsset->GetBounds().BoxExtent.X * FMath::Abs(Mesh->GetComponentScale().X));
+		Stage->SetScalarParameterValue(TEXT("StageHalfLengthCm"), HalfLengthCm);
+		if (StageVehicleId != VisibleId)
+		{
+			// Slate's material Time uses the application clock, which survives world travel.
+			Stage->SetScalarParameterValue(TEXT("StageStartSeconds"), VisibleId.IsNone() ? -1.f : float(FApp::GetCurrentTime() - GStartTime));
+			StageVehicleId = VisibleId;
+		}
 	}
-	SetFullDetailPreviewMesh(Mesh);
 }
 void UHALPracticeRoomWidget::OnSkillDetailsVisibilityChanged(ESlateVisibility NewVisibility)
 {
@@ -430,6 +459,7 @@ void UHALPracticeRoomWidget::ApplyRoomPresentation(const FHALRoomView& View)
 }
 void UHALPracticeRoomWidget::ClearRoomScreens()
 {
+	StageVehicleId = NAME_None;
 	SelectionSkillSummary = nullptr;
 	if (SkillDetailsPopup)
 	{

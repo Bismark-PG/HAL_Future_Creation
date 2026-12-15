@@ -49,6 +49,7 @@ private:
 	void ApplyRoomPresentation(const FHALRoomView& View);
 	void DeliverRoomView(const FHALRoomView& View);
 	void UpdateSelectionPresentation(const FHALRoomView& View);
+	void UpdatePreviewStage(const struct FHALVehicleCatalogEntry* Entry);
 	void OnSkillDetailsVisibilityChanged(ESlateVisibility NewVisibility);
 	void SetFullDetailPreviewMesh(class USkeletalMeshComponent* Mesh);
 	void HideResultsSiblings();
@@ -82,6 +83,8 @@ private:
 	UPROPERTY(Transient) TObjectPtr<class UTextBlock> SelectionSkillSummary;
 	UPROPERTY(Transient) TObjectPtr<class UHALVehicleSkillDetailsWidget> SkillDetailsPopup;
 	TWeakObjectPtr<class USkeletalMeshComponent> FullDetailPreviewMesh;
+	/** Last displayed car, independent of other players' room updates. None hides the entrance lights. */
+	FName StageVehicleId = NAME_None;
 	UPROPERTY(Transient) TObjectPtr<class UHALGameFlowScreenWidget> MatchFlowScreen;
 	UPROPERTY(Transient) TMap<TObjectPtr<UWidget>,ESlateVisibility> ResultsHiddenSiblings;
 	FHALRoomPresentation Presentation;

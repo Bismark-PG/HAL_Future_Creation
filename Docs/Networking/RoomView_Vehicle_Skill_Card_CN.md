@@ -37,6 +37,22 @@
 RunCommandlet HALBuildVehicleHUDStyleCommandlet -Catalog=/Game/Data/Gameflow/DA_VehicleCatalog_Default.DA_VehicleCatalog_Default -FillMissingColors -WriteAssets
 ```
 
+<a id="vehicle-selection-stage"></a>
+
+### 调整选车页的出场灯光
+
+选车页左侧的所有车型共用 `/Game/UI/GameFlow/Screens/PreMatchFlow/Preview/` 下的摄影棚和 UI 材质。车辆确认后进入练习，不会把展示灯带到场地。新车沿用原有的旋转预览即可。
+
+| 想调整的效果 | 在哪里调 |
+|---|---|
+| 车身亮度、轮胎与前脸的细节 | `BP_VehiclePreview` 的 `PreviewLight` 是主灯，`StageFill` 补暗部。先调补光，再用浅色车检查主灯高光。 |
+| 车漆和金属的彩色反光 | 在同一蓝图里调 `StageCyan` 和 `StagePink`。灯跟随摄影棚根节点，车辆旋转时灯位保持不动。 |
+| 两侧可见光柱 | `M_UI_VehiclePreview` 的 `StageLeftColor`、`StageRightColor` 控制左右颜色，`StageBeamStrength` 控制整体亮度。换色时一起调整蓝图的轮廓灯。 |
+| 切车亮起、待机摆动 | `StageBurst` 调切车时额外增亮的幅度，`StageSway` 调左右摆幅。分别设为 0 可关闭对应效果。 |
+| 大车挡住灯位 | `StageMaxHalfLengthCm` 是保持原展示比例的车身半长上限，默认 254 cm。超过时，灯位向外移，车辆预览围绕轮胎接地高度等比缩小。实际车辆尺寸、碰撞和驾驶镜头不受影响。 |
+
+房间控件向 `VehiclePreviewImage` 的本地动态材质提供 `StageStartSeconds` 和 `StageHalfLengthCm`，这两个值由程序维护。未选车时灯柱隐藏。确认观感时，建议从 Car04 切到 Car05，等车身转到侧面，检查长车留白和普通车型的轮胎阴影。
+
 <a id="vehicle-portrait-clarity"></a>
 
 ### 选车图与旋转模型的清晰度
