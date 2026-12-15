@@ -1,6 +1,16 @@
 #include "HALUltimateEnergy.h"
 #include "Net/UnrealNetwork.h"
 
+TOptional<int32> FHALUltimateEnergyView::GetStoredUseCount() const
+{
+	if (!FMath::IsFinite(Energy) || !FMath::IsFinite(Cost) || Cost <= 0.f || Cost > HALUltimate::Capacity)
+	{
+		return {};
+	}
+	const double Uses = double(FMath::Clamp(Energy, 0.f, HALUltimate::Capacity)) / Cost;
+	return FMath::FloorToInt32(FMath::Min(Uses, double(MAX_int32)));
+}
+
 void UHALUltimateEnergySet::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);

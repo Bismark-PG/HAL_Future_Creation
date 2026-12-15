@@ -4,10 +4,12 @@
 #include "../HALInputHintsWidget.h"
 #include "../HALSkillIconWidget.h"
 #include "Components/HorizontalBox.h"
+#include "Components/Image.h"
 #include "Components/TextBlock.h"
 #include "Engine/Engine.h"
 #include "Engine/LocalPlayer.h"
 #include "UObject/StrongObjectPtr.h"
+#include "UObject/StructOnScope.h"
 
 struct FHALInputHintsTestAccess
 {
@@ -224,6 +226,73 @@ bool FHALSkillKeyBlueprintTest::RunTest(const FString&)
 	TestNotNull(TEXT("Existing skill refresh remains available"),Widget->FindFunction(TEXT("RefreshSkillIcon")));
 	TestNotNull(TEXT("Existing energy presentation remains available"),Widget->FindFunction(TEXT("SetEnergyVisual")));
 	FHALSkillIconTestAccess::Destruct(Widget.Get());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALSkillChargeCountBlueprintTest, "HAL.FutureCreation.GameFlow.InputHints.SkillChargeCountBlueprint",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FHALSkillChargeCountBlueprintTest::RunTest(const FString&)
+{
+	const auto* WidgetClass = LoadClass<UHALSkillIconWidget>(nullptr, TEXT("/Game/UI/GameFlow/Components/WBP_GF_SkillIcon.WBP_GF_SkillIcon_C"));
+	if (!TestNotNull(TEXT("The saved SkillIcon Blueprint loads"), WidgetClass)) { return false; }
+	TStrongObjectPtr<UHALSkillIconWidget> Widget(NewObject<UHALSkillIconWidget>(GetTransientPackage(), WidgetClass));
+	if (!Widget->Initialize()) { AddError(TEXT("SkillIcon failed to initialize its Designer tree")); return false; }
+
+	const auto* Count = Widget->GetWidgetFromName(TEXT("OV_ChargeCount"));
+	const auto* Plate = Cast<UImage>(Widget->GetWidgetFromName(TEXT("IMG_ChargePlate")));
+	const auto* Label = Cast<UTextBlock>(Widget->GetWidgetFromName(TEXT("TXT_ChargeCount")));
+	auto* Refresh = Widget->FindFunction(TEXT("RefreshSkillIcon"));
+	const auto* Input = Refresh ? FindFProperty<FStructProperty>(Refresh, TEXT("InView")) : nullptr;
+	if (!Count || !Plate || !Label || !Input || Input->Struct != FHALRoomView::StaticStruct())
+	{
+		AddError(TEXT("The real SkillIcon must supply its charge widgets and RefreshSkillIcon View input"));
+		return false;
+	}
+	TestEqual(TEXT("The new overlay starts collapsed"), Count->GetVisibility(), ESlateVisibility::Collapsed);
+
+	FHALRoomView View;
+	View.SelectedVehicleId = TEXT("Car_07");
+	View.bShowUltimateEnergy = true;
+	View.LocalUltimateEnergy.Cost = HALUltimate::SideShiftCost;
+	const auto ApplyView = [&]()
+	{
+		FStructOnScope Params(Refresh);
+		Input->CopyCompleteValue(Input->ContainerPtrToValuePtr<void>(Params.GetStructMemory()), &View);
+		Widget->ProcessEvent(Refresh, Params.GetStructMemory());
+	};
+	const auto TestCount = [&](float Energy, bool bCanActivate, const TCHAR* CountText)
+	{
+		View.LocalUltimateEnergy.Energy = Energy;
+		View.LocalUltimateEnergy.bCanActivate = bCanActivate;
+		ApplyView();
+		TestEqual(TEXT("Car 07 charge count is visible"), Count->GetVisibility(), ESlateVisibility::HitTestInvisible);
+		TestEqual(TEXT("The Blueprint shows the stored uses"), Label->GetText().ToString(), FString(CountText));
+		const auto PlateTint = Plate->GetBrush().TintColor.GetSpecifiedColor() * Plate->GetColorAndOpacity();
+		TestEqual(TEXT("Plate has the specified sRGB tint"), PlateTint.ToFColorSRGB(),
+			FColor::FromHex(bCanActivate ? TEXT("FFF5E3") : TEXT("50465F")));
+		TestEqual(TEXT("Text has the specified sRGB tint"), Label->GetColorAndOpacity().GetSpecifiedColor().ToFColorSRGB(),
+			FColor::FromHex(bCanActivate ? TEXT("30243F") : TEXT("A89BB9")));
+	};
+	TestCount(0.f, false, TEXT("×0"));
+	TestCount(49.9f, false, TEXT("×0"));
+	TestCount(50.f, true, TEXT("×1"));
+	TestCount(99.9f, true, TEXT("×1"));
+	TestCount(100.f, true, TEXT("×2"));
+	TestCount(50.f, false, TEXT("×1"));
+
+	View.LocalUltimateEnergy.Cost = 25.f;
+	TestCount(100.f, true, TEXT("×4"));
+	View.SelectedVehicleId = TEXT("Car_08");
+	ApplyView();
+	TestEqual(TEXT("Switching cars immediately removes the count from layout"), Count->GetVisibility(), ESlateVisibility::Collapsed);
+	View.SelectedVehicleId = TEXT("Car_07");
+	View.bShowUltimateEnergy = false;
+	ApplyView();
+	TestEqual(TEXT("Hidden energy collapses the count"), Count->GetVisibility(), ESlateVisibility::Collapsed);
+	View.bShowUltimateEnergy = true;
+	View.LocalUltimateEnergy.Cost = 0.f;
+	ApplyView();
+	TestEqual(TEXT("No initialized cost collapses the count"), Count->GetVisibility(), ESlateVisibility::Collapsed);
 	return true;
 }
 #endif

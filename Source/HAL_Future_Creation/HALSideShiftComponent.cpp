@@ -71,7 +71,7 @@ FHALSideShiftView UHALSideShiftComponent::GetChargeView() const
 	if (Energy.Cost != HALUltimate::SideShiftCost) { return View; }
 	View.bConfigured = true;
 	View.MaximumCharges = HALUltimate::SideShiftCells;
-	View.Charges = FMath::FloorToInt(Energy.Energy / Energy.Cost);
+	View.Charges = Energy.GetStoredUseCount().Get(0);
 	View.RechargeSeconds = Energy.FullRechargeSeconds / View.MaximumCharges;
 	if (Energy.bRecharging)
 	{

@@ -24,6 +24,8 @@ struct HAL_FUTURE_CREATION_API FHALUltimateEnergyView
 	UPROPERTY(BlueprintReadOnly) bool bRecharging = false;
 	/** Server-confirmed primary skill process/effect; independent of energy and readiness. */
 	UPROPERTY(BlueprintReadOnly) bool bSkillActive = false;
+	/** Whole uses funded by this sample. An invalid sample has no count. */
+	TOptional<int32> GetStoredUseCount() const;
 };
 
 /** Owner-visible resource. Instant grants and successful casts change its base value on the server. */
