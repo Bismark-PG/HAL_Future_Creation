@@ -345,6 +345,10 @@ Production texture source for an arcade sci-fi sport videogame. A transparent RG
 
 <a id="arena-match-lighting"></a>
 
+## 2026-12-15 正式比赛图青紫侧光
+
+当前 `MVPB_Match` 的主光、八盏看台灯、十盏地灯及重拍参数见[正式赛场灯光](../Configuration/Match_Fever_CN.md#正式赛场灯光)。下方保留 11 月夜场方案，供核对早期截图。
+
 ## 2026-11-23 正式比赛图夜场灯光
 
 打开 `/Game/Maps/MVPB_Match`。驾驶区用冷蓝主光勾出车身、球和拉丝钢板。靠近地灯时，车身下缘会掠过一小片暖琥珀色。看台用香槟金、橘金和珊瑚色组成八个方向的灯区，外圈的光带顺着座席延伸。[同机位调整前后实拍](Images/MVPB_Match_NightRace_20261123.jpg)
