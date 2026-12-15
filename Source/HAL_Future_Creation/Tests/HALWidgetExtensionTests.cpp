@@ -222,6 +222,43 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALTravelLoadingTipBindingTest,
+	"HAL.FutureCreation.GameFlow.UIIntegration.TravelLoadingTipBinding",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FHALTravelLoadingTipBindingTest::RunTest(const FString&)
+{
+	auto* GI = NewObject<UHALNetworkGameInstance>(GEngine);
+	GI->InitializeStandalone();
+	auto* World = GI->GetWorld();
+	ON_SCOPE_EXIT
+	{
+		GI->Shutdown();
+		World->DestroyWorld(false);
+		GEngine->DestroyWorldContext(World);
+	};
+
+	auto* Loading = CreateWidget<UHALTravelLoadingWidget>(GI);
+	auto* Tree = Loading->WidgetTree.Get();
+	auto* Root = Tree->ConstructWidget<UVerticalBox>();
+	Tree->RootWidget = Root;
+	Loading->TipText = Tree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("TipText"));
+	Root->AddChild(Loading->TipText);
+	Loading->RandomTips = {FText::FromString(TEXT("First line\\nSecond line"))};
+	const FString Expected(TEXT("First line\nSecond line"));
+
+	Loading->StartPresentation();
+	TestEqual(TEXT("Older layouts still show the selected tip"), Loading->TipText->GetText().ToString(), Expected);
+
+	const FText Placeholder = FText::FromString(TEXT("Placeholder"));
+	Loading->TipText->SetText(Placeholder);
+	auto* TipLabel = Tree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("TXT_TipContext"));
+	Root->AddChild(TipLabel);
+	Loading->StartPresentation();
+	TestEqual(TEXT("The selected tip is written to TXT_TipContext"), TipLabel->GetText().ToString(), Expected);
+	TestEqual(TEXT("The new label takes priority over TipText"), Loading->TipText->GetText().ToString(), Placeholder.ToString());
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALReturnToTitleMaterialProgressTest,
 	"HAL.FutureCreation.GameFlow.UIIntegration.ReturnToTitleMaterialProgress",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

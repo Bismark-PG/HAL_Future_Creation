@@ -52,11 +52,16 @@ void UHALTravelLoadingWidget::StartPresentation()
 		ActiveStyle = FixedProgressStyle;
 	}
 
-	if (TipText && !RandomTips.IsEmpty())
+	auto* TipLabel = Cast<UTextBlock>(GetWidgetFromName(TEXT("TXT_TipContext")));
+	if (!TipLabel)
+	{
+		TipLabel = TipText;
+	}
+	if (TipLabel && !RandomTips.IsEmpty())
 	{
 		const FText& Picked = RandomTips[FMath::RandHelper(RandomTips.Num())];
 		const FString Raw = Picked.ToString();
-		TipText->SetText(Raw.Contains(TEXT("\\n")) ? FText::FromString(Raw.Replace(TEXT("\\n"), TEXT("\n"))) : Picked);
+		TipLabel->SetText(Raw.Contains(TEXT("\\n")) ? FText::FromString(Raw.Replace(TEXT("\\n"), TEXT("\n"))) : Picked);
 	}
 
 	HoldStartProgress = 0.05f;

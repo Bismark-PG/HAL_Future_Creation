@@ -76,7 +76,7 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Loading|Timing", meta=(EditCondition="!bRandomizeProgressStyle"))
 	EHALTravelProgressStyle FixedProgressStyle = EHALTravelProgressStyle::FastStallSurge;
 
-	/** Optional tip pool; one entry is randomly assigned to TipText when shown. Supports Shift+Enter and \n line breaks. */
+	/** Optional tip pool displayed in TXT_TipContext, or TipText in older layouts. Supports Shift+Enter and \n line breaks. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Loading|Tips", meta=(MultiLine="true"))
 	TArray<FText> RandomTips;
 
