@@ -33,17 +33,66 @@ namespace
 		return Out;
 	}
 
-	void Fill(const FGeometry& G, FSlateWindowElementList& Out, int32 Layer, const FHALCoverPolygon& Poly, FLinearColor Color)
+	void Fill(const FGeometry& G, FSlateWindowElementList& Out, int32 Layer, const FHALCoverPolygon& Poly,
+		FLinearColor Color, bool bFeatherEdges)
 	{
 		if (Poly.Num() < 3 || Color.A <= 0.f) { return; }
-		const FColor Vertex = Color.ToFColor(true);
-		TArray<FSlateVertex> V;
-		TArray<SlateIndex> Tri;
+
+		// Build the fringe in render coordinates so its width stays one pixel at any HUD scale.
+		FHALCoverPolygon Points;
 		for (const FVector2f& P : Poly)
-		{ V.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(G.GetAccumulatedRenderTransform(), P, FVector2f(.5f), Vertex)); }
-		for (int32 I = 1; I + 1 < Poly.Num(); ++I) { Tri.Append({0, SlateIndex(I), SlateIndex(I + 1)}); }
+		{
+			const FVector2f Position = TransformPoint(G.GetAccumulatedRenderTransform(), P);
+			if (Points.IsEmpty() || !Position.Equals(Points.Last(), UE_KINDA_SMALL_NUMBER)) { Points.Add(Position); }
+		}
+		if (Points.Num() > 1 && Points[0].Equals(Points.Last(), UE_KINDA_SMALL_NUMBER)) { Points.Pop(EAllowShrinking::No); }
+		const int32 Count = Points.Num();
+		if (Count < 3) { return; }
+
+		float TwiceArea = 0.f;
+		for (int32 I = 1; I + 1 < Count; ++I)
+		{
+			TwiceArea += FVector2f::CrossProduct(Points[I] - Points[0], Points[I + 1] - Points[0]);
+		}
+		if (FMath::IsNearlyZero(TwiceArea)) { return; }
+
+		const FColor Solid = Color.ToFColor(true);
+		TArray<FSlateVertex> Vertices;
+		TArray<SlateIndex> Indices;
+		Vertices.Reserve(Count * (bFeatherEdges ? 3 : 1));
+		Indices.Reserve((Count - 2) * 3 + (bFeatherEdges ? Count * 9 : 0));
+		const auto AddVertex = [&Vertices](FVector2f Position, const FColor& Tint)
+		{
+			Vertices.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(FSlateRenderTransform(), Position, FVector2f(.5f), Tint));
+		};
+		for (const FVector2f& Point : Points) { AddVertex(Point, Solid); }
+		for (int32 I = 1; I + 1 < Count; ++I) { Indices.Append({0, SlateIndex(I), SlateIndex(I + 1)}); }
+
+		if (bFeatherEdges)
+		{
+			const FColor Transparent(Solid.R, Solid.G, Solid.B, 0);
+			const float Winding = TwiceArea > 0.f ? 1.f : -1.f;
+			for (int32 I = 0; I < Count; ++I)
+			{
+				const int32 Next = (I + 1) % Count;
+				const FVector2f Edge = (Points[Next] - Points[I]).GetSafeNormal();
+				const FVector2f Outward = Winding * FVector2f(Edge.Y, -Edge.X);
+				const SlateIndex OuterStart = SlateIndex(Vertices.Num());
+				const SlateIndex OuterEnd = SlateIndex(OuterStart + 1);
+				AddVertex(Points[I] + Outward, Transparent);
+				AddVertex(Points[Next] + Outward, Transparent);
+				Indices.Append({SlateIndex(I), OuterStart, OuterEnd, SlateIndex(I), OuterEnd, SlateIndex(Next)});
+			}
+			// Bevel the fringe at corners to avoid long spikes on very thin sweep polygons.
+			for (int32 I = 0; I < Count; ++I)
+			{
+				const int32 Previous = (I + Count - 1) % Count;
+				Indices.Append({SlateIndex(I), SlateIndex(Count + 2 * Previous + 1), SlateIndex(Count + 2 * I)});
+			}
+		}
+
 		const auto Resource = FSlateApplication::Get().GetRenderer()->GetResourceHandle(*FCoreStyle::Get().GetBrush("WhiteBrush"));
-		FSlateDrawElement::MakeCustomVerts(Out, Layer, Resource, V, Tri, nullptr, 0, 0);
+		FSlateDrawElement::MakeCustomVerts(Out, Layer, Resource, Vertices, Indices, nullptr, 0, 0);
 	}
 
 	float EaseOutCubic(float T) { return 1.f - FMath::Cube(1.f - FMath::Clamp(T, 0.f, 1.f)); }
@@ -153,13 +202,13 @@ int32 UHALPlayerStatusRowWidget::NativePaint(const FPaintArgs& Args, const FGeom
 	const float Front = EaseOutCubic(Wipe) * (Sweep.At({W, 0.f}) + EdgeWidth);
 
 	const FHALCoverPolygon Row = {{0.f, 0.f}, {W, 0.f}, {W, H}, {0.f, H}};
-	Fill(Geometry, Out, ++Layer, Clip(Row, Sweep, Front, 1.f), FLinearColor(0.f, 0.f, 0.f, DimOpacity * Opacity));
+	Fill(Geometry, Out, ++Layer, Clip(Row, Sweep, Front, 1.f), FLinearColor(0.f, 0.f, 0.f, DimOpacity * Opacity), false);
 	// Slightly uneven corners echo the opening countdown plate.
 	const FHALCoverPolygon Block = {{W * .025f, H * .1f}, {W, 0.f}, {W * .975f, H * .9f}, {0.f, H}};
 	const FHALCoverPolygon Covered = Clip(Block, Sweep, Front, 1.f);
-	Fill(Geometry, Out, ++Layer, Covered, Faded(BlockColor, Opacity));
+	Fill(Geometry, Out, ++Layer, Covered, Faded(BlockColor, Opacity), true);
 	if (Wipe < 1.f && EdgeWidth > 0.f)
-	{ Fill(Geometry, Out, ++Layer, Clip(Covered, Sweep, Front - EdgeWidth, -1.f), Faded(EdgeColor, Opacity)); }
+	{ Fill(Geometry, Out, ++Layer, Clip(Covered, Sweep, Front - EdgeWidth, -1.f), Faded(EdgeColor, Opacity), true); }
 
 	const float Pop = (Age - WipeSeconds * TextDelayFraction) / FMath::Max(TextPopSeconds, .01f);
 	if (Pop <= 0.f || EliminatedText.IsEmpty()) { return Layer; }

@@ -67,18 +67,23 @@ bool FHALPlayerStatusRowCoverRenderTest::RunTest(const FString&)
 	auto* Row = Holder.Get();
 	if (!TestNotNull(TEXT("Row widget"), Row)) { return false; }
 	const FVector2D Size(420, 84);
-	auto* Target = FWidgetRenderer::CreateTargetFor(Size, TF_Bilinear, true);
 	FWidgetRenderer Renderer(true);
 	const FString Output = FPaths::ProjectSavedDir() / TEXT("Diagnostics/EliminationBanner");
-	const auto Draw = [&](double Age, const TCHAR* Name)
+	const auto Draw = [&](double Age, const TCHAR* Name, float Scale = 1.f)
 	{
+		const FVector2D DrawSize = Size * Scale;
+		auto* Target = FWidgetRenderer::CreateTargetFor(DrawSize, TF_Bilinear, true);
 		FHALPlayerStatusRowTestAccess::Age(Row, Age);
-		Renderer.DrawWidget(Target, Row->TakeWidget(), Size, 0.f);
+		Renderer.DrawWidget(Target, Row->TakeWidget(), Scale, DrawSize, 0.f);
 		FlushRenderingCommands();
 		TArray<FColor> Pixels;
 		Target->GameThread_GetRenderTargetResource()->ReadPixels(Pixels);
-		TArray64<uint8> PNG; FImageUtils::PNGCompressImageArray(int32(Size.X), int32(Size.Y), Pixels, PNG);
-		FFileHelper::SaveArrayToFile(PNG, *(Output / Name));
+		if (Name)
+		{
+			TArray64<uint8> PNG;
+			FImageUtils::PNGCompressImageArray(int32(DrawSize.X), int32(DrawSize.Y), Pixels, PNG);
+			FFileHelper::SaveArrayToFile(PNG, *(Output / Name));
+		}
 		return Pixels;
 	};
 	const auto Pink = [&](const TArray<FColor>& P, double X, double Y)
@@ -96,6 +101,55 @@ bool FHALPlayerStatusRowCoverRenderTest::RunTest(const FString&)
 	const auto Final = Draw(10., TEXT("Row_2_Settled.png"));
 	TestTrue(TEXT("Settled cover keeps the lower left"), Pink(Final, .1, .88));
 	TestTrue(TEXT("Settled cover reaches the upper right"), Pink(Final, .94, .12));
+
+	// Isolate the cover so readback distinguishes the plate (red), stripe (white), and exposed background (black).
+	Row->GetRootWidget()->SetVisibility(ESlateVisibility::Hidden);
+	Row->DimOpacity = 0.f;
+	Row->BlockColor = FLinearColor::Red;
+	Row->EdgeColor = FLinearColor::White;
+	Row->EliminatedText = FText::GetEmpty();
+	const auto IsPartial = [](uint8 Value) { return Value > 0 && Value < 255; };
+	for (const float Scale : {1.f, 2.f})
+	{
+		const int32 Width = int32(Size.X * Scale);
+		const int32 Height = int32(Size.Y * Scale);
+		const TArray<FColor> Settled = Draw(10., nullptr, Scale);
+		const TArray<FColor> Sweeping = Draw(.05, nullptr, Scale);
+		if (!TestEqual(TEXT("Settled readback size"), Settled.Num(), Width * Height) ||
+			!TestEqual(TEXT("Sweeping readback size"), Sweeping.Num(), Width * Height))
+		{
+			return false;
+		}
+
+		int32 MaxPlateFringe = 0, MaxFrontFringe = 0, MaxStripeFringe = 0;
+		for (int32 X = Width / 4; X < Width / 2; ++X)
+		{
+			int32 Partial = 0;
+			for (int32 Y = 0; Y < Height / 6; ++Y)
+			{
+				Partial += IsPartial(Settled[Y * Width + X].R);
+			}
+			MaxPlateFringe = FMath::Max(MaxPlateFringe, Partial);
+		}
+		for (int32 Y = Height * 2 / 5; Y < Height * 3 / 5; ++Y)
+		{
+			int32 Front = 0, Stripe = 0;
+			bool bPastSolidStripe = false;
+			for (int32 X = Width / 10; X < Width / 2; ++X)
+			{
+				const FColor Pixel = Sweeping[Y * Width + X];
+				bPastSolidStripe |= Pixel.G == 255;
+				Front += bPastSolidStripe && IsPartial(Pixel.R);
+				Stripe += !bPastSolidStripe && IsPartial(Pixel.G);
+			}
+			MaxFrontFringe = FMath::Max(MaxFrontFringe, Front);
+			MaxStripeFringe = FMath::Max(MaxStripeFringe, Stripe);
+		}
+		// A slanted one-pixel fringe can intersect two pixel centers along an axis.
+		TestTrue(FString::Printf(TEXT("Plate fringe spans 1–2 pixels at %.0fx (got %d)"), Scale, MaxPlateFringe), MaxPlateFringe >= 1 && MaxPlateFringe <= 2);
+		TestTrue(FString::Printf(TEXT("Sweep front fringe spans 1–2 pixels at %.0fx (got %d)"), Scale, MaxFrontFringe), MaxFrontFringe >= 1 && MaxFrontFringe <= 2);
+		TestTrue(FString::Printf(TEXT("Bright stripe fringe spans 1–2 pixels at %.0fx (got %d)"), Scale, MaxStripeFringe), MaxStripeFringe >= 1 && MaxStripeFringe <= 2);
+	}
 	return true;
 }
 #endif
