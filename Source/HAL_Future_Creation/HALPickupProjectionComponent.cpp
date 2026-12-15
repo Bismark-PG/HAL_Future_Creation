@@ -7,6 +7,8 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/App.h"
+#include "NiagaraComponent.h"
+#include "NiagaraSystem.h"
 #include "TimerManager.h"
 
 namespace
@@ -56,6 +58,35 @@ void UHALPickupProjectionComponent::ApplyIncoming()
 	if (Panel) { Panel->SetRelativeLocation(PanelRest + GetComponentQuat().UnrotateVector(IncomingOffset) / Scale); }
 	if (Ground) { Ground->SetRelativeScale3D(GroundRest * FVector(IncomingRingScale, IncomingRingScale, 1.)); }
 	if (GroundMID) { GroundMID->SetScalarParameterValue(TEXT("Blink"), bPreview || bIncoming ? 1.f : 0.f); }
+	UpdateTrail();
+}
+
+void UHALPickupProjectionComponent::UpdateTrail()
+{
+	if (!bIncoming || !bShown || !Panel)
+	{
+		// Stops shedding; the band already drawn lives out its short life where it was left.
+		if (Trail) { Trail->Deactivate(); }
+		return;
+	}
+	if (!Trail)
+	{
+		const auto* Settings = GetDefault<UHALPickupProjectionSettings>();
+		UNiagaraSystem* System = Settings->FlightTrail.LoadSynchronous();
+		if (!System) { return; }
+		// On this component, not on the ball: a rebuild replaces the ball, and the trail must outlive it.
+		Trail = NewObject<UNiagaraComponent>(this, NAME_None, RF_Transient | RF_TextExportTransient);
+		Trail->SetAsset(System);
+		Trail->SetAutoActivate(false);
+		Trail->SetupAttachment(this);
+		Trail->SetCastShadow(false); Trail->SetIsReplicated(false); Trail->SetCanEverAffectNavigation(false);
+		Trail->RegisterComponent();
+		Trail->SetVariableLinearColor(TEXT("TrailColor"), Settings->ColorOf(Kind));
+	}
+	// The emitter simulates in world space, so moving the emitter with the ball lays the band along its path.
+	Trail->SetRelativeLocation(Panel->GetRelativeLocation());
+	// A stopped trail stays active while its last stretch fades, so ask what was requested, not whether it still draws.
+	if (Trail->GetRequestedExecutionState() != ENiagaraExecutionState::Active) { Trail->Activate(true); }
 }
 
 void UHALPickupProjectionComponent::SetIdle(bool bNewIdle)
@@ -87,6 +118,7 @@ void UHALPickupProjectionComponent::SetProjectionShown(bool bNewShown)
 	if (GroundMID) { GroundMID->SetScalarParameterValue(TEXT("BurstStart"), NoBurst); }
 	if (Panel) { Panel->SetVisibility(bShown && !bIdle); }
 	if (Ground) { Ground->SetVisibility(bShown); }
+	UpdateTrail();
 }
 
 void UHALPickupProjectionComponent::PlayCollected()
@@ -125,6 +157,7 @@ void UHALPickupProjectionComponent::OnRegister()
 void UHALPickupProjectionComponent::OnUnregister()
 {
 	Clear();
+	if (Trail) { Trail->DestroyComponent(); Trail = nullptr; }
 	Super::OnUnregister();
 }
 
@@ -220,5 +253,6 @@ void UHALPickupProjectionComponent::Rebuild()
 		Ground->SetRelativeScale3D(GroundRest);
 		Dress(Ground);
 	}
+	if (Trail) { Trail->SetVariableLinearColor(TEXT("TrailColor"), Accent); }
 	ApplyIncoming();
 }

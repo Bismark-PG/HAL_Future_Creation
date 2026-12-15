@@ -7,6 +7,8 @@
 
 class UMaterialBillboardComponent;
 class UMaterialInstanceDynamic;
+class UNiagaraComponent;
+class UNiagaraSystem;
 class UMaterialInterface;
 class UStaticMesh;
 class UStaticMeshComponent;
@@ -42,6 +44,10 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category="Pickup Projection|Assets") TSoftObjectPtr<UMaterialInterface> HealGroundMaterial;
 	/** Unit plane (100 cm, facing up) the ring is drawn on. */
 	UPROPERTY(Config, EditAnywhere, Category="Pickup Projection|Assets") TSoftObjectPtr<UStaticMesh> GroundMesh;
+	/** Trail a supply drop leaves in world space while it flies in: a band that narrows and fades behind the ball.
+	 * Tinted with the pickup's colour through User.TrailColor; the system's own rate, lifetime and width shape it.
+	 * Empty disables the trail. */
+	UPROPERTY(Config, EditAnywhere, Category="Pickup Projection|Assets") TSoftObjectPtr<UNiagaraSystem> FlightTrail;
 	/** White-on-transparent icons; an empty slot keeps the material's own placeholder. */
 	UPROPERTY(Config, EditAnywhere, Category="Pickup Projection|Assets") TSoftObjectPtr<UTexture2D> HealIcon;
 	UPROPERTY(Config, EditAnywhere, Category="Pickup Projection|Assets") TSoftObjectPtr<UTexture2D> EnergyIcon;
@@ -123,6 +129,8 @@ public:
 
 	UMaterialBillboardComponent* GetPanel() const { return Panel; }
 	UStaticMeshComponent* GetGround() const { return Ground; }
+	/** Trail of a drop in flight; null until the first throw, or where nothing renders. */
+	UNiagaraComponent* GetFlightTrail() const { return Trail; }
 	/** Cosmetic asset choice only. Existing pickups and pad previews keep their original shared look by default. */
 	UPROPERTY(EditAnywhere, Category="Pickup Projection|Appearance") bool bUseHealingHologram = false;
 
@@ -137,6 +145,8 @@ private:
 	void Rebuild();
 	void Clear();
 	void ApplyIncoming();
+	/** Draws the band behind the ball while it flies in; on touchdown the trail stops and what is left fades out where it is. */
+	void UpdateTrail();
 
 	UPROPERTY(EditAnywhere, Category="Pickup Projection") EHALPickupProjectionKind Kind = EHALPickupProjectionKind::Heal;
 	/** Starting visibility; change it at runtime with SetProjectionShown. */
@@ -155,6 +165,7 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> Ground;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> PanelMID;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> GroundMID;
+	UPROPERTY(Transient) TObjectPtr<UNiagaraComponent> Trail;
 	bool bHealingGround = false;
 	FTimerHandle BurstTimer;
 };

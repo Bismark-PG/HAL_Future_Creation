@@ -83,6 +83,7 @@ UBT 診斷完整命令（工作目錄 `D:\Unreal Shit\UE_5.8\Engine\Source`，�
 - **場地範圍**：取自 `HAL Match Ball` 對該地圖登記的中心與可玩半徑。未登記的地圖只有列在 `HAL Pickup Supply → ExtraMaps` 才會投放。從比賽圖複製來的地圖要在 `ArenaOf` 填那張比賽圖，就會沿用它的場地範圍，從真正的場邊外拋入；`ArenaOf` 留空時沒有場邊可依據，改以玩家中心為圓心、`FallbackSearchRadius` 為半徑找落點，並從這個圓外拋出，在大場地上起點可能仍在場內。
 - **飛行**：起點在場地中心指向落點方向、場邊外 `LaunchOutside`、地板上 `LaunchHeight`，左右隨機偏 `LaunchSpread`。`ExtraMaps` 的地圖可開啟 `bFixedEntrySide`，改為一律從 `EntrySideYaw` 指定的世界方向進場（0 = +X，即畫面上方）。道具 Actor 一生成就在落點上（`FHALPickupDelivery` 複製起點、開始時間、秒數與弧高），只有表現沿拋物線移動：水平等速、中點比直線高 `ArcHeight`。各端依同步的伺服器時間計算位置；道具只在飛行中開啟 Tick，落地即關閉。
 - **落點提示**：飛行期間地面圈在落點閃爍，從 `LandingRingStartScale` 倍收縮到實際拾取半徑；同時播放 `SupplyIncoming` 音效。
+- **飛行拖尾**：飛行中的球後方拖出一條由球往後收細、淡出的光帶（`Pickup Projection → FlightTrail`），顏色與該道具的投影色相同；落地或隱藏時停止產生，已畫出的一段在原處淡出。拖尾只是本機表現，不複製、不影響拾取。
 - **拾取時機**：飛行中拾取範圍關閉碰撞、`TryCollect` 一律拒絕；伺服器計時落地後才開放並立即檢查範圍內的車。回合結束時，補給生成的道具（含飛行中）一併清除。
 
 ## 規則與責任
