@@ -24,6 +24,8 @@
 
 ## BP 設定與擺放
 
+生成柱以綠色為主調：翡翠綠發光外殼、深綠底座與淺綠全息面板，保留原貼圖細節、金屬零件及三種效果圖示。專用材質位於 `/Game/Assets/Materials/Arena/PositiveGenerator`，不修改共用的原始材質。效果鎖定時仍沿用既有回血、回能、加速的辨識色；生成時序、區域引用、位置、碰撞與動畫設定保持原值。
+
 現有 `BP_PositiveAreaGenerator` 由 `BP_HALArenaEffectGenerator` 複製而來，Effect Pool 已設為 Positive Areas，並指定上表的三個區域 BP。新 BP 可獨立設定時序、材質、三張圖示與各區域的位置偏移；既有陷阱 BP 繼續使用 Traps。轉盤時序沿用原 BP：輪播 0.8 秒、減速 1.3 秒、提示 0.5 秒、反應倒數 2 秒、復位 0.5 秒。
 
 提示顏色依生成器所屬的池決定，不再依抽中的效果：`Positive Areas`（回血／回能／加速）為綠色，`Traps`（打滑／黑洞／電場）為紅色。套用於地面範圍提示圈、全息面板鎖定後的選取色，以及提示／倒數期間的文字。可在 `Settings → Presentation → Hint` 的 `Traps Hint Color`、`Positive Areas Hint Color` 調整；僅影響表現，不改變抽選、時序或效果。
