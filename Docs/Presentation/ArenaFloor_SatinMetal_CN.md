@@ -44,6 +44,25 @@ UE 5.8.3 从磁盘重载后逐项比对，原 161 个 Actor 现有 160 个，保
 
 主球与特殊球的四项边界回归通过。Windows 地图 Cook 成功，沿用 11 月 25 日已出现的 `WAITING` 文本本地化警告。原始采样见 `Saved/MatchArenaContraction/` 的 `FinalAudit.json`、`AfterProbes.json`、`AfterPlay.json`、`LiveRimHost.json` 和 `LiveRimClient.json`。四人实战的交战密度和绕行空间待试玩。
 
+<a id="arena-event-response"></a>
+
+## 正式比赛的场地响应
+
+`MVPB_Match` 中选中 **Lighting → Fever Stage Lighting**，在 Details 搜索下列参数。调整只影响比赛表现。练习场与其他未配置该灯架的关卡不会额外生成地板或灯光。
+
+| 场景 | 第一版节奏 | 调整项 |
+|---|---|---|
+| 球命中 | Host 确认扣血后从车辆下方向外传递 0.20 秒，最远 11.5 米 | Hit Seconds、Hit Radius |
+| 特殊球投放 | 预告最后 0.30 秒，从周围 16.8 米内沿接缝汇入盘面 | Gather Seconds、Gather Radius |
+| 淘汰 | 车下接缝、最近的三联灯和护网依次回应，约 0.86 秒 | Knockout Seconds |
+| 进入 Fever | 外环和护网绕场一次，约 0.94 秒，继续使用[原有重拍](../Configuration/Match_Fever_CN.md#正式赛场灯光) | Fever Lap Seconds |
+
+主球用暖白金。爆炸球用橙色，黑洞球用紫色，陨石球用橙红，定时炸弹用红色，追踪球用青绿。汇聚和球击都读取 `FHALArenaResponse::BallTint`，陨石落地沿用陨石球颜色。普通车撞、免疫和烟幕内隐蔽目标不点亮命中接缝。场内最多同时保留四次球击和四个盘的预告，溢出的球击替换最早的一次。
+
+被占用的盘单独保持微弱呼吸。实际投放后才有短闪，取消或超时熄灭。投放周期与等待期限继续在 `DA_Arena_SpecialBallSupply` 调整。同一批淘汰共用一次外圈响应。如果该次淘汰开启 Fever，绕场从对应的看台接上。最后一击的慢动作优先。开场倒计时没有接入这套效果。
+
+在开发版正式地图控制台输入 `hal.ArenaResponse Main`，可在本地玩家车下预览。末尾也接受 `Explosive`、`BlackHole`、`Meteor`、`TimedBomb`、`Homing` 或 `KO`。这些命令只预览灯光。使用 `hal.Fever on` 和 `hal.Fever off` 可查看进场和恢复。
+
 <a id="arena-ambience-ideas"></a>
 
 ## 夜场氛围方案清单
@@ -51,7 +70,7 @@ UE 5.8.3 从磁盘重载后逐项比对，原 161 个 Actor 现有 160 个，保
 | 编号 | 方案 | 画面与投放位置 | 进度 |
 |---|---|---|---|
 | 1 | 母星赛事地面涂装 | 四个方位用不同的母星徽记和大号分区编号。灰蓝或旧香槟金的漆面透出钢板拉丝，板缝切开图案。 | 已记录，待试做 |
-| 2 | 回应比赛的琥珀灯带 | 外环三联短灯随开场倒计时依次点亮。开赛时金色亮纹绕场，淘汰发生时由邻近两段接力回应。 | 已记录，待试做 |
+| 2 | 回应比赛的琥珀灯带 | 外环三联短灯随开场倒计时依次点亮。开赛时金色亮纹绕场，淘汰发生时由邻近两段接力回应。 | [淘汰及 Fever 已接入](#arena-event-response)，开场待定 |
 | 3 | 缓慢掠过看台的舞台追光 | 一片软边暖金光斜扫两三组观众、旗帜和座席条幅，随后渐暗。 | [南侧已试装，待美术确认](#south-stand-sweep) |
 | 4 | 星际电视台巡场摄影机 | 一台低模悬浮摄影机在护网外的小段轨道滑行，镜头偶尔转向赛场，侧面有 `LIVE` 灯。 | 已记录，待试做 |
 

@@ -2,6 +2,7 @@
 
 #include "HALMatchGameState.h"
 #include "HALMatchAudio.h"
+#include "HALArenaResponse.h"
 
 #include "Net/UnrealNetwork.h"
 #include "HALRoomComponent.h"
@@ -45,6 +46,11 @@ double AHALMatchGameState::StartVehicleRecall(ATestVehiclePawn& Vehicle, const F
 void AHALMatchGameState::MulticastVehicleRecall_Implementation(const FHALVehicleRecallCue& Cue)
 {
 	if (GetNetMode() == NM_DedicatedServer || GetServerWorldTimeSeconds() >= Cue.EndTime()) { return; }
+	// Give the terminal slow-motion hit and results transition their own clean frame.
+	if (Cue.SlowSeconds <= 0.f && MatchPhase != EHALMatchPhase::Finished)
+	{
+		if (auto* Stage = FHALArenaResponse::Find(GetWorld())) { Stage->Knockout(Cue.Body.GetLocation(), Cue.StartTime); }
+	}
 	if (!LoadedRecallStyle) { LoadedRecallStyle = RecallStyle.LoadSynchronous(); }
 	if (LoadedRecallStyle) { AHALVehicleRecall::Play(*GetWorld(), Cue, *LoadedRecallStyle); }
 }

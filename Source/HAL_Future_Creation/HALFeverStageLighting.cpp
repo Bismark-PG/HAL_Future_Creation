@@ -39,6 +39,7 @@ void AHALFeverStageLighting::BeginPlay()
 	for (APointLight* Light : DeckLights) { AddLight(Light, DeckLightAccent); }
 	for (AStaticMeshActor* Lens : DeckLenses) { AddMaterial(Lens, TEXT("Lens Tint"), TEXT("Lens Emission"), LensAccent, LensPeakEmissionMultiplier); }
 	AddMaterial(SidelineNet, TEXT("Shield Color"), TEXT("Glow Strength"), NetAccent, NetPeakGlowMultiplier);
+	Response.Begin(*GetWorld(), SidelineNet, ResponseStyle);
 	bFixturesReady = true;
 	GetWorld()->GameStateSetEvent.AddUObject(this, &ThisClass::BindGameState);
 	BindGameState(GetWorld()->GetGameState());
@@ -63,6 +64,7 @@ void AHALFeverStageLighting::AddMaterial(AStaticMeshActor* Actor, FName Tint, FN
 
 void AHALFeverStageLighting::EndPlay(const EEndPlayReason::Type Reason)
 {
+	Response.End();
 	GetWorldTimerManager().ClearTimer(AccentTimer);
 	GetWorld()->GameStateSetEvent.RemoveAll(this);
 	if (BoundRoom.IsValid()) { BoundRoom->OnFeverChanged.RemoveAll(this); }
@@ -113,6 +115,7 @@ void AHALFeverStageLighting::RefreshFever()
 #endif
 	if (StartedAt == FeverStartedAt) { return; }
 	FeverStartedAt = StartedAt;
+	Response.Fever(StartedAt);
 	MusicStartedAt.Reset();
 	ScoreBarSeconds = 0.;
 	GetWorldTimerManager().ClearTimer(AccentTimer);

@@ -1,4 +1,5 @@
 #include "HALSpecialBallPad.h"
+#include "HALArenaResponse.h"
 #include "HALMatchAudio.h"
 
 #include "HALBlackHoleBall.h"
@@ -104,10 +105,11 @@ void AHALSpecialBallPad::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& O
 	DOREPLIFETIME(AHALSpecialBallPad, Warning);
 }
 
-void AHALSpecialBallPad::SetWarning(EHALPadBall Ball, float Duration)
+void AHALSpecialBallPad::SetWarning(EHALPadBall Ball, float Duration, EHALPadBall Delivered)
 {
 	check(HasAuthority());
 	Warning.Ball = Ball;
+	Warning.Delivered = Delivered;
 	Warning.StartedAt = GetWorld()->GetTimeSeconds();
 	Warning.Duration = Duration;
 	OnRep_Warning();
@@ -125,6 +127,10 @@ void AHALSpecialBallPad::OnRep_Warning()
 	Surface->SetCustomPrimitiveDataFloat(0, static_cast<float>(Warning.Ball));
 	Surface->SetCustomPrimitiveDataFloat(1, LocalNow - FMath::Max(0., Age));
 	Surface->SetCustomPrimitiveDataFloat(2, Warning.Duration);
+	const bool bDelivered = Warning.Delivered != EHALPadBall::None;
+	const auto Tint = FHALArenaResponse::BallTint(bDelivered ? Warning.Delivered : Warning.Ball);
+	Surface->SetCustomPrimitiveDataVector4f(4, FVector4f(Tint.R, Tint.G, Tint.B, bDelivered ? 1.f : 0.f));
+	if (auto* Stage = FHALArenaResponse::Find(GetWorld())) { Stage->Warning(*this); }
 }
 
 bool AHALSpecialBallPad::FindSpawnCenter(float Radius, float Clearance, FVector& Center) const
@@ -327,7 +333,7 @@ bool UHALSpecialBallSupply::ResolveDrop(const FPadDrop& Drop, double Now)
 		if (IsValid(Ball) && Ball->IsConfigurationValid())
 		{
 			Ball->NotifySupplyDelivered();
-			Pad->SetWarning(EHALPadBall::None);
+			Pad->SetWarning(EHALPadBall::None, 0.f, Drop.Kind);
 			UE_LOG(LogHALSpecialBallSupply, Log, TEXT("Drop %s at %s, center %s."), *Ball->GetName(), *Pad->GetName(), *Center.ToCompactString());
 			return true;
 		}

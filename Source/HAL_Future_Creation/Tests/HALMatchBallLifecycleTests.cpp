@@ -7,6 +7,11 @@
 #include "../BasicBallActor.h"
 #include "../HALSpecialBallCue.h"
 #include "../HALBlackHoleBall.h"
+#include "../HALArenaResponse.h"
+#include "../HALHomingBall.h"
+#include "../HALMeteorBall.h"
+#include "../HALTimedBombBall.h"
+#include "Engine/StaticMeshActor.h"
 #include "../BallControlComponent.h"
 #include "../TestVehiclePawn.h"
 #include "../HALPlayerController.h"
@@ -195,6 +200,71 @@ bool FHALSpecialBallSupplyTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALArenaResponseTest, "HAL.FutureCreation.ArenaResponse.ColorsClockAndRelay",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FHALArenaResponseTest::RunTest(const FString&)
+{
+	using Stage = FHALArenaResponse;
+	TSet<uint32> Colors;
+	const auto CheckColor = [&](const AActor* Source, EHALPadBall Kind)
+	{
+		const auto Actual = Stage::HitTint(Source);
+		TestTrue(TEXT("Hit follows the same palette as the warning"), Actual.A && Actual == Stage::BallTint(Kind).ToFColor(true));
+		Colors.Add(Actual.ToPackedARGB());
+	};
+	CheckColor(GetDefault<ABasicBallActor>(), EHALPadBall::None);
+	CheckColor(GetDefault<AHALExplosiveBall>(), EHALPadBall::Explosive);
+	CheckColor(GetDefault<AHALBlackHoleBall>(), EHALPadBall::BlackHole);
+	CheckColor(GetDefault<AHALMeteorBall>(), EHALPadBall::Meteor);
+	CheckColor(GetDefault<AHALMeteorStrike>(), EHALPadBall::Meteor);
+	CheckColor(GetDefault<AHALTimedBombBall>(), EHALPadBall::TimedBomb);
+	CheckColor(GetDefault<AHALHomingBall>(), EHALPadBall::Homing);
+	TestEqual(TEXT("Five distinct specials plus the match ball"), Colors.Num(), 6);
+	TestFalse(TEXT("A non-ball source cannot pulse the deck"), Stage::HitTint(GetDefault<AHALSpecialBallPad>()).A != 0);
+
+	FMatchBallWorld Fixture;
+	auto* World = Fixture.World;
+	World->TimeSeconds = 10.;
+	auto* Deck = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Assets/Materials/ArenaDeck/MI_ArenaDeck_Center.MI_ArenaDeck_Center"));
+	auto* Net = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Assets/Materials/ArenaNight/M_ArenaNight_SidelineNet.M_ArenaNight_SidelineNet"));
+	if (!TestNotNull(TEXT("Production deck"), Deck) || !TestNotNull(TEXT("Production net"), Net)) { return false; }
+	auto* Surface = UMaterialInstanceDynamic::Create(Deck, World);
+	auto* Shield = UMaterialInstanceDynamic::Create(Net, World);
+	Stage Rig;
+	Rig.World = World;
+	Rig.Shield = Shield;
+	Rig.Pivot = FVector(100., 200., 0.);
+	Rig.Surfaces.Add({nullptr, nullptr, Surface, 0});
+	FLinearColor Read;
+	for (int32 i = 0; i < 4; ++i)
+	{
+		TestTrue(TEXT("Four independent hit positions"), Surface->GetVectorParameterValue(FName(*FString::Printf(TEXT("StageHit%d"), i)), Read));
+		TestTrue(TEXT("Four independent charge positions"), Surface->GetVectorParameterValue(FName(*FString::Printf(TEXT("StagePad%d"), i)), Read));
+	}
+	const auto Gold = Stage::HitTint(GetDefault<ABasicBallActor>());
+	const FVector Point(100., 1200., 65.);
+	Rig.Hit(Point, Gold, 9.);
+	Rig.Hit(Point, FColor::Transparent, 10.);
+	TestEqual(TEXT("Stale or invalid samples consume no slots"), Rig.NextHit, 0);
+	Rig.Hit(Point, Gold, 9.94);
+	TestTrue(TEXT("A delayed hit advances to the correct age at the pivot-relative contact"),
+		Surface->GetVectorParameterValue(TEXT("StageHit0"), Read) && Read.Equals(FLinearColor(0,1000,9.94f,.2f), .001f));
+	Rig.Fever(10.);
+	Rig.Knockout(Point, 10.);
+	FLinearColor Relay;
+	TestTrue(TEXT("A simultaneous knockout redirects the lap to its nearest stand"),
+		Shield->GetVectorParameterValue(TEXT("StageLap"), Relay) && FMath::IsNearlyEqual(Relay.R,.25f) && Relay.G>10. && Relay.G<10.4f);
+	TestTrue(TEXT("Shield and track share the lap clock"), Surface->GetVectorParameterValue(TEXT("StageLap"), Read) && Read == Relay);
+	Rig.Fever(-1.);
+	TestTrue(TEXT("Stopping Fever clears the lap"), Shield->GetVectorParameterValue(TEXT("StageLap"), Read) && Read == FLinearColor::Transparent);
+	Rig.Fever(10.);
+	TestTrue(TEXT("Recall-first order gives the same relay"), Shield->GetVectorParameterValue(TEXT("StageLap"), Read) && Read == Relay);
+	Rig.Fever(5.);
+	TestTrue(TEXT("Late joins skip the completed entrance"), Shield->GetVectorParameterValue(TEXT("StageLap"), Read) && Read == FLinearColor::Transparent);
+	Rig.End();
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALSpecialBallWaveTest, "HAL.FutureCreation.SpecialBallSupply.SynchronizedWaveAndIndependentRetries",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FHALSpecialBallWaveTest::RunTest(const FString&)
@@ -251,6 +321,9 @@ bool FHALSpecialBallWaveTest::RunTest(const FString&)
 	const EHALPadBall ThirdKind = Pads[2]->GetWarning().Ball;
 	Supply->Deliver();
 	TestTrue(TEXT("Both clear pads deliver immediately"), BallAt(Pads[0]) && BallAt(Pads[1]));
+	TestTrue(TEXT("Only clear pads flash success"), Pads[0]->GetWarning().Delivered != EHALPadBall::None
+		&& Pads[1]->GetWarning().Delivered != EHALPadBall::None && Pads[2]->GetWarning().Delivered == EHALPadBall::None
+		&& Pads[3]->GetWarning().Delivered == EHALPadBall::None);
 	TestTrue(TEXT("The other two sites wait independently"), !BallAt(Pads[2]) && Supply->BlockedDrops.Num() == 2);
 	const float NextWarning = World->GetTimerManager().GetTimerRemaining(Supply->Timer);
 	Block->Destroy();
@@ -259,12 +332,14 @@ bool FHALSpecialBallWaveTest::RunTest(const FString&)
 	auto* LateBall = BallAt(Pads[2]);
 	if (!TestNotNull(TEXT("A pad cleared during grace delivers its reserved ball"), LateBall)) { return false; }
 	TestEqual(TEXT("A delayed delivery keeps its warned kind"), HALSpecialBall::KindOf(*LateBall), ThirdKind);
+	TestEqual(TEXT("Delayed success flashes its reserved colour"), Pads[2]->GetWarning().Delivered, ThirdKind);
 	TestEqual(TEXT("Only the occupied pad still waits"), Supply->BlockedDrops.Num(), 1);
 	World->TimeSeconds += Supply->Settings->BlockedGrace;
 	BallAt(Pads[3])->Destroy();
 	Supply->RetryBlockedDrops();
 	TestTrue(TEXT("Clearance after expiry cannot deliver; the skipped type returns to the pool"),
 		!BallAt(Pads[3]) && Pads[3]->GetWarning().Ball == EHALPadBall::None && Supply->Bag.Contains(Reserved));
+	TestEqual(TEXT("A timeout never flashes success"), Pads[3]->GetWarning().Delivered, EHALPadBall::None);
 	TestEqual(TEXT("Retries never reschedule the shared wave timer"), World->GetTimerManager().GetTimerRemaining(Supply->Timer), NextWarning);
 
 	Supply->Settings->PadsPerWave = 9;

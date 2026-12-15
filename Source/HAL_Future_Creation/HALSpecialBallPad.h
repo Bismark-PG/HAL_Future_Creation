@@ -52,6 +52,8 @@ struct FHALSpecialBallPadWarning
 {
 	GENERATED_BODY()
 	UPROPERTY() EHALPadBall Ball = EHALPadBall::None;
+	/** Set only on a successful reservation, never on cancellation or timeout. */
+	UPROPERTY() EHALPadBall Delivered = EHALPadBall::None;
 	UPROPERTY() double StartedAt = 0.;
 	UPROPERTY() float Duration = 0.f;
 };
@@ -74,7 +76,7 @@ public:
 	UPROPERTY(EditInstanceOnly, Category="Special Ball Pad", meta=(ClampMin="0", ClampMax="20", Units="cm")) float DeckFinishOffset = 0.f;
 private:
 	friend class UHALSpecialBallSupply;
-	void SetWarning(EHALPadBall Ball, float Duration = 0.f);
+	void SetWarning(EHALPadBall Ball, float Duration = 0.f, EHALPadBall Delivered = EHALPadBall::None);
 	UFUNCTION() void OnRep_Warning();
 	void ApplyMesh();
 	UPROPERTY(VisibleAnywhere, Category="Special Ball Pad") TObjectPtr<UStaticMeshComponent> Surface;

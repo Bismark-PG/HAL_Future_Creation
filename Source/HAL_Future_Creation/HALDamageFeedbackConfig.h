@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Engine/DataAsset.h"
+#include "Engine/NetSerialization.h"
 #include "HALDamageFeedbackConfig.generated.h"
 
 class UMaterialInterface;
@@ -60,6 +61,9 @@ struct FHALDamageFeedbackPulse
 	UPROPERTY() uint32 AttackPulse=0;
 	UPROPERTY() double ServerTime=0;
 	UPROPERTY() float ActualDamage=0;
+	/** Captured before the source ball can be consumed. Zero alpha skips the venue response. */
+	UPROPERTY() FColor BallTint = FColor::Transparent;
+	UPROPERTY() FVector_NetQuantize BallPoint = FVector::ZeroVector;
 };
 
 /** One bounded playback per target; no accumulation of materials or damage-event timers. */

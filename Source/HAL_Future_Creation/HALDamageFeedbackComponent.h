@@ -12,7 +12,8 @@ class HAL_FUTURE_CREATION_API UHALDamageFeedbackComponent : public UActorCompone
 	GENERATED_BODY()
 public:
 	UHALDamageFeedbackComponent();
-	void NotifyResolvedDamage(const FGuid& Attack,uint32 Pulse,float ActualDamage,int32 InstigatorPlayerId=INDEX_NONE);
+	void NotifyResolvedDamage(const FGuid& Attack,uint32 Pulse,float ActualDamage,int32 InstigatorPlayerId=INDEX_NONE,
+		const AActor* BallSource=nullptr);
 	/** Authority only: player credited with the most recent accepted damage, INDEX_NONE for a gimmick. Presentation credit, never a rule input. */
 	int32 GetLastInstigatorPlayerId() const { return LastInstigatorPlayerId; }
 	void RememberLethalContact(const struct FVehicleHitContext& Hit);

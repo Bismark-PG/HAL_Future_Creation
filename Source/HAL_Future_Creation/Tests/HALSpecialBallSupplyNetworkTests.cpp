@@ -5,6 +5,9 @@
 #include "Misc/Paths.h"
 #include "HAL/FileManager.h"
 #include "../HALSpecialBallPad.h"
+#include "../HALArenaResponse.h"
+#include "Engine/StaticMeshActor.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "../HALIncomingBallWidget.h"
 #include "../HALTimedBombBall.h"
 #include "../HALPlayerController.h"
@@ -221,6 +224,29 @@ namespace
 			const auto* Prior = Warnings.Find(Pad);
 			if (!Prior || Prior->StartedAt < Warning.StartedAt)
 			{
+				// Both peers should have a reserved lane on the real deck before the short sweep starts.
+				int32 LinkedSurfaces = 0;
+				for (TActorIterator<AStaticMeshActor> Mesh(W); Mesh; ++Mesh)
+				{
+					const auto* MID = Cast<UMaterialInstanceDynamic>(Mesh->GetStaticMeshComponent()->GetMaterial(0));
+					if (!MID) { continue; }
+					const FVector Local = Pad->GetActorLocation() - Mesh->GetActorLocation();
+					for (int32 Index = 0; Index < 4; ++Index)
+					{
+						FLinearColor Stamp, Tint;
+						const FString Key = FString::Printf(TEXT("StagePad%d"), Index);
+						if (!MID->GetVectorParameterValue(FName(*Key), Stamp) || Stamp.A <= 0.f
+							|| !FMath::IsNearlyEqual(double(Stamp.R), Local.X, .2) || !FMath::IsNearlyEqual(double(Stamp.G), Local.Y, .2)) { continue; }
+						const auto Expected = FHALArenaResponse::BallTint(Warning.Ball);
+						Test.TestTrue(TEXT("The reserved lane carries the announced hue"), MID->GetVectorParameterValue(FName(*(Key+TEXT("RGB"))), Tint)
+							&& Tint.CopyWithNewOpacity(1.f).Equals(Expected, .001f));
+						Test.TestTrue(TEXT("The gather ends at the local equivalent of the server deadline"),
+							FMath::Abs(Stamp.B + Stamp.A - Clock - (Warning.StartedAt + Warning.Duration - Match->GetServerWorldTimeSeconds())) < .12);
+						++LinkedSurfaces;
+						break;
+					}
+				}
+				Test.TestEqual(TEXT("Inner deck and perimeter both received the pad reservation"), LinkedSurfaces, 2);
 				Warnings.Add(Pad, Warning);
 				if (bCheckHUD)
 				{

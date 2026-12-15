@@ -25,6 +25,9 @@ public:
 		// Hook press RPC and replicated lateral geometry must agree on both ends of a LAN match.
 		FNetworkVersion::RegisterNetworkCustomVersion(FGuid(0xA6B64B71, 0x24D84E47, 0x90F11E5D, 0xCA827D5A),
 			1, 1, TEXT("HALHookCast"));
+		// The damage pulse and pad warning carry the venue colour and delivery outcome.
+		FNetworkVersion::RegisterNetworkCustomVersion(FGuid(0xC0A1494A, 0x64954B81, 0xBB8E1B52, 0x2F5EC5E9),
+			1, 1, TEXT("HALArenaResponse"));
 #if WITH_EDITOR
 		CookHandle = FGameDelegates::Get().GetModifyCookDelegate().AddLambda(
 			[](TConstArrayView<const ITargetPlatform*>, TArray<FName>& Packages, TArray<FName>& NeverCook)

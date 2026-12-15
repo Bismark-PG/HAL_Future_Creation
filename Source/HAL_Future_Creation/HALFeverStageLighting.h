@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "HALArenaResponse.h"
 #include "HALFeverStageLighting.generated.h"
 
 class AGameStateBase;
@@ -53,6 +54,11 @@ protected:
 
 private:
 	friend struct FHALFeverNetworkTestAccess;
+	friend struct FHALArenaResponse;
+
+	UPROPERTY(EditInstanceOnly, Category="Arena|Response", meta=(ShowOnlyInnerProperties))
+	FHALArenaResponseStyle ResponseStyle;
+	FHALArenaResponse Response;
 
 	UPROPERTY(EditInstanceOnly, Category="Fever|Fixtures") TArray<TObjectPtr<ASpotLight>> VioletStandLights;
 	UPROPERTY(EditInstanceOnly, Category="Fever|Fixtures") TArray<TObjectPtr<ASpotLight>> TealStandLights;
