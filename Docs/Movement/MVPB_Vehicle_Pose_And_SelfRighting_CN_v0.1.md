@@ -2,30 +2,38 @@
 
 <a id="recovery-tap-qte"></a>
 
-## 2026-11-27　六次连按回正
+## 2026-12-15　落地前连按与落稳回正
 
-翻车后，车旁会出现围绕当前复位键的六段进度环。按下就点亮一格，松手后才能再按出下一格。键盘默认显示 **R**，Xbox 手柄显示 **View 的双窗口图形**。提示读取当前设备和实际输入映射，只显示给自己的车辆。最后一格填满、服务器开始翻身时，整环短暂亮金。
+翻车后，车旁会出现围绕当前复位键的六段进度环。按下就点亮一格，松手后才能再按出下一格。键盘默认显示 **R**，Xbox 手柄显示 **View 的双窗口图形**。提示读取当前设备和实际输入映射，只显示给自己的车辆。车辆侧翻或倒扣并开始下落时，服务器沿车辆的水平运动方向预测下方支撑面。预计很快碰到可支撑的静态地面，就能提前按键。墙面、上升过程和远离地面的翻滚都不能预存按键。
+
+**六格全亮时可以松手。** 车辆仍在下落或侧滑过快时，满环短暂保留。等待期间满足翻身条件就会自动启动，不需要再按一次。整环闪金代表服务器已启动翻身。如果自然回正、被眩晕或被钩索限制，已有按键进度清空。短暂弹跳或超速只暂停计分，超出宽限时间后清空。
 
 所有车辆共用 `/Game/Data/MVP_B/DA_Vehicle_Stability_Test_v1` 的 **Recovery**。最直接的手感调节项如下。
 
-| 项目 | 首轮设置 | 作用 |
+| 项目 | 当前设置 | 作用 |
 |---|---|---|
 | Required Presses | 6 下 | 完成一次自救所需的连续点按 |
 | Minimum Recovery Tilt | 55° | 以车身相对支撑面的倾角判断，斜坡正常行驶也按坡面计算 |
-| Maximum Linear Speed / Maximum Angular Speed | 300 cm/s / 100°/s | 允许仍在低速侧滑的车开始积累 |
-| Flipped Seconds | 0.25 秒 | 从首次有效近地支撑起累计，期间已经可以按键 |
-| Support Grace Seconds | 0.15 秒 | 短暂颠起时保留已有进度，重新接地后继续 |
-| Press Decay Delay / Seconds Per Lost Press | 0.5 秒 / 0.5 秒 | 停按半秒后，以每半秒一格的速度平滑回退 |
+| Input Lead Seconds | 0.4 秒 | 下落时提前探测落点，仅影响提示和连按，不改变驾驶接地判定 |
+| Maximum Input Linear Speed / Maximum Input Angular Speed | 1200 cm/s / 360°/s | 连按允许的最大水平速度与总角速度，不把下落速度计入水平速度 |
+| Maximum Linear Speed / Maximum Angular Speed | 600 cm/s / 180°/s | 实际翻身允许的水平速度与翻滚角速度，绕支撑面法线的自旋不计入翻滚 |
+| Maximum Support Gap / Maximum Support Normal Speed | 5 cm / 70 cm/s | 开始翻身前，碰撞体投影底部必须接近支撑面，沿支撑面法线的接近或离开速度也要足够低 |
+| Flipped Seconds | 0.08 秒 | 满足实际翻身条件后连续稳定的最短时间，可与按键重叠。弹起后重新计时 |
+| Support Grace Seconds | 0.35 秒 | 短暂弹起或超过连按速度上限时保留进度，期间不加分也不启动 |
+| Full Buffer Seconds | 1 秒 | 满环保持时间。仍未满足执行条件则开始逐格回退 |
+| Press Decay Delay / Seconds Per Lost Press | 0.5 秒 / 0.5 秒 | 未满时停按半秒后开始回退，回退速率为每半秒一格 |
 | Success Tilt / Success Angular Speed | 15° / 60°/s | 车身接近直立、角速度足够低且有有效支撑，才交还驾驶 |
 | Angular Position Gain / Angular Damping Gain | 80 / 8 | 分别控制翻转加速和接近直立时的减速 |
 | Maximum Angular Acceleration / Maximum Recovery Angular Speed | 100 rad/s² / 8 rad/s | 限制自救施加的角加速度与角速度 |
 | Lift Braking Acceleration | 1000 cm/s² | 抑制车身绕棱角翻起时向上的弹跳，只在执行自救且正在抬升时生效 |
 
+连按的两项速度上限都应不低于对应的执行上限。调整共享配置后需要重开游戏世界，主客端应使用一致的版本和配置。
+
 客户端在按下时先点亮进度，再与服务器确认的按键序号对齐。服务器逐次检查地面、姿态、速度、眩晕和比赛权限，负责开始和结束动作。翻身沿用 Chaos 角加速度与实际碰撞，沿支撑面的滑动速度得以保留。落稳时仍踩着油门即可接着开。持球车在翻身启动的一刻脱球，执行中受到有效外部 Medium / Heavy 冲击仍可被打断。执行时限为 2 秒，动作结束后冷却 3 秒。
 
-主机控制台输入 `hal.VehicleRecoveryLog 1` 可查看车身倾角、速度、拒绝原因和回正结果，输入 `hal.VehicleRecoveryLog 0` 关闭。Editor 中运行 `Automation RunTests HAL.FutureCreation.Recovery` 可复测。双端用例为 `HAL.NetworkSmoke.VehicleRecovery`，主客端都带 `-HALRecoveryTapFixture` 使用正式共享配置，增加 `-HALRecoveryCapture` 可走实际按键映射并拍摄半环。
+主机控制台输入 `hal.VehicleRecoveryLog 1` 可查看车身倾角、速度、拒绝原因和回正结果，输入 `hal.VehicleRecoveryLog 0` 关闭。Editor 中运行 `Automation RunTests HAL.FutureCreation.Recovery` 可复测。双端用例为 `HAL.NetworkSmoke.VehicleRecovery`，主客端都带 `-HALRecoveryTapFixture` 使用正式共享配置。两端增加 `-HALRecoveryLanding` 可复测下落时攒满及落地后自动翻身，叠加 `-HALRecoveryMapped` 可通过输入映射检查键盘、手柄和本机进度环。需要半环截图时另跑 `-HALRecoveryCapture`，同步截图会影响落地前的计时。
 
-### 本轮实测
+### 2026-11-27　原版六次连按实测
 
 UE 5.8.3 的 60 Hz Chaos 测试从开始施加翻身力矩计时，直到再次获得有效近地支撑，并同时满足 15° 倾角和 60°/s 角速度条件。车型使用各自配置的碰撞体。第一轮单独提高翻转力度时，Car01 转正后继续悬空，侧翻落稳花了 0.750 秒，倒扣花了 1.150 秒。正式参数同时抑制上弹。
 

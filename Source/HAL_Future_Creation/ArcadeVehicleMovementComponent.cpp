@@ -358,13 +358,14 @@ void UArcadeVehicleMovementComponent::SimulateVehicleStep(const FVehicleNetInput
 		InputCommand.Reset();
 	}
 	FVector GroundNormal = FVector::UpVector;
-	bGrounded = UpdateGroundContact(BodyTransform.GetLocation(), GroundNormal);
+	float RecoveryGap = 0;
+	bGrounded = UpdateGroundContact(BodyTransform.GetLocation(), GroundNormal, &RecoveryGap);
 	// Recovery permission has its own support fallback. Never turn these samples into
 	// wheel contact or ordinary driving support, and never extend their vertical reach.
 	FVector RecoveryGroundNormal = GroundNormal;
 	bool bRecoveryGrounded = bGrounded;
 	if (RecoveryRules.bEnabled && !RecoveryRules.GroundIsValid(bGrounded,GroundNormal))
-	{ bRecoveryGrounded = UpdateRecoverySupport(BodyTransform.GetLocation(),RecoveryGroundNormal); }
+	{ bRecoveryGrounded = UpdateRecoverySupport(BodyTransform.GetLocation(),RecoveryGroundNormal,&RecoveryGap); }
 	if (RecoveryRules.bEnabled)
 	{
 		const bool bPoseValid = RecoveryRules.GroundIsValid(bGrounded,GroundNormal)
@@ -444,8 +445,13 @@ void UArcadeVehicleMovementComponent::SimulateVehicleStep(const FVehicleNetInput
 		PublishedStability.Up = GroundProbeRotation.GetUpVector();
 		PublishedStability.Forward = GroundProbeRotation.GetForwardVector();
 		PublishedStability.GroundNormal = RecoveryGroundNormal;
-		PublishedStability.Speed = PhysicsHandle->V().Size();
-		PublishedStability.AngularSpeed = PhysicsHandle->W().Size();
+		PublishedStability.Velocity = PhysicsHandle->V();
+		PublishedStability.AngularVelocity = PhysicsHandle->W();
+		PublishedStability.ProxyBottom = BodyTransform.GetLocation() + GroundProbeRotation.RotateVector(LocalBodyCenter)
+			- FVector::UpVector * ProjectedBodyHalfHeight();
+		PublishedStability.SupportGap = RecoveryGap;
+		PublishedStability.Speed = PublishedStability.Velocity.Size();
+		PublishedStability.AngularSpeed = PublishedStability.AngularVelocity.Size();
 		PublishedStability.Recovery = RecoveryPhysics;
 		PublishedBounceBack = BounceBackPhysics;
 		PublishedContact.bValid=true;
@@ -1239,7 +1245,43 @@ void UArcadeVehicleMovementComponent::UpdateWallEscape(
 	}
 }
 
-bool UArcadeVehicleMovementComponent::UpdateGroundContact(const FVector& BodyLocation, FVector& OutGroundNormal) const
+float UArcadeVehicleMovementComponent::ProjectedBodyHalfHeight() const
+{
+	return FMath::Abs(GroundProbeRotation.GetAxisX().Z)*LocalBodyExtent.X
+		+ FMath::Abs(GroundProbeRotation.GetAxisY().Z)*LocalBodyExtent.Y
+		+ FMath::Abs(GroundProbeRotation.GetAxisZ().Z)*LocalBodyExtent.Z;
+}
+
+FVector UArcadeVehicleMovementComponent::PredictRecoveryLanding(const FVehicleStabilityObservation& Sample) const
+{
+	check(IsInGameThread());
+	const UWorld* World = GetWorld();
+	const float Lead = RecoveryRules.InputLeadSeconds;
+	if (!World || !UpdatedPrimitive || !RecoveryRules.bEnabled || !Sample.bValid || Sample.bNearGround
+		|| Lead <= 0 || Sample.Velocity.Z >= 0 || Sample.ProxyBottom.ContainsNaN() || Sample.Velocity.ContainsNaN()
+		|| Sample.AngularVelocity.ContainsNaN() || Sample.Velocity.Size2D() > RecoveryRules.MaximumInputLinearSpeed
+		|| Sample.AngularVelocity.Size() > FMath::DegreesToRadians(RecoveryRules.MaximumInputAngularSpeed))
+	{ return FVector::ZeroVector; }
+
+	// Two short ballistic segments along the slide. Stop at the first obstruction, even a wall.
+	const double GravityZ = HALVehicleStability::GetVehicleGravityZ(UpdatedPrimitive);
+	const FCollisionQueryParams Params(SCENE_QUERY_STAT(VehicleRecoveryLanding),false,GetOwner());
+	FVector Start = Sample.ProxyBottom;
+	for (const float T : {Lead * .5f, Lead})
+	{
+		const FVector End = Sample.ProxyBottom + Sample.Velocity * T + FVector::UpVector * (.5 * GravityZ * T * T);
+		FHitResult Hit;
+		if (World->LineTraceSingleByChannel(Hit,Start,End,GroundTraceChannel,Params))
+		{
+			return !Hit.bStartPenetrating && Hit.GetComponent() && Hit.GetComponent()->GetCollisionObjectType() == ECC_WorldStatic
+				&& RecoveryRules.GroundIsValid(true,Hit.ImpactNormal) ? Hit.ImpactNormal : FVector::ZeroVector;
+		}
+		Start = End;
+	}
+	return FVector::ZeroVector;
+}
+
+bool UArcadeVehicleMovementComponent::UpdateGroundContact(const FVector& BodyLocation, FVector& OutGroundNormal, float* OutGap) const
 {
 	UWorld* World = GetWorld();
 	if (!World || !UpdatedPrimitive)
@@ -1249,9 +1291,7 @@ bool UArcadeVehicleMovementComponent::UpdateGroundContact(const FVector& BodyLoc
 
 	const FVector TraceStart = BodyLocation + (RecoveryRules.bEnabled ? GroundProbeRotation.RotateVector(LocalBodyCenter) : FVector::ZeroVector);
 	const float ExtentZ = RecoveryRules.bEnabled
-		? FMath::Abs(GroundProbeRotation.GetAxisX().Z)*LocalBodyExtent.X
-			+ FMath::Abs(GroundProbeRotation.GetAxisY().Z)*LocalBodyExtent.Y
-			+ FMath::Abs(GroundProbeRotation.GetAxisZ().Z)*LocalBodyExtent.Z : UpdatedPrimitive->Bounds.BoxExtent.Z;
+		? ProjectedBodyHalfHeight() : UpdatedPrimitive->Bounds.BoxExtent.Z;
 	const float TraceLength = ExtentZ + (RecoveryRules.bEnabled ? RecoveryRules.SupportDistance : GroundTraceExtraDistance);
 	const FVector TraceEnd = TraceStart - (FVector::UpVector * TraceLength);
 
@@ -1279,6 +1319,7 @@ bool UArcadeVehicleMovementComponent::UpdateGroundContact(const FVector& BodyLoc
 		return false;
 	}
 
+	if (OutGap) { *OutGap = GroundHit.Distance - ExtentZ; }
 	OutGroundNormal = GroundHit.ImpactNormal.GetSafeNormal();
 	if (OutGroundNormal.IsNearlyZero())
 	{
@@ -1287,14 +1328,12 @@ bool UArcadeVehicleMovementComponent::UpdateGroundContact(const FVector& BodyLoc
 	return true;
 }
 
-bool UArcadeVehicleMovementComponent::UpdateRecoverySupport(const FVector& BodyLocation, FVector& OutGroundNormal) const
+bool UArcadeVehicleMovementComponent::UpdateRecoverySupport(const FVector& BodyLocation, FVector& OutGroundNormal, float* OutGap) const
 {
 	const UWorld* World = GetWorld();
 	if (!World || !UpdatedPrimitive) { return false; }
 	const FVector Center = BodyLocation + GroundProbeRotation.RotateVector(LocalBodyCenter);
-	const float ExtentZ = FMath::Abs(GroundProbeRotation.GetAxisX().Z)*LocalBodyExtent.X
-		+ FMath::Abs(GroundProbeRotation.GetAxisY().Z)*LocalBodyExtent.Y
-		+ FMath::Abs(GroundProbeRotation.GetAxisZ().Z)*LocalBodyExtent.Z;
+	const float ExtentZ = ProjectedBodyHalfHeight();
 	const FCollisionQueryParams Params(SCENE_QUERY_STAT(VehicleRecoverySupport),false,GetOwner());
 	// Sample inside the projected proxy, in a fixed order. A center ray can hit a wall
 	// before the floor or miss a narrow supporting ledge when the car rests on its side.
@@ -1308,7 +1347,11 @@ bool UArcadeVehicleMovementComponent::UpdateRecoverySupport(const FVector& BodyL
 			FHitResult Hit;
 			if (World->LineTraceSingleByChannel(Hit,Start,Start-FVector::UpVector*(ExtentZ+RecoveryRules.SupportDistance),GroundTraceChannel,Params)
 				&& !Hit.bStartPenetrating && RecoveryRules.GroundIsValid(true,Hit.ImpactNormal.GetSafeNormal()))
-			{ OutGroundNormal = Hit.ImpactNormal.GetSafeNormal(); return true; }
+			{
+				if (OutGap) { *OutGap = Hit.Distance - ExtentZ; }
+				OutGroundNormal = Hit.ImpactNormal.GetSafeNormal();
+				return true;
+			}
 		}
 	}
 	return false;

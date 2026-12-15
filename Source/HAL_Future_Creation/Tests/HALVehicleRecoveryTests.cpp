@@ -75,8 +75,8 @@ bool FHALRecoverySideSupportTest::RunTest(const FString& Parameters)
 	Rules.MinimumRecoveryTilt = 70;
 	TestEqual(TEXT("Existing 70 degree tuning is honored with explicit feedback"),Rules.EligibilityBlockReason(true,Lean,FVector::UpVector,0,0),FName(TEXT("Tilt")));
 	TestEqual(TEXT("Air remains rejected"),Rules.EligibilityBlockReason(false,FVector::RightVector,FVector::UpVector,0,0),FName(TEXT("NoGround")));
-	TestEqual(TEXT("Fast translation remains rejected"),Rules.EligibilityBlockReason(true,FVector::RightVector,FVector::UpVector,301,0),FName(TEXT("LinearSpeed")));
-	TestEqual(TEXT("Fast tumbling remains rejected"),Rules.EligibilityBlockReason(true,FVector::RightVector,FVector::UpVector,0,2),FName(TEXT("AngularSpeed")));
+	TestEqual(TEXT("Fast translation remains rejected"),Rules.EligibilityBlockReason(true,FVector::RightVector,FVector::UpVector,601,0),FName(TEXT("LinearSpeed")));
+	TestEqual(TEXT("Fast tumbling remains rejected"),Rules.EligibilityBlockReason(true,FVector::RightVector,FVector::UpVector,0,3.2f),FName(TEXT("AngularSpeed")));
 	const auto Options=UWorld::InitializationValues().AllowAudioPlayback(false).RequiresHitProxies(false).CreatePhysicsScene(true)
 		.CreateNavigation(false).CreateAISystem(false).CreateFXSystem(false).ShouldSimulatePhysics(false).EnableTraceCollision(true).SetTransactional(false);
 	auto* World=UWorld::CreateWorld(EWorldType::Game,false,NAME_None,nullptr,true,ERHIFeatureLevel::Num,&Options);
@@ -99,8 +99,18 @@ bool FHALRecoverySideSupportTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Recovery target is a valid floor normal"),Rules.GroundIsValid(true,Normal));
 	FTransform Air=Pose; Air.AddToTranslation(FVector(0,0,150));
 	TestFalse(TEXT("Fallback does not extend vertical reach for an airborne car"),FHALRecoveryTestAccess::Support(Movement,Air,Normal,true));
+	FVehicleStabilityObservation Falling;
+	Falling.bValid = true; Falling.Up = FVector::RightVector;
+	Falling.ProxyBottom = FVector(0,0,65); Falling.Velocity = FVector(250,0,-200);
+	TestTrue(TEXT("Projected descent reaches a ledge ahead of the car"),Movement->PredictRecoveryLanding(Falling).Equals(FVector::UpVector));
+	Falling.Velocity.Z = 200;
+	TestTrue(TEXT("Rising never predicts a landing"),Movement->PredictRecoveryLanding(Falling).IsZero());
+	Falling.Velocity.Z = -200; Falling.ProxyBottom.Z = 1000;
+	TestTrue(TEXT("A distant floor does not open the ring"),Movement->PredictRecoveryLanding(Falling).IsZero());
+	Falling.ProxyBottom.Z = 65;
 	Floor->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	Box(FVector(10,200,200),FTransform(FVector(60,0,100)));
+	TestTrue(TEXT("First obstruction is a wall, not a landing"),Movement->PredictRecoveryLanding(Falling).IsZero());
 	TestFalse(TEXT("Wall-only contact never supplies recovery floor"),FHALRecoveryTestAccess::Support(Movement,Pose,Normal,true));
 	World->DestroyWorld(false); GEngine->DestroyWorldContext(World);
 	if (const auto* Saved=LoadObject<UVehicleStabilityRules>(nullptr,TEXT("/Game/Data/MVP_B/DA_Vehicle_Stability_Test_v1.DA_Vehicle_Stability_Test_v1")))
@@ -122,36 +132,99 @@ bool FHALRecoveryPolicyTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("Inactive driving cannot reenter in hysteresis band"),Config.CanDrive(false,UpAt(60),FVector::UpVector));
 	TestFalse(TEXT("Steep wall is not support"),Config.GroundIsValid(true,FVector::ForwardVector));
 	TestFalse(TEXT("No air recovery"),Config.IsEligible(false,-FVector::UpVector,FVector::UpVector,0,0));
-	TestFalse(TEXT("High speed ineligible"),Config.IsEligible(true,-FVector::UpVector,FVector::UpVector,301,0));
-	TestFalse(TEXT("High angular speed ineligible"),Config.IsEligible(true,-FVector::UpVector,FVector::UpVector,0,1.8f));
+	TestFalse(TEXT("High speed ineligible"),Config.IsEligible(true,-FVector::UpVector,FVector::UpVector,601,0));
+	TestFalse(TEXT("High angular speed ineligible"),Config.IsEligible(true,-FVector::UpVector,FVector::UpVector,0,3.2f));
 	TestTrue(TEXT("A leaning car sliding at 2.9 m/s and rolling at 95 deg/s qualifies"),Config.IsEligible(true,UpAt(56),FVector::UpVector,290,FMath::DegreesToRadians(95.f)));
 	TestFalse(TEXT("A driveable slope is measured relative to its support"),Config.IsEligible(true,UpAt(60),UpAt(30),100,0));
+	using EWindow = EVehicleRecoveryWindow;
 	FVehicleRecoveryClock Clock;
-	for (int32 I=0; I<6; ++I) { TestFalse(TEXT("Six delivered edges can arrive before stable support"),Clock.Advance(Config,true,false,true,0)); }
-	for (int32 I=0; I<4; ++I) { TestFalse(TEXT("Full ring waits for 0.25 seconds of actual support"),Clock.Advance(Config,true,false,false,.05f)); }
-	TestTrue(TEXT("Dwell overlaps the taps"),Clock.Advance(Config,true,false,false,.05f));
+	for (int32 I=0; I<6; ++I) { TestFalse(TEXT("Six delivered edges can arrive before stable support"),Clock.Advance(Config,EWindow::Supported,true,0)); }
+	TestFalse(TEXT("Full ring waits for 0.08 seconds of actual support"),Clock.Advance(Config,EWindow::Supported,false,.05f));
+	TestTrue(TEXT("Dwell overlaps the taps"),Clock.Advance(Config,EWindow::Supported,false,.05f));
 	Clock.ResetAttempt();
-	Clock.Advance(Config,true,false,true,0);
-	for (int32 I=0; I<10; ++I) { TestFalse(TEXT("Holding never awards a second tap"),Clock.Advance(Config,true,false,false,.05f)); }
+	Clock.Advance(Config,EWindow::Supported,true,0);
+	for (int32 I=0; I<10; ++I) { TestFalse(TEXT("Holding never awards a second tap"),Clock.Advance(Config,EWindow::Supported,false,.05f)); }
 	TestTrue(TEXT("First half-second preserves the segment"),FMath::IsNearlyEqual(Clock.Presses,1.f,KINDA_SMALL_NUMBER));
-	Clock.Advance(Config,true,false,false,.25f);
+	Clock.Advance(Config,EWindow::Supported,false,.25f);
 	TestTrue(TEXT("Slow continuous decay after idle delay"),FMath::IsNearlyEqual(Clock.Presses,.5f,KINDA_SMALL_NUMBER));
-	Clock.Advance(Config,false,true,true,.10f);
+	Clock.Advance(Config,EWindow::Grace,true,.10f);
 	TestTrue(TEXT("A small bump preserves credit without granting taps"),Clock.bAttemptActive && FMath::IsNearlyEqual(Clock.Presses,.5f,KINDA_SMALL_NUMBER));
-	Clock.Advance(Config,true,false,true,.05f);
+	Clock.Advance(Config,EWindow::Supported,true,.05f);
 	TestTrue(TEXT("A fresh tap adds exactly one segment"),FMath::IsNearlyEqual(Clock.Presses,1.5f,KINDA_SMALL_NUMBER));
-	Clock.Advance(Config,false,true,false,.16f);
+	Clock.Advance(Config,EWindow::Grace,false,.36f);
 	TestFalse(TEXT("Longer airtime clears the attempt"),Clock.bAttemptActive);
-	for (int32 I=0; I<5; ++I) { TestFalse(TEXT("Five quick taps cannot start"),Clock.Advance(Config,true,false,true,.1f)); }
-	TestTrue(TEXT("Sixth tap starts once supported"),Clock.Advance(Config,true,false,true,.05f));
-	Clock.Advance(Config,false,false,true,0);
+	for (int32 I=0; I<5; ++I) { TestFalse(TEXT("Five quick taps cannot start"),Clock.Advance(Config,EWindow::Supported,true,.1f)); }
+	TestTrue(TEXT("Sixth tap starts once supported"),Clock.Advance(Config,EWindow::Supported,true,.05f));
+	Clock.Advance(Config,EWindow::Blocked,true,0);
 	TestTrue(TEXT("Loss of permission clears all points immediately"),!Clock.bAttemptActive && Clock.Presses == 0);
 	Clock.Finish(Config); TestEqual(TEXT("Execution end starts configured cooldown"),Clock.Cooldown,3.f);
-	TestFalse(TEXT("Press during cooldown cannot start"),Clock.Advance(Config,true,false,true,2.9f));
+	TestFalse(TEXT("Press during cooldown cannot start"),Clock.Advance(Config,EWindow::Supported,true,2.9f));
 	TestEqual(TEXT("No banked presses in cooldown"),Clock.Presses,0.f);
-	Clock.Advance(Config,true,false,true,.2f); TestEqual(TEXT("New edge after cooldown is counted"),Clock.Presses,1.f);
+	Clock.Advance(Config,EWindow::Supported,true,.2f); TestEqual(TEXT("New edge after cooldown is counted"),Clock.Presses,1.f);
 	Config.DriveExitTilt = Config.DriveEnterTilt; TestFalse(TEXT("Invalid hysteresis rejected"),Config.Validate(Error));
 	Config = {}; Config.PressDecayDelay = std::numeric_limits<float>::quiet_NaN(); TestFalse(TEXT("NaN config rejected"),Config.Validate(Error));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALRecoveryLandingTest,"HAL.FutureCreation.Recovery.BufferedLandingAndSlide",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FHALRecoveryLandingTest::RunTest(const FString& Parameters)
+{
+	using EWindow = EVehicleRecoveryWindow;
+	FVehicleRecoveryConfig Rules;
+	FVehicleStabilityObservation S;
+	S.bValid = true; S.Up = FVector::RightVector;
+	S.Velocity = FVector(900,0,-1500);
+	const auto Gate = [&]() { return HALVehicleRecovery::EvaluateWindow(Rules,S,FVector::UpVector).Window; };
+	TestTrue(TEXT("Fast vertical descent is independent of slide speed"),Gate()==EWindow::Buffer);
+	TestFalse(TEXT("No forecast cannot grant input"),HALVehicleRecovery::EvaluateWindow(Rules,S).CanPress());
+	TestFalse(TEXT("Steep forecast cannot grant input"),HALVehicleRecovery::EvaluateWindow(Rules,S,FVector::RightVector).CanPress());
+	S.Velocity.Z = 50;
+	TestTrue(TEXT("No precharge on ascent"),Gate()==EWindow::Grace);
+	S.Velocity.Z = -1500;
+	FVehicleRecoveryClock Clock;
+	for (int32 I=0; I<Rules.RequiredPresses; ++I)
+	{ TestFalse(TEXT("A tap in flight cannot start a flip"),Clock.Advance(Rules,Gate(),true,.04f)); }
+	TestEqual(TEXT("All six rewards banked"),Clock.Presses,6.f);
+	S.bNearGround = true; S.SupportGap = 20;
+	TestFalse(TEXT("The drive trace cannot arm an early flip"),Clock.Advance(Rules,Gate(),false,.1f));
+	S.Velocity = FVector(500,0,-20);
+	TestTrue(TEXT("Descent within drive reach but above support is still buffered"),Gate()==EWindow::Buffer);
+	S.SupportGap = 1; S.Velocity.Z = -120;
+	TestTrue(TEXT("Fast approach still waits"),Gate()==EWindow::Buffer);
+	S.Velocity.Z = 0; S.Velocity.X = 900;
+	TestTrue(TEXT("A fast slide accepts input but delays execution"),Gate()==EWindow::Buffer);
+	S.Velocity.X = 1201;
+	TestTrue(TEXT("Excessive slide stops input"),Gate()==EWindow::Grace);
+	S.Velocity.X = 550; S.AngularVelocity = FVector(7,0,0);
+	TestTrue(TEXT("High spin cannot earn taps"),Gate()==EWindow::Grace);
+	S.AngularVelocity = FVector(4,0,0);
+	TestTrue(TEXT("Tumbling can earn taps but must slow before a flip"),Gate()==EWindow::Buffer);
+	S.AngularVelocity = FVector(0,0,4);
+	TestTrue(TEXT("Yaw alone does not block a sliding flip"),Gate()==EWindow::Supported);
+	TestFalse(TEXT("First contact does not inherit dwell from the air"),Clock.Advance(Rules,Gate(),false,.1f));
+	TestFalse(TEXT("Insufficient ground dwell"),Clock.Advance(Rules,Gate(),false,.05f));
+	S.Velocity.Z = 180;
+	TestFalse(TEXT("Brief bounce cannot execute"),Clock.Advance(Rules,Gate(),false,.2f));
+	S.Velocity.Z = 0;
+	TestFalse(TEXT("Recontact restarts dwell"),Clock.Advance(Rules,Gate(),false,.05f));
+	TestTrue(TEXT("Full ring starts on stable ground without a seventh press"),Clock.Advance(Rules,Gate(),false,.08f));
+
+	Clock.ResetAttempt();
+	for (int32 I=0; I<Rules.RequiredPresses; ++I) { Clock.Advance(Rules,EWindow::Buffer,true,0); }
+	Clock.Advance(Rules,EWindow::Buffer,false,.8f);
+	TestEqual(TEXT("A full ring has its own wait time"),Clock.Presses,6.f);
+	Clock.Advance(Rules,EWindow::Buffer,false,.45f);
+	TestTrue(TEXT("Full input eventually drains"),FMath::IsNearlyEqual(Clock.Presses,5.5f));
+	S.Up = FVector::UpVector;
+	Clock.Advance(Rules,Gate(),true,.05f);
+	TestTrue(TEXT("Natural righting clears credit without cooldown"),!Clock.bAttemptActive && Clock.Presses==0 && Clock.Cooldown==0);
+	FString Error;
+	const FString Signature = Rules.SignatureKey();
+	Rules.InputLeadSeconds = .2f;
+	TestTrue(TEXT("Landing rules affect the network signature"),Signature!=Rules.SignatureKey());
+	Rules.MaximumInputLinearSpeed = Rules.MaximumLinearSpeed-1;
+	TestFalse(TEXT("Reject incompatible speed windows"),Rules.Validate(Error));
 	return true;
 }
 

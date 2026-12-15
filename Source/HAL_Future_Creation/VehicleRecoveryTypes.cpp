@@ -7,7 +7,9 @@ bool FVehicleRecoveryConfig::Validate(FString& Error) const
 		|| DriveEnterTilt >= DriveExitTilt || !In(DriveStableSeconds,0,1) || !In(SupportDistance,0,100)
 		|| !In(MinimumRecoveryTilt,1,180) || MinimumRecoveryTilt <= SuccessTilt || !In(FlippedSeconds,0,10)
 		|| !In(MaximumLinearSpeed,1,1000) || !In(MaximumAngularSpeed,1,360) || !In(SuccessAngularSpeed,1,360)
-		|| RequiredPresses < 1 || RequiredPresses > 16 || !In(PressDecayDelay,0,5)
+		|| !In(MaximumSupportGap,0,30) || !In(MaximumSupportNormalSpeed,1,500) || !In(InputLeadSeconds,0,1)
+		|| !In(MaximumInputLinearSpeed,MaximumLinearSpeed,5000) || !In(MaximumInputAngularSpeed,MaximumAngularSpeed,1080)
+		|| !In(FullBufferSeconds,0,5) || RequiredPresses < 1 || RequiredPresses > 16 || !In(PressDecayDelay,0,5)
 		|| !In(SecondsPerLostPress,.1f,5) || !In(SupportGraceSeconds,0,.5f)
 		|| !In(MaximumExecutionSeconds,.1f,5) || !In(CooldownSeconds,0,30)
 		|| (MinimumInterruptTier != EHALImpactTier::Medium && MinimumInterruptTier != EHALImpactTier::Heavy)
@@ -20,10 +22,11 @@ bool FVehicleRecoveryConfig::Validate(FString& Error) const
 
 FString FVehicleRecoveryConfig::SignatureKey() const
 {
-	FString Key = FString::Printf(TEXT(":RecoveryTapsV3:%d:%d:%d"), bEnabled, int32(MinimumInterruptTier), RequiredPresses);
+	FString Key = FString::Printf(TEXT(":RecoveryTapsV4:%d:%d:%d"), bEnabled, int32(MinimumInterruptTier), RequiredPresses);
 	for (float V : {MaximumGroundSlope, DriveEnterTilt, DriveExitTilt, DriveStableSeconds, SupportDistance,
 		MinimumRecoveryTilt, FlippedSeconds, MaximumLinearSpeed, MaximumAngularSpeed, SuccessAngularSpeed,
-		SupportGraceSeconds, PressDecayDelay, SecondsPerLostPress, MaximumExecutionSeconds,
+		MaximumSupportGap, MaximumSupportNormalSpeed, InputLeadSeconds, MaximumInputLinearSpeed, MaximumInputAngularSpeed,
+		FullBufferSeconds, SupportGraceSeconds, PressDecayDelay, SecondsPerLostPress, MaximumExecutionSeconds,
 		CooldownSeconds, SuccessTilt, AngularPositionGain, AngularDampingGain, MaximumAngularAcceleration, MaximumRecoveryAngularSpeed, LiftBrakingAcceleration})
 	{ Key += FString::Printf(TEXT(":%.9g"), V); }
 	return Key;
@@ -58,6 +61,41 @@ FName FVehicleRecoveryConfig::EligibilityBlockReason(bool bNear, const FVector& 
 	return NAME_None;
 }
 
+FVehicleRecoveryGate HALVehicleRecovery::EvaluateWindow(const FVehicleRecoveryConfig& Config,
+	const FVehicleStabilityObservation& Sample, const FVector& PredictedNormal)
+{
+	using EWindow = EVehicleRecoveryWindow;
+	if (!Config.bEnabled) { return {EWindow::Blocked, TEXT("Disabled")}; }
+	if (!Sample.bValid || Sample.Up.ContainsNaN() || !Sample.Up.IsNormalized() || Sample.Velocity.ContainsNaN()
+		|| Sample.AngularVelocity.ContainsNaN() || !FMath::IsFinite(Sample.SupportGap))
+	{ return {EWindow::Blocked, TEXT("InvalidPose")}; }
+
+	const bool bNear = Config.GroundIsValid(Sample.bNearGround, Sample.GroundNormal);
+	const bool bLanding = !Sample.bNearGround && Config.InputLeadSeconds > 0 && Sample.Velocity.Z < 0
+		&& Config.GroundIsValid(true, PredictedNormal);
+	const FVector Normal = bNear ? Sample.GroundNormal : bLanding ? PredictedNormal : FVector::UpVector;
+	// A naturally recovered car cancels banked taps even during a bounce.
+	const FName PoseBlock = Config.EligibilityBlockReason(true, Sample.Up, Normal, 0, 0);
+	if (!PoseBlock.IsNone()) { return {EWindow::Blocked, PoseBlock}; }
+	if (!bNear && !bLanding)
+	{ return {EWindow::Grace, Sample.bNearGround ? FName(TEXT("SteepGround")) : FName(TEXT("NoGround"))}; }
+
+	const float Horizontal = Sample.Velocity.Size2D();
+	if (Horizontal > Config.MaximumInputLinearSpeed) { return {EWindow::Grace, TEXT("LinearSpeed")}; }
+	if (Sample.AngularVelocity.Size() > FMath::DegreesToRadians(Config.MaximumInputAngularSpeed))
+	{ return {EWindow::Grace, TEXT("AngularSpeed")}; }
+	if (!bNear) { return {EWindow::Buffer, TEXT("ApproachingGround")}; }
+	const double NormalSpeed = FVector::DotProduct(Sample.Velocity, Normal);
+	if (Sample.SupportGap > Config.MaximumSupportGap || FMath::Abs(NormalSpeed) > Config.MaximumSupportNormalSpeed)
+	{
+		return NormalSpeed < 0 ? FVehicleRecoveryGate{EWindow::Buffer, TEXT("ApproachingGround")}
+			: FVehicleRecoveryGate{EWindow::Grace, TEXT("Bouncing")};
+	}
+	const float Tumble = FVector::VectorPlaneProject(Sample.AngularVelocity, Normal).Size();
+	const FName Block = Config.EligibilityBlockReason(true, Sample.Up, Normal, Horizontal, Tumble);
+	return {Block.IsNone() ? EWindow::Supported : EWindow::Buffer, Block};
+}
+
 bool FVehicleRecoveryPhysicsState::IsValid() const
 {
 	return (!bActive || Sequence != 0) && !TargetUp.ContainsNaN() && TargetUp.IsNormalized()
@@ -79,28 +117,33 @@ void FVehicleRecoveryPhysicsState::Serialize(FArchive& Ar)
 void FVehicleRecoveryClock::ResetAttempt()
 {
 	bAttemptActive = false;
+	bWasSupported = false;
 	Flipped = Presses = IdleSeconds = UnsupportedSeconds = 0;
 }
 
-bool FVehicleRecoveryClock::Advance(const FVehicleRecoveryConfig& Config, bool bEligible, bool bBriefSupportLoss,
+bool FVehicleRecoveryClock::Advance(const FVehicleRecoveryConfig& Config, EVehicleRecoveryWindow Window,
 	bool bPressed, float DeltaTime)
 {
 	if (!FMath::IsFinite(DeltaTime) || DeltaTime < 0) { return false; }
 	Cooldown = FMath::Max(0.f, Cooldown-DeltaTime);
 	if (Cooldown > 0) { return false; }
-	if (!bEligible)
+	if (Window == EVehicleRecoveryWindow::Blocked) { ResetAttempt(); return false; }
+	const bool bSupported = Window == EVehicleRecoveryWindow::Supported;
+	// Time in flight, a lost contact and a single sample after a hitch never count as stable support.
+	Flipped = bSupported && bWasSupported && DeltaTime <= .1f + KINDA_SMALL_NUMBER
+		? FMath::Min(Config.FlippedSeconds, Flipped + DeltaTime) : 0.f;
+	bWasSupported = bSupported;
+	if (Window == EVehicleRecoveryWindow::Grace)
 	{
 		UnsupportedSeconds += DeltaTime;
-		if (!bBriefSupportLoss || UnsupportedSeconds > Config.SupportGraceSeconds + KINDA_SMALL_NUMBER) { ResetAttempt(); }
+		if (UnsupportedSeconds > Config.SupportGraceSeconds + KINDA_SMALL_NUMBER) { ResetAttempt(); }
 		return false;
 	}
 	if (bAttemptActive && UnsupportedSeconds == 0)
 	{
-		// A single observation after a GT hitch cannot establish sustained support.
-		if (DeltaTime <= .1f + KINDA_SMALL_NUMBER) { Flipped = FMath::Min(Config.FlippedSeconds, Flipped + DeltaTime); }
-		const float OldIdle = IdleSeconds;
+		const float Delay = Presses >= Config.RequiredPresses ? Config.FullBufferSeconds : Config.PressDecayDelay;
 		IdleSeconds += DeltaTime;
-		const float DecayTime = FMath::Clamp(IdleSeconds - Config.PressDecayDelay, 0.f, IdleSeconds - OldIdle);
+		const float DecayTime = FMath::Clamp(IdleSeconds - Delay, 0.f, DeltaTime);
 		Presses = FMath::Max(0.f, Presses - DecayTime / Config.SecondsPerLostPress);
 	}
 	bAttemptActive = true;
@@ -110,7 +153,7 @@ bool FVehicleRecoveryClock::Advance(const FVehicleRecoveryConfig& Config, bool b
 		Presses = FMath::Min(float(Config.RequiredPresses), Presses + 1);
 		IdleSeconds = 0;
 	}
-	return Flipped + KINDA_SMALL_NUMBER >= Config.FlippedSeconds && Presses + KINDA_SMALL_NUMBER >= Config.RequiredPresses;
+	return bSupported && Flipped + KINDA_SMALL_NUMBER >= Config.FlippedSeconds && Presses + KINDA_SMALL_NUMBER >= Config.RequiredPresses;
 }
 
 FVector HALVehicleRecovery::AngularAcceleration(const FVehicleRecoveryConfig& Config, const FVehicleRecoveryPhysicsState& State,

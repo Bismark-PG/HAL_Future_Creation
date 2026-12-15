@@ -91,6 +91,8 @@ public:
 	/** Authority gameplay query: last physics-consumed driving demand after control permission gates. */
 	FVehicleInputCmd GetAcceptedDrivingInput() const;
 	FVehicleStabilityObservation GetStabilityObservation() const;
+	/** Game-thread prediction for the tap prompt only. Cannot establish physics support. */
+	FVector PredictRecoveryLanding(const FVehicleStabilityObservation& Sample) const;
 	FVehicleContactObservation GetContactObservation() const;
 	bool IsBounceBackActive() const;
 	bool QueueRecovery(const FVehicleRecoveryPhysicsState& Value);
@@ -150,8 +152,9 @@ private:
 	bool RequestMovementRewind(Chaos::FPBDRigidsSolver* Solver, int32 LocalFrame, int32 RequestedLocalFrame, bool bRequireCheckpoint = false);
 	void SimulateVehicleStep(const FVehicleNetInputData& StepInput, float DeltaTime);
 	void ConsumeNonHistoryImpacts_Internal(int32 PhysicsFrame);
-	bool UpdateGroundContact(const FVector& BodyLocation, FVector& OutGroundNormal) const;
-	bool UpdateRecoverySupport(const FVector& BodyLocation, FVector& OutGroundNormal) const;
+	float ProjectedBodyHalfHeight() const;
+	bool UpdateGroundContact(const FVector& BodyLocation, FVector& OutGroundNormal, float* OutGap = nullptr) const;
+	bool UpdateRecoverySupport(const FVector& BodyLocation, FVector& OutGroundNormal, float* OutGap = nullptr) const;
 	FVehicleRecoveryConfig RecoveryRules;
 	FVector LocalBodyCenter = FVector::ZeroVector, LocalBodyExtent = FVector::ZeroVector;
 	FQuat GroundProbeRotation = FQuat::Identity; // Physics-owned, from the Internal body.

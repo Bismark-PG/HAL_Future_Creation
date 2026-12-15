@@ -69,8 +69,9 @@ void UVehicleRecoveryComponent::PressRecovery()
 	// The owner may already see a valid overturned pose before its first status packet arrives.
 	const auto* Movement = Pawn->FindComponentByClass<UArcadeVehicleMovementComponent>();
 	const auto Sample = Movement ? Movement->GetStabilityObservation() : FVehicleStabilityObservation();
-	const bool bPredict = Status.Phase == EVehicleRecoveryPhase::Eligible || Status.Phase == EVehicleRecoveryPhase::Holding ||
-		(Sample.bValid && Rules.IsEligible(Sample.bNearGround,Sample.Up,Sample.GroundNormal,Sample.Speed,Sample.AngularSpeed));
+	const bool bPredict = Movement && !UHALAbilitySystemComponent::IsActorStunned(Pawn)
+		&& !UHALHookComponent::BlocksActionsOn(Pawn)
+		&& HALVehicleRecovery::EvaluateWindow(Rules,Sample,Movement->PredictRecoveryLanding(Sample)).CanPress();
 	if (int32(Status.AcknowledgedPress - LocalPressId) > 0) { LocalPressId = Status.AcknowledgedPress; }
 	++LocalPressId;
 	if (bPredict)
@@ -230,7 +231,7 @@ void UVehicleRecoveryComponent::EvaluateRecovery(bool bPressed)
 	if (!bPermitted)
 	{
 		if (IsExecuting()) { Finish(TEXT("InvalidOwnerOrPhysics")); }
-		else { Clock.Advance(Rules,false,false,false,Delta); Status.HoldProgress = 0;
+		else { Clock.Advance(Rules,EVehicleRecoveryWindow::Blocked,false,Delta); Status.HoldProgress = 0;
 			Status.CooldownRemaining = Clock.Cooldown; Status.Phase = Clock.Cooldown > 0 ? EVehicleRecoveryPhase::Cooldown : EVehicleRecoveryPhase::Idle;
 			Status.BlockReason = bDefeated ? FName(TEXT("ZeroHP")) : bStunned ? FName(TEXT("Stunned")) : FName(TEXT("OwnerOrPhysics"));
 			LogTransition(Before,PreviousBlockReason); }
@@ -248,12 +249,12 @@ void UVehicleRecoveryComponent::EvaluateRecovery(bool bPressed)
 		if (!Sample.Recovery.bActive) { Finish(TEXT("Timeout")); }
 		return;
 	}
-	Status.BlockReason = Rules.EligibilityBlockReason(Sample.bNearGround,Sample.Up,Sample.GroundNormal,Sample.Speed,Sample.AngularSpeed);
-	const bool bEligible = Status.BlockReason.IsNone();
-	const bool bBriefSupportLoss = Status.BlockReason == TEXT("NoGround") && Sample.Speed <= Rules.MaximumLinearSpeed
-		&& Sample.AngularSpeed <= FMath::DegreesToRadians(Rules.MaximumAngularSpeed);
+	// The prediction only opens input. The clock rechecks actual support on every tap and timer update.
+	const auto Gate = HALVehicleRecovery::EvaluateWindow(Rules,Sample,Movement->PredictRecoveryLanding(Sample));
+	Status.BlockReason = Gate.Reason;
+	const bool bSupported = Gate.Window == EVehicleRecoveryWindow::Supported;
 	const float PreviousPresses=Clock.Presses;
-	const bool bStart = Clock.Advance(Rules,bEligible,bBriefSupportLoss,bPressed,Delta);
+	const bool bStart = Clock.Advance(Rules,Gate.Window,bPressed,Delta);
 	Status.CooldownRemaining = Clock.Cooldown;
 	if (bPressed && (bStart || Clock.Presses>PreviousPresses)) { HALSound::Broadcast(GetOwner(),EHALMatchSound::RecoveryTap,GetOwner()->GetActorLocation(),.68f+.32f*FMath::Clamp(Clock.Presses/Rules.RequiredPresses,0.f,1.f),Cast<APawn>(GetOwner())); }
 	Status.HoldProgress = Clock.Presses / Rules.RequiredPresses;
@@ -261,8 +262,8 @@ void UVehicleRecoveryComponent::EvaluateRecovery(bool bPressed)
 		: Clock.Presses > 0 ? EVehicleRecoveryPhase::Holding
 		: Clock.bAttemptActive ? EVehicleRecoveryPhase::Eligible : EVehicleRecoveryPhase::Idle;
 	if (Clock.Cooldown > 0) { Status.BlockReason = TEXT("Cooldown"); }
-	else if (bEligible && Delta > .1f) { Status.BlockReason = TEXT("FrameGap"); }
-	else if (bEligible && Clock.Flipped+KINDA_SMALL_NUMBER < Rules.FlippedSeconds) { Status.BlockReason = TEXT("Stabilizing"); }
+	else if (bSupported && Delta > .1f) { Status.BlockReason = TEXT("FrameGap"); }
+	else if (bSupported && Clock.Flipped+KINDA_SMALL_NUMBER < Rules.FlippedSeconds) { Status.BlockReason = TEXT("Stabilizing"); }
 	if (bStart && !Start(Sample)) { Clock.ResetAttempt(); Status.HoldProgress = 0; Status.Phase = EVehicleRecoveryPhase::Idle; Status.LastOutcome = TEXT("ActionRejected"); }
 	if (Status.Phase != Before) { GetOwner()->ForceNetUpdate(); }
 	LogTransition(Before,PreviousBlockReason);

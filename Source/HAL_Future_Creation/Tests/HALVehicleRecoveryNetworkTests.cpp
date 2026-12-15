@@ -1,6 +1,7 @@
 #if WITH_DEV_AUTOMATION_TESTS && !UE_BUILD_SHIPPING
 #include "Misc/AutomationTest.h"
 #include "../VehicleRecoveryComponent.h"
+#include "../VehicleStabilityRules.h"
 #include "../ArcadeVehicleMovementComponent.h"
 #include "../HALImpactReceiverComponent.h"
 #include "../HALAbilitySystemComponent.h"
@@ -33,7 +34,9 @@ namespace
 		bool bPrepared=false, bFloorPrepared=false, bSignalled=false, bSawOwnHold=false, bSawOwnExecution=false, bSawOtherExecution=false;
 		int32 PressCount=0;
 		double NextPress=0, ExecutionStart=-1, ExecutionSeconds=-1;
-		bool bReleased=true, bPhotographed=false;
+		bool bReleased=true, bCheckedRing=false;
+		const bool bLanding = FParse::Param(FCommandLine::Get(),TEXT("HALRecoveryLanding"));
+		bool bFilledInAir[2] = {}, bStartedSupported[2] = {};
 		FKey PressedKey;
 	public:
 		explicit FRecoveryLiveTest(FAutomationTestBase* InTest):Test(InTest){}
@@ -96,8 +99,9 @@ namespace
 							for (const FVector& Vertex : Convex.VertexData)
 							{ Lowest=FMath::Min(Lowest,Pose.RotateVector(Convex.GetTransform().TransformPosition(Vertex)*Body->GetComponentScale()).Z); }
 						}
-						Body->SetWorldLocationAndRotation(FVector(bClientCar ? 1000:-1000,0,10000.5-Lowest),Pose,false,nullptr,ETeleportType::TeleportPhysics);
-						Body->SetPhysicsLinearVelocity(FVector(260,0,0)); Body->SetPhysicsAngularVelocityInRadians(FVector::ZeroVector);
+						const double Drop = bLanding ? -.5 * HALVehicleStability::GetVehicleGravityZ(Body) * .52 * .52 : 0.;
+						Body->SetWorldLocationAndRotation(FVector(bClientCar ? 1000:-1000,0,10000.5-Lowest+Drop),Pose,false,nullptr,ETeleportType::TeleportPhysics);
+						Body->SetPhysicsLinearVelocity(FVector(bLanding ? 420 : 260,0,0)); Body->SetPhysicsAngularVelocityInRadians(FVector::ZeroVector);
 						Pawn->ForceNetUpdate();
 					}
 				}
@@ -108,9 +112,10 @@ namespace
 			const auto OtherStatus=Other->FindComponentByClass<UVehicleRecoveryComponent>()->GetStatus();
 			const double Now=World->GetTimeSeconds();
 			const bool bCapture=FParse::Param(FCommandLine::Get(),TEXT("HALRecoveryCapture"));
+			const bool bMapped=bCapture || FParse::Param(FCommandLine::Get(),TEXT("HALRecoveryMapped"));
 			auto Button=[&](bool Down)
 			{
-				if (bCapture)
+				if (bMapped)
 				{
 					const auto User=PC->GetLocalPlayer()->GetSlateUser();
 					if (Down) { PressedKey=Host || PressCount<2 ? EKeys::R : EKeys::Gamepad_Special_Left; }
@@ -125,7 +130,7 @@ namespace
 			if (bPrompt && !PressCount)
 			{
 				Own->SetSelfRightHeld(false);
-				if (bCapture)
+				if (bMapped)
 				{
 					// Each offscreen game receives the same focus events as a player's active viewport.
 					auto& Slate=FSlateApplication::Get();
@@ -141,13 +146,13 @@ namespace
 					UE_LOG(LogTemp,Display,TEXT("HAL Recovery first tap: Host=%d Ground=%d UpZ=%.3f SpeedCmPerSec=%.1f Block=%s"),
 						Host,Sample.bNearGround,Sample.Up.Z,Sample.Speed,*OwnStatus.BlockReason.ToString());
 				}
-				Button(true); bReleased=false; ++PressCount; NextPress=Now+.12;
-				if (bCapture && !Host && PressCount==2)
+				Button(true); bReleased=false; ++PressCount; NextPress=Now+(bLanding ? .025 : .12);
+				if (bMapped && !Host && PressCount==2)
 				{
 					const auto* Hints=PC->GetLocalPlayer()->GetSubsystem<UHALInputHintSubsystem>();
 					Test->TestTrue(TEXT("Client uses keyboard for the first two taps before switching to View"),Hints && Hints->GetCurrentInputDevice()==EHALInputHintDevice::KeyboardMouse);
 				}
-				if (!bCapture)
+				if (!bMapped)
 				{
 					Own->SetSelfRightHeld(true); // A duplicate down cannot earn a point.
 					if (PressCount==4)
@@ -157,7 +162,7 @@ namespace
 					}
 				}
 			}
-			if (bCapture && !bPhotographed && PressCount==3 && Recovery->GetDisplayProgress()>.48f)
+			if (bMapped && !bCheckedRing && PressCount==3 && Recovery->GetDisplayProgress()>.48f)
 			{
 				TArray<UUserWidget*> Prompts;
 				UWidgetBlueprintLibrary::GetAllWidgetsOfClass(World,Prompts,UHALRecoveryPromptWidget::StaticClass(),true);
@@ -165,8 +170,24 @@ namespace
 				const auto* Hints=PC->GetLocalPlayer()->GetSubsystem<UHALInputHintSubsystem>();
 				Test->TestTrue(TEXT("Ring uses the device that sent the mapped action"),Hints && Hints->GetCurrentInputDevice()==
 					(Host ? EHALInputHintDevice::KeyboardMouse : EHALInputHintDevice::Gamepad));
-				FScreenshotRequest::RequestScreenshot(Host ? TEXT("RecoveryTap_Keyboard.png") : TEXT("RecoveryTap_View.png"),true,false);
-				bPhotographed=true;
+				// Synchronous GPU readback can consume the entire pre-landing window. The mapped
+				// timing fixture checks the live widget and user input without stalling either game.
+				if (bCapture) { FScreenshotRequest::RequestScreenshot(Host ? TEXT("RecoveryTap_Keyboard.png") : TEXT("RecoveryTap_View.png"),true,false); }
+				bCheckedRing=true;
+			}
+			if (Host && bLanding)
+			{
+				int32 Seat = 0;
+				for (const auto& State : {OwnStatus,OtherStatus})
+				{
+					bFilledInAir[Seat] |= State.Phase==EVehicleRecoveryPhase::Holding && !State.bNearGround && State.HoldProgress>=1.f;
+					if (State.Phase==EVehicleRecoveryPhase::Executing && !bStartedSupported[Seat])
+					{
+						Test->TestTrue(TEXT("Automatic start requires ground support"),State.bNearGround);
+						bStartedSupported[Seat] = true;
+					}
+					++Seat;
+				}
 			}
 			bSawOwnHold |= OwnStatus.Phase==EVehicleRecoveryPhase::Holding;
 			bSawOwnExecution |= OwnStatus.Phase==EVehicleRecoveryPhase::Executing;
@@ -177,7 +198,13 @@ namespace
 			Test->TestTrue(TEXT("Server-confirmed taps and both execution phases observed"),bSawOwnHold && bSawOwnExecution && bSawOtherExecution);
 			Test->TestTrue(TEXT("Both accepted starts and stops have sequence 2"),OwnStatus.Sequence==2 && OtherStatus.Sequence==2);
 			Test->TestEqual(TEXT("Exactly six distinct presses"),PressCount,6);
-			if (bCapture) { Test->TestTrue(TEXT("Captured the actual mapped key and partial ring"),bPhotographed); }
+			if (Host && bLanding)
+			{
+				Test->TestTrue(TEXT("Authority observed both rings full before landing"),bFilledInAir[0] && bFilledInAir[1]);
+				Test->TestTrue(TEXT("Both owners started after landing"),bStartedSupported[0] && bStartedSupported[1]);
+				UE_LOG(LogTemp,Display,TEXT("HAL Recovery landing: HostAirFull=%d ClientAirFull=%d"),bFilledInAir[0],bFilledInAir[1]);
+			}
+			if (bMapped) { Test->TestTrue(TEXT("Checked the actual mapped key and partial ring"),bCheckedRing); }
 			Test->TestTrue(TEXT("Both simulated roots finish upright"),Own->GetActorUpVector().Z>.9 && Other->GetActorUpVector().Z>.9);
 			const int32 Resim=Own->FindComponentByClass<UArcadeVehicleMovementComponent>()->GetResimulationRunCount();
 			if (!Host) { Test->TestTrue(TEXT("Real autonomous resimulation observed"),Resim>0); }
