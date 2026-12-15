@@ -290,11 +290,29 @@ bool FHALPickupSupplyMapTest::RunTest(const FString&)
 	}
 	TestTrue(TEXT("Some drops cross the arena"),bFarLanding);
 
-	// The shipped pickup test map is such a copy.
+	// Near-player drops land around the car every time, never on it, and still come from the fixed side.
+	Extra.Last().bDropNearPlayers=true; Extra.Last().NearPlayersRadius=1200.f;
+	const TArray<FVector> Car={FVector(1000,500,60)};
+	for (int32 Seed=0;Seed<40;++Seed)
+	{
+		FHALPickupSupplyTestAccess::Seed(F.Supply,Seed);
+		FVector Ground,Launch;
+		if (!TestTrue(TEXT("Near-player drops find a spot"),FHALPickupSupplyTestAccess::Choose(F.Supply,Car,Ground,Launch))) { break; }
+		const double Gap=FVector::Dist2D(Ground,Car[0]);
+		TestTrue(TEXT("Lands within the radius of the car"),Gap<=Extra.Last().NearPlayersRadius+1.);
+		TestTrue(TEXT("But never on the car"),Gap>=F.Config->MinVehicleDistance-1.);
+		TestTrue(TEXT("Near drops keep the fixed side"),FMath::Abs(FMath::RadiansToDegrees(FMath::Atan2(Launch.Y,Launch.X)))<=F.Config->LaunchSpread+.1);
+	}
+	FVector Anywhere,From;
+	TestTrue(TEXT("With nobody on the floor drops fall back to the whole arena"),FHALPickupSupplyTestAccess::Choose(F.Supply,{},Anywhere,From));
+
+	// The shipped pickup test map is such a copy, and drops around the car.
 	const auto* Test=Saved.FindByPredicate([](const FHALPickupExtraMap& Each)
 	{ return Each.Map.ToSoftObjectPath().GetLongPackageName()==TEXT("/Game/Maps/PickupTest/PickupTest"); });
 	TestTrue(TEXT("PickupTest borrows a registered arena"),Test && F.PreviousArenas.ContainsByPredicate([Test](const FHALMatchBallArena& Each)
 	{ return Each.IsValid() && Each.MatchMap.ToSoftObjectPath()==Test->ArenaOf.ToSoftObjectPath(); }));
+	TestTrue(TEXT("PickupTest drops near the car, well clear of it"),Test && Test->bDropNearPlayers
+		&& Test->NearPlayersRadius>F.Config->MinVehicleDistance*1.5f);
 	return true;
 }
 #endif

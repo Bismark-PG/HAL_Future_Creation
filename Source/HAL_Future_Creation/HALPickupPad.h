@@ -71,6 +71,12 @@ struct HAL_FUTURE_CREATION_API FHALPickupExtraMap
 	/** World direction of that side from the arena's middle: 0 = +X, the top of the match camera's view; 90 = +Y, its right.
 	 * The supply's LaunchSpread still turns each throw either way from here. */
 	UPROPERTY(EditAnywhere, Category="Pickup Supply", meta=(EditCondition="bFixedEntrySide", ClampMin="-180", ClampMax="180", Units="deg")) float EntrySideYaw = 0.f;
+	/** Land every drop around a player instead of anywhere on the floor, so a test map always drops within reach.
+	 * Crowd weighting still picks between players; with no player on the floor drops fall back to the whole area. */
+	UPROPERTY(EditAnywhere, Category="Pickup Supply") bool bDropNearPlayers = false;
+	/** How far from a player those drops may land. They still keep the supply's MinVehicleDistance from every car,
+	 * so this should be well above it. */
+	UPROPERTY(EditAnywhere, Category="Pickup Supply", meta=(EditCondition="bDropNearPlayers", ClampMin="100", ClampMax="20000", Units="cm")) float NearPlayersRadius = 1500.f;
 };
 
 UCLASS(Config=Game, DefaultConfig, meta=(DisplayName="HAL Pickup Supply"))

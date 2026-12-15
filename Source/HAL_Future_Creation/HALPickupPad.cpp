@@ -235,14 +235,19 @@ bool UHALPickupSupply::ChooseLanding(TConstArrayView<FVector> Players, FVector& 
 	FArea Area;
 	if (!ResolveArea(Players,Area)) { return false; }
 	const double Reach=FMath::Max(0.,Area.Radius-(Area.bArena ? Settings->EdgeMargin : 0.));
+	const auto* Extra=FindExtraMap();
+	// A map can keep every drop around the players: spread evenly over the ring between the cars' keep-clear distance and its radius.
+	const bool bOnlyNearPlayers=Extra && Extra->bDropNearPlayers && !Players.IsEmpty();
+	const double Inner=Settings->MinVehicleDistance, Outer=bOnlyNearPlayers ? FMath::Max(double(Extra->NearPlayersRadius),Inner+1.) : 0.;
 	struct FSpot { FVector Ground; float Crowd; };
 	TArray<FSpot> Spots;
 	for (int32 Index=0;Index<Settings->CandidateCount;++Index)
 	{
 		// Odd tries look around a random player so a crowd far from the middle still gets candidates.
-		const bool bNearPlayer=Index%2==1 && !Players.IsEmpty();
+		const bool bNearPlayer=bOnlyNearPlayers || (Index%2==1 && !Players.IsEmpty());
 		const FVector Around=bNearPlayer ? Players[Random.RandHelper(Players.Num())] : Area.Center;
-		const double Distance=(bNearPlayer ? Settings->CrowdRadius : Reach)*FMath::Sqrt(Random.GetFraction());
+		const double Distance=bOnlyNearPlayers ? FMath::Sqrt(FMath::Lerp(Inner*Inner,Outer*Outer,double(Random.GetFraction())))
+			: (bNearPlayer ? Settings->CrowdRadius : Reach)*FMath::Sqrt(Random.GetFraction());
 		const double Angle=Random.FRandRange(0.f,float(UE_TWO_PI));
 		FVector Ground;
 		if (FindLanding(Area,Around+FVector(FMath::Cos(Angle),FMath::Sin(Angle),0.)*Distance,Players,Ground))
@@ -265,7 +270,6 @@ bool UHALPickupSupply::ChooseLanding(TConstArrayView<FVector> Players, FVector& 
 	OutGround=Spots[Chosen].Ground;
 	const FVector Center(Area.Center.X,Area.Center.Y,Area.FloorZ);
 	// The throw leaves from the side its landing spot is on, unless this map fixes the side.
-	const auto* Extra=FindExtraMap();
 	const FVector Side=Extra && Extra->bFixedEntrySide && FMath::IsFinite(Extra->EntrySideYaw)
 		? Center+FRotator(0.,Extra->EntrySideYaw,0.).Vector() : OutGround;
 	OutLaunch=LaunchPoint(Center,Area.Radius,Side,Settings->LaunchOutside,Settings->LaunchHeight,

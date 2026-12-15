@@ -14,6 +14,13 @@
 #include "GameFramework/Actor.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/App.h"
+#include "NiagaraComponent.h"
+#include "NiagaraRibbonRendererProperties.h"
+#include "NiagaraSpriteRendererProperties.h"
+#include "NiagaraSystem.h"
+#include "NiagaraSystemInstance.h"
+#include "NiagaraSystemInstanceController.h"
+#include "NiagaraEmitterInstance.h"
 
 namespace
 {
@@ -56,11 +63,30 @@ bool FHALPickupProjectionTest::RunTest(const FString& Parameters)
 	TestNotNull(TEXT("Healing hologram material is configured"),Settings->HealPanelMaterial.LoadSynchronous());
 	TestNotNull(TEXT("Healing collection ring material is configured"),Settings->HealGroundMaterial.LoadSynchronous());
 	TestNotNull(TEXT("Ground mesh is configured"),Settings->GroundMesh.LoadSynchronous());
+	if (UNiagaraSystem* TrailSystem = Settings->FlightTrail.LoadSynchronous(); TestNotNull(TEXT("Flight trail is configured"),TrailSystem))
+	{
+		TrailSystem->WaitForCompilationComplete();
+		// The trail is a single tapering band that follows the ball: no loose sparkles.
+		bool bBand = false, bSparkles = false;
+		for (const FNiagaraEmitterHandle& Handle : TrailSystem->GetEmitterHandles())
+		{
+			const FVersionedNiagaraEmitterData* Emitter = Handle.GetIsEnabled() ? Handle.GetEmitterData() : nullptr;
+			if (!Emitter) { continue; }
+			TestFalse(TEXT("Trail is left in the world, not dragged along"),Emitter->bLocalSpace);
+			for (const UNiagaraRendererProperties* Renderer : Emitter->GetRenderers())
+			{
+				bBand |= Renderer && Renderer->GetIsEnabled() && Renderer->IsA<UNiagaraRibbonRendererProperties>();
+				bSparkles |= Renderer && Renderer->GetIsEnabled() && Renderer->IsA<UNiagaraSpriteRendererProperties>();
+			}
+		}
+		TestTrue(TEXT("Trail has a tapering band"),bBand);
+		TestFalse(TEXT("Trail sheds no sparkles"),bSparkles);
+	}
 	for (const auto* Icon : {&Settings->HealIcon,&Settings->EnergyIcon,&Settings->GuardIcon,&Settings->BoostIcon})
 	{ TestNotNull(TEXT("Icon is configured"),Icon->LoadSynchronous()); }
 
 	const auto Options = UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(false)
-		.CreateNavigation(false).CreateAISystem(false).CreateFXSystem(false).ShouldSimulatePhysics(false).SetTransactional(false);
+		.CreateNavigation(false).CreateAISystem(false).CreateFXSystem(true).ShouldSimulatePhysics(false).SetTransactional(false);
 	UWorld* World = UWorld::CreateWorld(EWorldType::Game,false,NAME_None,nullptr,true,ERHIFeatureLevel::Num,&Options);
 	GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
 	World->InitializeActorsForPlay(FURL(),false); World->SetBegunPlay(true);
@@ -141,13 +167,52 @@ bool FHALPickupProjectionTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("Ball travels by the offset"),Drop->GetPanel()->GetComponentLocation().Equals(Rest+FVector(-900,0,1200),.01));
 		TestTrue(TEXT("Ring stays on the landing spot, wider"),Drop->GetGround()->GetRelativeLocation().Z < 10.
 			&& FMath::IsNearlyEqual(Drop->GetGround()->GetRelativeScale3D().X,Ring.X*1.5,1e-4));
+		// The trail rides with the ball in the pickup's colour, and outlives a rebuild of the ball.
+		const FNiagaraVariable TrailColor(FNiagaraTypeDefinition::GetColorDef(),TEXT("User.TrailColor"));
+		UNiagaraComponent* Trail = Drop->GetFlightTrail();
+		if (TestNotNull(TEXT("A drop in flight sheds a trail"),Trail))
+		{
+			TestTrue(TEXT("Trail is shedding"),(Trail->GetRequestedExecutionState()==ENiagaraExecutionState::Active));
+			TestTrue(TEXT("Trail leaves from the ball"),Trail->GetComponentLocation().Equals(Drop->GetPanel()->GetComponentLocation(),.01));
+			TestEqual(TEXT("Trail has the pickup's colour"),Trail->GetOverrideParameters().GetParameterValue<FLinearColor>(TrailColor),Settings->HealColor);
+			// The band really runs, not just sits in the asset: an emitter can be switched off at start-up without a word.
+			Trail->AdvanceSimulation(6,1.f/30.f);
+			int32 BandParticles = 0;
+			const FNiagaraSystemInstanceControllerConstPtr Controller = Trail->GetSystemInstanceController();
+			if (const FNiagaraSystemInstance* Instance = Controller.IsValid() ? Controller->GetSystemInstance_Unsafe() : nullptr)
+			{
+				for (const FNiagaraEmitterInstanceRef& Emitter : Instance->GetEmitters())
+				{
+					const FVersionedNiagaraEmitterData* Data = Emitter->IsDisabled() ? nullptr : Emitter->GetEmitterHandle().GetEmitterData();
+					if (!Data) { continue; }
+					for (const UNiagaraRendererProperties* Renderer : Data->GetRenderers())
+					{
+						if (Renderer && Renderer->IsA<UNiagaraRibbonRendererProperties>()) { BandParticles += Emitter->GetNumParticles(); }
+					}
+				}
+			}
+			TestTrue(TEXT("The band runs and has a length"),BandParticles >= 2);
+		}
 		Drop->SetKind(EKind::Energy);
 		TestTrue(TEXT("Rebuilding keeps the drop in the air"),Drop->GetPanel()->GetComponentLocation().Equals(Rest+FVector(-900,0,1200),.01));
+		if (Trail)
+		{
+			TestTrue(TEXT("Rebuilding keeps the same trail going"),Drop->GetFlightTrail()==Trail && (Trail->GetRequestedExecutionState()==ENiagaraExecutionState::Active));
+			TestEqual(TEXT("Trail takes the new colour"),Trail->GetOverrideParameters().GetParameterValue<FLinearColor>(TrailColor),Settings->EnergyColor);
+		}
+		Drop->SetIncoming(true,FVector(-300,0,400),1.2f);
+		if (Trail) { TestTrue(TEXT("Trail follows the ball"),Trail->GetComponentLocation().Equals(Drop->GetPanel()->GetComponentLocation(),.01)); }
 		Drop->SetIncoming(false);
 		TestTrue(TEXT("Landing settles ball and ring"),Drop->GetPanel()->GetComponentLocation().Equals(Rest,.01)
 			&& Drop->GetGround()->GetRelativeScale3D().Equals(Ring,1e-4) && !Drop->IsIncoming());
+		if (Trail) { TestFalse(TEXT("Landing stops the trail"),(Trail->GetRequestedExecutionState()==ENiagaraExecutionState::Active)); }
+		Drop->SetIncoming(true,FVector(-300,0,400),1.2f);
+		if (Trail) { TestTrue(TEXT("A stopped trail can start again"),(Trail->GetRequestedExecutionState()==ENiagaraExecutionState::Active)); }
+		Drop->SetProjectionShown(false);
+		if (Trail) { TestFalse(TEXT("A hidden drop sheds nothing"),(Trail->GetRequestedExecutionState()==ENiagaraExecutionState::Active)); }
 	}
 	Drop->UnregisterComponent();
+	TestNull(TEXT("Unregistering removes the trail"),Drop->GetFlightTrail());
 	// A thrown pickup carries its flight with it and keeps nothing on screen but the travelling ball and its landing ring.
 	auto* Thrown = World->SpawnActorDeferred<AHALVehiclePickup>(AHALVehiclePickup::StaticClass(),FTransform(FVector(0,0,500)));
 	TestFalse(TEXT("A bad throw is refused"),Thrown->BeginDelivery(FVector(NAN,0,0),2,1000));
@@ -159,6 +224,8 @@ bool FHALPickupProjectionTest::RunTest(const FString& Parameters)
 	{
 		TestTrue(TEXT("Landing spot is marked while it flies"),Thrown->GetProjection()->IsIncoming() && Thrown->GetProjection()->GetGround()->IsVisible());
 		TestTrue(TEXT("The ball starts out at the throw"),FVector::Dist(Thrown->GetProjection()->GetPanel()->GetComponentLocation(),FVector(-6000,0,900)) < 400.);
+		const auto* Trail = Thrown->GetProjection()->GetFlightTrail();
+		TestTrue(TEXT("A thrown pickup trails its band from the start"),Trail && (Trail->GetRequestedExecutionState()==ENiagaraExecutionState::Active));
 	}
 	TestTrue(TEXT("Its look follows it only while it flies"),Thrown->IsActorTickEnabled());
 	Thrown->Destroy();
