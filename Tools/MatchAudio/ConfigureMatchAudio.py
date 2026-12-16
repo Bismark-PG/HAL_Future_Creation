@@ -16,6 +16,7 @@ manifest = json.loads((SOURCE/'Bank.json').read_text())
 LEGACY = {'PursuitSiren','FireSiren','PinSignal','FeverCheer'}
 SKILL_BANK = runpy.run_path(str(ROOT/'Tools/MatchAudio/SkillSounds.py'))
 ARENA = runpy.run_path(str(ROOT/'Tools/MatchAudio/ArenaSounds.py'))
+BALL_BANK = runpy.run_path(str(ROOT/'Tools/MatchAudio/BallSounds.py'))
 SKILLS = SKILL_BANK['SKILLS']
 BALLS = {'Explosive':'ExplosiveBurst', 'BlackHole':'BlackHoleSeedHit',
          'Meteor':'MeteorMark MeteorFall MeteorImpact', 'TimedBomb':'BombMount BombTransfer FuseBeat TimedBombBurst',
@@ -112,7 +113,8 @@ def import_bank(entries):
     for name,entry in entries.items():
         wave=asset(BANK+'/SW_'+name)
         wave.set_editor_property('looping',entry['loop'])
-        if name in SKILL_BANK['MASTERS'] or name in ARENA['MASTERS']: wave.set_editor_property('compression_quality',80)
+        if name in SKILL_BANK['MASTERS'] or name in ARENA['MASTERS'] or name in BALL_BANK['MASTERS']:
+            wave.set_editor_property('compression_quality',80)
         if entry['loop']: wave.set_editor_property('virtualization_mode',u.VirtualizationMode.PLAY_WHEN_SILENT)
         # Private warnings and time-critical threat cues keep their voices at high concurrency.
         if name in ('PursuitWarning','MissileOffscreenWarning','PinnedWarning','FuseBeat','PunchWindup','PulseCharge'):
@@ -139,9 +141,14 @@ def import_bank(entries):
     return waves,slots
 
 
-def configure(skills_only=False, arena_only=False):
+def configure(skills_only=False, arena_only=False, balls_only=False):
     """Targeted imports leave unrelated profiles, vehicle grants and the level alone."""
-    if skills_only and arena_only: raise ValueError('Choose one targeted bank')
+    if sum((skills_only, arena_only, balls_only)) > 1: raise ValueError('Choose one targeted bank')
+    if balls_only:
+        # Existing ball profiles reference these waves by path. Keep all per-ball overrides intact.
+        waves,_ = import_bank({n:manifest[n] for n in sorted(BALL_BANK['MASTERS'])})
+        u.log(f'MATCH_BALL_AUDIO_AUTHORED {len(waves)} shared ball sounds')
+        return
     subset = SKILL_BANK if skills_only else ARENA if arena_only else None
     entries = {n:manifest[n] for n in sorted(subset['MASTERS'])} if subset else manifest
     waves,slots = import_bank(entries)
@@ -240,4 +247,4 @@ def configure(skills_only=False, arena_only=False):
 
 if __name__ == '__main__':
     flags = u.SystemLibrary.get_command_line().lower().split()
-    configure(skills_only='-skillsonly' in flags,arena_only='-arenaonly' in flags)
+    configure(skills_only='-skillsonly' in flags,arena_only='-arenaonly' in flags,balls_only='-ballsonly' in flags)

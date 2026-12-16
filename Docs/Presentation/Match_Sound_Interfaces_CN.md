@@ -1,6 +1,6 @@
 # MVP-B 比赛音效接口清单
 
-**2026-12-14 · 第二版场地机关音效**　比赛音库共 112 种用途，含 43 项车辆技能声音。大小车各有一份驾驶音效 DA，十份专属技能 DA 和五份特殊球 DA 可调各自的声音。表内“已有”标记沿用的四个字段。终场哨由结算演出单独管理。 [共用音效 DA](../../Content/Data/Audio/DA_MatchAudio.uasset) · [比赛音源](../../SourceArt/Audio/Match) · [驾驶音源](../../SourceArt/Audio/Driving)
+**2026-12-16 · 球的拾取、发射与碰撞音效**　比赛音库共 112 种用途，含 43 项车辆技能声音。大小车各有一份驾驶音效 DA，十份专属技能 DA 和五份特殊球 DA 可调各自的声音。表内“已有”标记沿用的四个字段。终场哨由结算演出单独管理。 [共用音效 DA](../../Content/Data/Audio/DA_MatchAudio.uasset) · [比赛音源](../../SourceArt/Audio/Match) · [驾驶音源](../../SourceArt/Audio/Driving)
 
 ## 比赛配乐与替换
 
@@ -57,7 +57,7 @@
 
 ## 2. 车辆技能
 
-12 台正式车使用 11 种主技能。Car01 与 Car11 共用滑油，Car02 使用通用加速。核对路径为选车目录 → 车型 Pawn → 车型 Definition 的技能授予 → 必要时读取比赛 PlayerState 的默认技能。 [选车目录](../../Content/Data/Gameflow/DA_VehicleCatalog_Default.uasset) · [车型回能配置](../Combat/Vehicle_Ultimate_Energy_CN.md) · [当前默认技能](../../Content/Blueprints/PlayerState/BP_HALPlayerState.uasset)
+正式选车目录现有 Car03 至 Car12 共 10 辆车。下表同时保留测试车配置，Car01 与 Car11 共用滑油，Car02 使用通用加速。核对路径为选车目录 → 车型 Pawn → 车型 Definition 的技能授予 → 必要时读取比赛 PlayerState 的默认技能。 [选车目录](../../Content/Data/Gameflow/DA_VehicleCatalog_Default.uasset) · [车型回能配置](../Combat/Vehicle_Ultimate_Energy_CN.md) · [当前默认技能](../../Content/Blueprints/PlayerState/BP_HALPlayerState.uasset)
 
 | 对应车辆与技能 | 正式接口 | 选配接口 | 发动、实际生效与结束 |
 |---|---|---|---|
@@ -80,6 +80,8 @@
 ## 3. 球的交互与五种特殊球
 
 当前特殊球盘有爆炸球、黑洞球、陨石球、定时炸弹球和跟踪导弹球。主球和特殊球共用持球与发射规则，球型可以覆盖音色。连续动作和结算要能听出区别，尤其是导弹寿命到期的熄火声、炸弹引信归零的爆响、场上自由球到期的消散声。
+
+主球和五种特殊球共用四条基础音源。拾取（`BallCapture`）用上扬的吸入声和扣合声确认球权，发射（`BallLaunch`）用弹击和向外掠过的气流。命中车辆（`BallHit`）有较重的冲击和短金属尾音，碰撞场景（`BallBounce`）用约 0.18 秒的弹跳声。专属爆炸、挂车、预警和受击方本地提示仍各自独立。
 
 | 球型或阶段 | 首轮接口 | 选配接口 | 玩家听到的动作 |
 |---|---|---|---|
@@ -135,11 +137,13 @@
 | `DA_Ability_Car12_Batarang → PinSignal` | `SW_PinSignal` | 挂镖成功后仅施放者听一次 2D 确认音。它和目标车上的金属扎入声有不同听众。 [播放入口](../../Source/HAL_Future_Creation/HALBatarangPresentation.cpp) |
 | `DA_MatchFever → CrowdCheer` | `SW_FeverCheer` | 本地 2D 入场欢呼，依据回合与横幅有效窗口去重，错过横幅窗口的玩家跳过这次欢呼。 [播放入口](../../Source/HAL_Future_Creation/HALRoomComponent.cpp) |
 
-## 技能与机关音源维护
+## 技能、机关与球音源维护
 
 - 所有技能源文件为 48 kHz、16 位单声道 PCM。9 条循环使用独立音源，起音、接触和结束根据技能阶段触发。技能表在 [SkillSounds.py](../../Tools/MatchAudio/SkillSounds.py)，源文件和初始音量在 [Bank.json](../../SourceArt/Audio/Match/Bank.json) 同目录。日常微调直接编辑对应 DA。
-- [GenerateSounds.py](../../Tools/MatchAudio/GenerateSounds.py) 会保留技能和机关母带。通过 Unreal Editor Python 运行 [ConfigureMatchAudio.py](../../Tools/MatchAudio/ConfigureMatchAudio.py) 时，传入 `-ArenaOnly` 仅导入 [ArenaSounds.py](../../Tools/MatchAudio/ArenaSounds.py) 列出的 29 条单声道音源，保留现有条目的音量、距离、淡入淡出和限频。其中电墙、电场、黑洞和生成柱滚动为循环。
-- 单独传入 `-SkillsOnly` 会用音库初始值恢复整组技能的声音、音量、淡入淡出和限频。两个参数都省略时执行整套比赛音库和场地配置。
+- [GenerateSounds.py](../../Tools/MatchAudio/GenerateSounds.py) 会保留技能、机关和上述四条球音效母带。通过 Unreal Editor Python 运行 [ConfigureMatchAudio.py](../../Tools/MatchAudio/ConfigureMatchAudio.py) 时，以下三个参数只能选一个。全部省略时执行整套比赛音库和场地配置。
+- `-BallsOnly` 只更新 [BallSounds.py](../../Tools/MatchAudio/BallSounds.py) 列出的四个 Sound Wave，保持共用 DA 和球型 DA 的设置。源文件为 48 kHz、16 位单声道 PCM，均为单次播放。
+- `-ArenaOnly` 仅导入 [ArenaSounds.py](../../Tools/MatchAudio/ArenaSounds.py) 列出的 29 条单声道音源，保留现有条目的音量、距离、淡入淡出和限频。其中电墙、电场、黑洞和生成柱滚动为循环。
+- `-SkillsOnly` 会用音库初始值恢复整组技能的声音、音量、淡入淡出和限频。
 
 ## 配置与联机播放
 
@@ -155,7 +159,7 @@
 
 | 工程内容 | 如启用时如何配 |
 |---|---|
-| `GA_ImpactImmunity` 独立抗冲击技能 | 目前 12 台正式车型均未直接授予。可扩展“抗冲击开启”“确实抵抗了冲击”两声，结束接尾音。受击伤害仍按战斗结算判断。 [技能定义](../../Source/HAL_Future_Creation/HALImpactImmunityAbility.h) |
+| `GA_ImpactImmunity` 独立抗冲击技能 | 目前正式车型均未直接授予。可扩展“抗冲击开启”“确实抵抗了冲击”两声，结束接尾音。受击伤害仍按战斗结算判断。 [技能定义](../../Source/HAL_Future_Creation/HALImpactImmunityAbility.h) |
 | 固定移动区域 | 工程有固定减速、打滑 BP，移动区域类型还支持阻力。固定打滑复用滑油接触及轮胎声。减速和阻力可共用一组进入／离开过渡，按车辆实际生效状态切换。 [区域类型](../../Source/HAL_Future_Creation/HALMovementAreaTypes.h) |
 | 测试炸弹 `AHALBombActor` | 调试生成的独立炸弹可复用引信与爆点音色，按它自己的引爆时刻播放。定时炸弹球的磁扣、易手仍为球型专有。 [独立炸弹](../../Source/HAL_Future_Creation/HALBombActor.h) |
 
@@ -177,7 +181,7 @@
 | `hal.Fireworks ko` | 四个固定场内喷口同时播放一轮淘汰烟花。 |
 | `hal.Fireworks fever` | 依次播放首组看台、四个场内喷口齐喷、次组看台。 |
 
-**素材维护。** 日常改音色可在对应 DA 替换 `Sound`，改响度调 `Volume`，换源文件可用编辑器的 Reimport。批量重建请参阅上文「技能音源维护」。`VerifyMatchAudio.py` 可在独立编辑器的 Python 命令行只读复核音库、选车目录中 12 台车的实际主技能，以及练习房与正式比赛对通用加速的授权。默认输出 `Saved/MatchAudio/BankReadback.json`。
+**素材维护。** 日常改音色可在对应 DA 替换 `Sound`，改响度调 `Volume`，换源文件可用编辑器的 Reimport。批量重建请参阅上文「技能、机关与球音源维护」。`VerifyMatchAudio.py` 可在独立编辑器的 Python 命令行只读复核比赛音库、五种特殊球的音效映射及正式选车目录中的实际主技能。默认输出 `Saved/MatchAudio/BankReadback.json`。
 
 **2026-12-13 素材复查。** 96 条比赛音源与绑定通过校验，17 条循环通过接缝检查。43 条技能素材中有 9 条循环。正式比赛和练习房的 Windows Cook 已核对全部 43 条技能音源、十份专属技能配置与通用加速。下节为首版音库的历史记录。
 

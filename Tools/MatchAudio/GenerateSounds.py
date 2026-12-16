@@ -1,4 +1,4 @@
-"""Render procedural sounds at 48 kHz and preserve authored skill and arena masters."""
+"""Render procedural sounds at 48 kHz and preserve authored skill, arena and ball masters."""
 from pathlib import Path
 import json
 import runpy
@@ -21,11 +21,7 @@ DamageTaken alert .27 345 .73 .61
 Eliminated resolve 1.12 466 .50 .68
 RecoveryTap click .105 740 1.28 .54
 RecoveryFlip spring .62 185 2.50 .64
-BallCapture chime .21 392 1.50 .48
 BallDrop click .22 275 .78 .48
-BallLaunch whoosh .33 170 2.05 .63
-BallBounce drum .18 215 .58 .51
-BallHit metal .32 190 .64 .63
 BallExpire veil .68 630 .39 .49
 BallCharged arc .42 560 1.75 .60
 ExplosiveBurst blast .90 81 .39 .85
@@ -188,6 +184,7 @@ def main():
     OUTPUT.mkdir(parents=True,exist_ok=True)
     masters = runpy.run_path(str(ROOT/'Tools/MatchAudio/SkillSounds.py'))['MASTERS']
     masters |= runpy.run_path(str(ROOT/'Tools/MatchAudio/ArenaSounds.py'))['MASTERS']
+    masters |= runpy.run_path(str(ROOT/'Tools/MatchAudio/BallSounds.py'))['MASTERS']
     current = json.loads((OUTPUT/'Bank.json').read_text(encoding='utf8'))
     for name in masters:
         if name not in current or not (OUTPUT/('SW_'+name+'.wav')).is_file():

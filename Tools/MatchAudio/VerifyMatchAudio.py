@@ -22,6 +22,7 @@ LEGACY = {
 }
 VEHICLES = runpy.run_path(str(ROOT / 'Tools/MatchAudio/SkillSounds.py'))['SKILLS']
 ARENA = runpy.run_path(str(ROOT / 'Tools/MatchAudio/ArenaSounds.py'))
+BALL_BANK = runpy.run_path(str(ROOT / 'Tools/MatchAudio/BallSounds.py'))
 SKILLS = {
     **{'DA_Ability_' + skill: cues for skill, cues in VEHICLES.items()},
     "DA_MatchFever": "CrowdLoop CrowdReaction FireworkLaunch FireworkCrackle",
@@ -74,6 +75,8 @@ def check_wave(directory, name, entry):
     task.exporter = ue.SoundExporterWAV()
     assert ue.Exporter.run_asset_export_task(task), name
     channels, pcm = read_pcm(target)
+    if name in BALL_BANK["MASTERS"]:
+        assert channels == 1 and not entry["loop"] and fields(expected, "compression_quality") == 80, name
     source_channels, source_pcm = read_pcm(source_file)
     assert channels == source_channels and len(pcm) == len(source_pcm), name
     values = array("h", pcm)
@@ -176,7 +179,7 @@ def main():
     assert shared == set(manifest) - set(LEGACY), shared ^ (set(manifest) - set(LEGACY))
     for ball, names in BALLS.items():
         cfg = load("/Game/Data/Balls/DA_Ball_" + ball)
-        common = {"BallCapture", "BallLaunch", "BallDrop", "BallBounce", "BallHit", "BallArrival", "BallExpire"}
+        common = BALL_BANK["MASTERS"] | {"BallDrop", "BallArrival", "BallExpire"}
         assert set(names.split()) | common == check_slots(cfg, manifest), ball
     vehicles = check_vehicle_grants(library)
     assert ue.get_editor_subsystem(ue.LevelEditorSubsystem).load_level("/Game/Maps/MVPB_Match")
