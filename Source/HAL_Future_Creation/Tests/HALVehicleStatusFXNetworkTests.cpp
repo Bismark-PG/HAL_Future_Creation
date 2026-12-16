@@ -76,7 +76,8 @@ namespace HALStatusFXNetworkTests
 				NextRoomAction = Now + 0.15;
 				if (Player->GetRoomData().Phase == EHALRoomPlayerPhase::Selecting)
 				{
-					if (Player->GetRoomData().VehicleId.IsNone()) { PC->SelectRoomVehicle(Host ? TEXT("Car_01") : TEXT("Car_02")); }
+					const FName DesiredVehicle = Host ? TEXT("Car_03") : TEXT("Car_05");
+					if (Player->GetRoomData().VehicleId != DesiredVehicle) { PC->SelectRoomVehicle(DesiredVehicle); }
 					else { PC->ConfirmRoomVehicle(); }
 				}
 				else if (Host && Room->GetData().Members.Num() == 2 && Room->CheckStart(PC) == EHALRoomResult::Accepted)

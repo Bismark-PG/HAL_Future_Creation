@@ -80,7 +80,9 @@ namespace
 			if (Identity.Phase==EHALRoomPlayerPhase::Selecting)
 			{
 				if (Now<NextAction || PC->IsRoomRequestPending()) { return false; } NextAction=Now+.2;
-				if (Identity.VehicleId.IsNone()) { PC->SelectRoomVehicle(Host?TEXT("Car_01"):TEXT("Car_02")); } else { PC->ConfirmRoomVehicle(); }
+				const FName DesiredVehicle = Host ? TEXT("Car_03") : TEXT("Car_05");
+				if (Identity.VehicleId != DesiredVehicle) { PC->SelectRoomVehicle(DesiredVehicle); }
+				else { PC->ConfirmRoomVehicle(); }
 				return false;
 			}
 			auto* V=Cast<ATestVehiclePawn>(PC->GetPawn()); if (!V || !V->IsLocalInputInitialized()) { return false; }

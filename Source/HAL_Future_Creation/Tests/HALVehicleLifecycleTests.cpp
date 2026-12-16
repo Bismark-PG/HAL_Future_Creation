@@ -188,12 +188,14 @@ bool FHALConfiguredRoomAssetsTest::RunTest(const FString&)
 	if (!TestNotNull(TEXT("Team's saved catalog"),Catalog)) { return false; }
 	FString Error;
 	if (!Catalog->Validate(Error)) { AddError(Error); return false; }
-	for (int32 Number = 1; Number <= 12; ++Number)
+	if (!TestEqual(TEXT("Production catalog size"),Catalog->Vehicles.Num(),10)) { return false; }
+	TestEqual(TEXT("Default production preview"),Catalog->Vehicles[0].VehicleId,FName(TEXT("Car_03")));
+	for (int32 Number = 3; Number <= 12; ++Number)
 	{
 		const FName Id(*FString::Printf(TEXT("Car_%02d"), Number));
 		const auto* Entry = Catalog->Vehicles.FindByPredicate([Id](const FHALVehicleCatalogEntry& Car) { return Car.VehicleId == Id; });
 		TestNotNull(FString::Printf(TEXT("Production roster contains %s"), *Id.ToString()), Entry);
-		if (Entry) { TestEqual(Id.ToString()+TEXT(" full-detail rotating selection preview"),Entry->bFullDetailSelectionPreview,Number>=3); }
+		if (Entry) { TestTrue(Id.ToString()+TEXT(" full-detail rotating selection preview"),Entry->bFullDetailSelectionPreview); }
 	}
 	UClass* PreviewClass = LoadClass<AActor>(nullptr, TEXT("/Game/UI/GameFlow/Screens/PreMatchFlow/Preview/BP_VehiclePreview.BP_VehiclePreview_C"));
 	if (!TestNotNull(TEXT("Room preview Blueprint"), PreviewClass)) { return false; }

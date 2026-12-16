@@ -4,6 +4,7 @@
 #include "../HALVehicleCatalog.h"
 #include "Blueprint/WidgetBlueprintLibrary.h"
 #include "Components/Image.h"
+#include "Components/PanelWidget.h"
 #include "Components/TextBlock.h"
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
@@ -25,7 +26,7 @@ namespace
 		{
 			if (FPlatformTime::Seconds() > Deadline)
 			{
-				Test.AddError(FString::Printf(TEXT("Timed out waiting for selectable catalog row %d"), Index));
+				Test.AddError(FString::Printf(TEXT("Timed out at selection step %d"), Step));
 				return true;
 			}
 			auto* World = GEngine->GameViewport ? GEngine->GameViewport->GetWorld() : nullptr;
@@ -35,13 +36,17 @@ namespace
 			if (Rooms.IsEmpty()) { return false; }
 			auto* Room = CastChecked<UHALPracticeRoomWidget>(Rooms[0]);
 			const FHALRoomView View = Room->GetRoomView();
-			if (!View.bCanSelect || !View.LoadedCatalog || View.bRequestPending) { return false; }
+			if (!View.bCanSelect || !View.LoadedCatalog || View.LocalNumber <= 0 || View.bRequestPending) { return false; }
 			const auto& Vehicles = View.LoadedCatalog->Vehicles;
-			if (!Test.TestTrue(TEXT("The official catalog includes selectable vehicles"), !Vehicles.IsEmpty())) { return true; }
-			const FHALVehicleCatalogEntry& Entry = Vehicles[Index];
+			if (!Test.TestEqual(TEXT("Official vehicle count"), Vehicles.Num(), 10)) { return true; }
+			// Cycle through the full catalog, then wrap last-to-first and first-to-last.
+			const bool bWrapLeft = Step == Vehicles.Num() + 1;
+			const FHALVehicleCatalogEntry& Entry = Vehicles[bWrapLeft ? Vehicles.Num() - 1 : Step % Vehicles.Num()];
+			if (Step == 0 && (!Test.TestEqual(TEXT("First car is selected without input"), View.SelectedVehicleId, Entry.VehicleId)
+				|| !Test.TestTrue(TEXT("Can confirm immediately"), View.bCanConfirm))) { return true; }
 			if (View.SelectedVehicleId != Entry.VehicleId)
 			{
-				if (!bRequested) { Room->SelectVehicleById(Entry.VehicleId); bRequested = true; }
+				if (!bRequested) { Room->CycleVehicle(bWrapLeft ? -1 : 1); bRequested = true; }
 				return false;
 			}
 
@@ -55,6 +60,13 @@ namespace
 			if (!CardName->GetText().EqualTo(Entry.PrimarySkillName)) { return false; }
 
 			const FString Id = Entry.VehicleId.ToString();
+			auto* Row = Cast<UPanelWidget>(Selection->GetWidgetFromName(TEXT("VehicleIndicatorRow")));
+			if (!Test.TestNotNull(TEXT("Vehicle position indicators"), Row)) { return true; }
+			Test.TestTrue(TEXT("Each car has a marker"), Row->GetChildrenCount() >= Vehicles.Num());
+			for (int32 Slot = 0; Slot < Row->GetChildrenCount(); ++Slot)
+			{
+				Test.TestEqual(TEXT("Only selectable cars have visible markers"), Row->GetChildAt(Slot)->IsVisible(), Vehicles.IsValidIndex(Slot));
+			}
 			Test.TestTrue(Id + TEXT(" has a skill description"), !Entry.PrimarySkillDescription.IsEmpty());
 			Test.TestTrue(Id + TEXT(" shows the inline summary and preview"),
 				Selection->IsVisible() && CardSummary->IsVisible() && Image->IsVisible());
@@ -81,19 +93,20 @@ namespace
 			LastStart = Start;
 
 			FString Screenshot;
-			if (Entry.VehicleId == TEXT("Car_03") && FParse::Value(FCommandLine::Get(), TEXT("SelectionSkillCardScreenshot="), Screenshot))
+			if (Step == 0 && FParse::Value(FCommandLine::Get(), TEXT("SelectionSkillCardScreenshot="), Screenshot))
 			{
 				FScreenshotRequest::RequestScreenshot(Screenshot, true, false);
 			}
 			bRequested = false;
 			FitDeadline = 0.;
-			return ++Index == Vehicles.Num();
+			++Step;
+			return bWrapLeft;
 		}
 
 	private:
 		FAutomationTestBase& Test;
 		const double Deadline = FPlatformTime::Seconds() + 90.;
-		int32 Index = 0;
+		int32 Step = 0;
 		bool bRequested = false;
 		double FitDeadline = 0.;
 		float LastStart = 0.f;

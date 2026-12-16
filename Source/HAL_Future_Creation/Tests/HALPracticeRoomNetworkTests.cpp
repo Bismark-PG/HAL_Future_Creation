@@ -86,10 +86,10 @@ namespace
 				if (!bHost && !bInvalidDenied)
 				{
 					if (PC->GetLastRoomResult()==EHALRoomResult::InvalidVehicle) { bInvalidDenied=true; }
-					else { PC->SelectRoomVehicle(TEXT("NotInCatalog")); return false; }
+					else { PC->SelectRoomVehicle(TEXT("Car_01")); return false; }
 				}
-				if (P.VehicleId.IsNone()) { PC->SelectRoomVehicle(TEXT("Car_01")); }
-				else if (P.Phase==EHALRoomPlayerPhase::Selecting) { PC->ConfirmRoomVehicle(); PC->ConfirmRoomVehicle(); }
+				if (!Test->TestEqual(TEXT("Both peers start with the production preview"),P.VehicleId,FName(TEXT("Car_03")))) { return true; }
+				if (P.Phase==EHALRoomPlayerPhase::Selecting) { PC->ConfirmRoomVehicle(); PC->ConfirmRoomVehicle(); }
 				else if (Ready)
 				{
 					FirstPawn=Pawn; FirstEpoch=Physics.Value.Epoch;
@@ -117,19 +117,19 @@ namespace
 				}
 				if (!Other) { return false; }
 				if (bHost && Other->GetPlayerName()!=TEXT("GF3_READY_A")) { return false; }
-				if (!bHost && Other->GetRoomData().VehicleId!=TEXT("Car_02")) { return false; }
+				if (!bHost && Other->GetRoomData().VehicleId!=TEXT("Car_04")) { return false; }
 				if (P.Phase==EHALRoomPlayerPhase::Ready) { PC->CancelRoomConfirmation(); }
 				else if (P.Phase==EHALRoomPlayerPhase::Selecting && !PC->GetPawn())
 				{
 					Test->TestNull(TEXT("Cancelled Avatar unbound from local ASC"),ASC->GetAvatarActor());
-					if (P.VehicleId!=TEXT("Car_02")) { PC->SelectRoomVehicle(TEXT("Car_02")); }
+					if (P.VehicleId!=TEXT("Car_04")) { PC->SelectRoomVehicle(TEXT("Car_04")); }
 					else { PC->ConfirmRoomVehicle(); Step=3; }
 				}
 				return false;
 			}
 			if (Step==3 && Ready)
 			{
-				Test->TestTrue(TEXT("Car_02 is actual catalog class, not just a UI ID"),Pawn->GetClass()->GetName().Contains(TEXT("Car_02")));
+				Test->TestTrue(TEXT("Car_04 is actual catalog class, not just a UI ID"),Pawn->GetClass()->GetName().Contains(TEXT("Car_04")));
 				if (!bHost && !bSkill)
 				{
 					if (ASC->HasMatchingGameplayTag(HALGameplayTags::State_Combat_ImpactImmune)) { bSkill=true; }
@@ -141,13 +141,13 @@ namespace
 			{
 				if (!bHost) { return false; }
 				if (!Other || Other->GetPlayerName()!=TEXT("GF3_READY_B")) { return false; }
-				if (P.Phase==EHALRoomPlayerPhase::Ready && P.VehicleId==TEXT("Car_02")) { PC->CancelRoomConfirmation(); }
+				if (P.Phase==EHALRoomPlayerPhase::Ready && P.VehicleId==TEXT("Car_04")) { PC->CancelRoomConfirmation(); }
 				else if (P.Phase==EHALRoomPlayerPhase::Selecting)
 				{
-					if (P.VehicleId!=TEXT("Car_01")) { PC->SelectRoomVehicle(TEXT("Car_01")); }
+					if (P.VehicleId!=TEXT("Car_03")) { PC->SelectRoomVehicle(TEXT("Car_03")); }
 					else { PC->ConfirmRoomVehicle(); }
 				}
-				else if (Ready && P.VehicleId==TEXT("Car_01") && R->CheckStart(PC)==EHALRoomResult::Accepted) { PC->RequestStartMatch(); }
+				else if (Ready && P.VehicleId==TEXT("Car_03") && R->CheckStart(PC)==EHALRoomResult::Accepted) { PC->RequestStartMatch(); }
 			}
 			return false;
 		}

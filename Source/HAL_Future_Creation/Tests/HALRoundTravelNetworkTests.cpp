@@ -333,7 +333,8 @@ namespace
 			}
 			if (P.Phase==EHALRoomPlayerPhase::Selecting)
 			{
-				if (P.VehicleId.IsNone()) { PC->SelectRoomVehicle(Host?TEXT("Car_01"):TEXT("Car_02")); }
+				const FName DesiredVehicle = Host ? TEXT("Car_03") : TEXT("Car_05");
+				if (P.VehicleId != DesiredVehicle) { PC->SelectRoomVehicle(DesiredVehicle); }
 				else { PC->ConfirmRoomVehicle(); }
 			}
 			else if (Ready && !Physics.Value.bControlsBlocked)

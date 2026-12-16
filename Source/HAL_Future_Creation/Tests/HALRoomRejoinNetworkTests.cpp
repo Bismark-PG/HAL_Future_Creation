@@ -114,7 +114,11 @@ namespace
 				}
 				if (Now<Next || PC->IsRoomRequestPending()) { return false; } Next=Now+.15;
 				if (I.Phase==EHALRoomPlayerPhase::Selecting)
-				{ if (I.VehicleId.IsNone()) { PC->SelectRoomVehicle(Returning || Fresh?TEXT("Car_02"):TEXT("Car_01")); } else { PC->ConfirmRoomVehicle(); } }
+				{
+					const FName DesiredVehicle = (Returning || Fresh) ? TEXT("Car_05") : TEXT("Car_03");
+					if (I.VehicleId != DesiredVehicle) { PC->SelectRoomVehicle(DesiredVehicle); }
+					else { PC->ConfirmRoomVehicle(); }
+				}
 				else if (I.Phase==EHALRoomPlayerPhase::Ready && PC->GetPawn() && PS->AreVehicleAbilitiesReady(Cast<ATestVehiclePawn>(PC->GetPawn())))
 				{
 					const auto Ready=FString::Printf(TEXT("RJ_READY_%u"),D.RoundId); if (!Host) { Name(PC,Ready); }

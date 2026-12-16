@@ -42,6 +42,7 @@ class HAL_FUTURE_CREATION_API UHALVehicleCatalog : public UDataAsset
 {
 	GENERATED_BODY()
 public:
+	/** Selection order. New players preview the first entry until they change or confirm it. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Vehicles", meta=(TitleProperty="VehicleId")) TArray<FHALVehicleCatalogEntry> Vehicles;
 	bool Validate(FString& Error) const;
 	UClass* Resolve(FName VehicleId, FString& Error) const;

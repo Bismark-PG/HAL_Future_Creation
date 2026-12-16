@@ -70,7 +70,7 @@ bool UHALPracticeRoomWidget::CanSelect() const
 		&& PS->GetRoomData().Phase == EHALRoomPlayerPhase::Selecting;
 }
 bool UHALPracticeRoomWidget::CanConfirm() const
-{ const auto* PS = GetOwningPlayerState<AHALPlayerState>(); return CanSelect() && PS && !PS->GetRoomData().VehicleId.IsNone(); }
+{ const auto* PS = GetOwningPlayerState<AHALPlayerState>(); return CanSelect() && LoadedCatalog && PS && !PS->GetRoomData().VehicleId.IsNone(); }
 bool UHALPracticeRoomWidget::CanStart() const
 {
 	const auto* R = Room(this); const auto* PC = GetOwningPlayer<AHALPlayerController>();

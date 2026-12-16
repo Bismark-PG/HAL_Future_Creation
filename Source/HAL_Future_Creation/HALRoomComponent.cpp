@@ -109,6 +109,11 @@ EHALRoomResult UHALRoomComponent::AddMember(AHALPlayerController* PC)
 	if (Seat == 4) { return EHALRoomResult::Full; }
 	FHALRoomPlayerData Player; Player.PlayerKey=FGuid::NewGuid(); Player.Seat = Seat; Player.Number = Seat+1; Player.Color = UHALPlayerIdentitySettings::SeatColor(Seat);
 	Player.Phase = EHALRoomPlayerPhase::Selecting; Player.SelectionRevision = 1;
+	// Seed the preview with the validated catalog order. Only confirmation creates a practice vehicle.
+	if (Data.bPracticeRoom && ServerConfig && ServerConfig->Catalog && !ServerConfig->Catalog->Vehicles.IsEmpty())
+	{
+		Player.VehicleId = ServerConfig->Catalog->Vehicles[0].VehicleId;
+	}
 	PS->SetRoomData(Player); Data.Members.Add(PS); if (!Data.Host) { Data.Host = PS; }
 	Publish(); return EHALRoomResult::Accepted;
 }

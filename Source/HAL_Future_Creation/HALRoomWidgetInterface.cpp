@@ -257,6 +257,20 @@ void UHALPracticeRoomWidget::DeliverRoomView(const FHALRoomView& View)
 void UHALPracticeRoomWidget::UpdateSelectionPresentation(const FHALRoomView& View)
 {
 	const FHALVehicleCatalogEntry* Entry = FindSelectedCatalogEntry(View);
+	if (View.LocalPhase == EHALRoomPlayerPhase::Selecting)
+	{
+		// The designer supplies fixed marker slots and highlights the selected one.
+		const auto* Selection = Cast<UUserWidget>(GetWidgetFromName(TEXT("VehicleSelectionWidget")));
+		auto* Row = Selection ? Cast<UPanelWidget>(Selection->GetWidgetFromName(TEXT("VehicleIndicatorRow"))) : nullptr;
+		if (Row)
+		{
+			for (int32 Index = 0; Index < Row->GetChildrenCount(); ++Index)
+			{
+				Row->GetChildAt(Index)->SetVisibility(View.Vehicles.IsValidIndex(Index)
+					? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+			}
+		}
+	}
 	const FText& Summary = Entry ? Entry->PrimarySkillDescription : FText::GetEmpty();
 	if (SelectionSkillSummary && !SelectionSkillSummary->GetText().IdenticalTo(Summary))
 	{

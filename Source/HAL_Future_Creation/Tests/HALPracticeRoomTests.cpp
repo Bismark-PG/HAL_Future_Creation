@@ -61,9 +61,20 @@ bool FHALPracticeSelectionTest::RunTest(const FString&)
 	TestNull(TEXT("Connection/registration creates no driving Pawn"),PC->GetPawn());
 	TestEqual(TEXT("Engine initialized ASC to owner-only PlayerState before first car"),PS->GetHALAbilitySystemComponent()->GetAvatarActor(),static_cast<AActor*>(PS));
 	const auto Identity=PS->GetRoomData();
-	for (const FName Id : { FName(TEXT("Car_01")),FName(TEXT("Car_02")),FName(TEXT("Car_01")) })
+	TestEqual(TEXT("New players preview the first production car"),Identity.VehicleId,FName(TEXT("Car_03")));
+	TestEqual(TEXT("Preselection still requires confirmation"),Identity.Phase,EHALRoomPlayerPhase::Selecting);
+	for (const FName Id : { FName(TEXT("Car_01")),FName(TEXT("Car_02")) })
 	{
-		TestEqual(TEXT("Server allowlisted selection"),F.Act(PC,EHALRoomAction::SelectVehicle,Id),EHALRoomResult::Accepted);
+		TestEqual(TEXT("Test vehicles are unavailable in a real room"),F.Act(PC,EHALRoomAction::SelectVehicle,Id),EHALRoomResult::InvalidVehicle);
+		TestEqual(TEXT("Rejected selection keeps the preview"),PS->GetRoomData().VehicleId,Identity.VehicleId);
+		TestEqual(TEXT("Rejected selection keeps the revision"),PS->GetRoomData().SelectionRevision,Identity.SelectionRevision);
+	}
+	for (const FName Id : { FName(TEXT("Car_03")),FName(TEXT("Car_04")),FName(TEXT("Car_03")) })
+	{
+		if (PS->GetRoomData().VehicleId!=Id)
+		{
+			TestEqual(TEXT("Server allowlisted selection"),F.Act(PC,EHALRoomAction::SelectVehicle,Id),EHALRoomResult::Accepted);
+		}
 		const uint32 ConfirmRevision=PS->GetRoomData().SelectionRevision;
 		TestEqual(TEXT("Production confirm spawns, binds, and completes"),F.Act(PC,EHALRoomAction::ConfirmVehicle),EHALRoomResult::Accepted);
 		auto* Pawn=Cast<ATestVehiclePawn>(PC->GetPawn()); if (!TestNotNull(TEXT("Actual selected vehicle"),Pawn)) { return false; }
@@ -74,6 +85,7 @@ bool FHALPracticeSelectionTest::RunTest(const FString&)
 		TestTrue(TEXT("Duplicate request preserves Pawn and lifecycle serial"),PC->GetPawn()==Pawn && PS->GetVehicleLifecycle().ChangeSerial==Serial);
 		TestEqual(TEXT("Cancel revokes readiness before retiring Pawn"),F.Act(PC,EHALRoomAction::CancelConfirmation),EHALRoomResult::Accepted);
 		TestNull(TEXT("Cancel returns to non-driving selection"),PC->GetPawn());
+		TestEqual(TEXT("Cancel preserves the last selection"),PS->GetRoomData().VehicleId,Id);
 		TestTrue(TEXT("Old Pawn retired and destroyed"),Pawn->IsActorBeingDestroyed() && !Pawn->IsConfigurationValid());
 		TestNull(TEXT("ASC no longer binds old Avatar"),PS->GetHALAbilitySystemComponent()->GetAvatarActor());
 		TestTrue(TEXT("Stable room identity across models"),PS->GetRoomData().Seat==Identity.Seat && PS->GetRoomData().Color==Identity.Color);
@@ -87,7 +99,6 @@ bool FHALPracticeFailureTest::RunTest(const FString&)
 {
 	FPracticeWorld F; auto* PC=F.Player(); auto* PS=PC->GetPlayerState<AHALPlayerState>();
 	TestEqual(TEXT("Invalid ID cannot cause a spawn"),F.Act(PC,EHALRoomAction::SelectVehicle,TEXT("Unknown")),EHALRoomResult::InvalidVehicle);
-	F.Act(PC,EHALRoomAction::SelectVehicle,TEXT("Car_01"));
 	TestEqual(TEXT("Missing authored seat rejected"),F.Act(PC,EHALRoomAction::ConfirmVehicle),EHALRoomResult::MissingSpawn);
 	TestTrue(TEXT("Failure retains selection, clears readiness"),PS->GetRoomData().Phase==EHALRoomPlayerPhase::Selecting && !PC->GetPawn() && PS->GetRoomData().AvatarResult==EHALRoomResult::MissingSpawn);
 	F.Start(0);
@@ -111,12 +122,10 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALPracticeRosterTest,"HAL.FutureCreation.Game
 bool FHALPracticeRosterTest::RunTest(const FString&)
 {
 	FPracticeWorld F; F.Start(0); F.Start(1); auto* Host=F.Player();
-	F.Act(Host,EHALRoomAction::SelectVehicle,TEXT("Car_01"));
 	if (!TestEqual(TEXT("Host confirmation succeeds"),F.Act(Host,EHALRoomAction::ConfirmVehicle),EHALRoomResult::Accepted)) { return false; }
 	auto* Client=F.Player();
 	TestTrue(TEXT("Late selection does not stop existing practice"),HALGameFlow::Permissions(F.World,Host->GetPawn()).bDrive && !Client->GetPawn());
 	TestEqual(TEXT("Unconfirmed newcomer blocks start"),F.Act(Host,EHALRoomAction::Start),EHALRoomResult::NotReady);
-	F.Act(Client,EHALRoomAction::SelectVehicle,TEXT("Car_01"));
 	if (!TestEqual(TEXT("Client confirmation succeeds"),F.Act(Client,EHALRoomAction::ConfirmVehicle),EHALRoomResult::Accepted)) { return false; }
 	TestTrue(TEXT("Same model has distinct identities and instances"),Host->GetPawn()->GetClass()==Client->GetPawn()->GetClass()
 		&& Host->GetPawn()!=Client->GetPawn() && Host->GetPlayerState<AHALPlayerState>()->GetRoomData().Color!=Client->GetPlayerState<AHALPlayerState>()->GetRoomData().Color);
@@ -134,7 +143,6 @@ bool FHALPracticeSingleTest::RunTest(const FString&)
 {
 	{
 		FPracticeWorld F; F.Start(0); auto* Host=F.Player();
-		F.Act(Host,EHALRoomAction::SelectVehicle,TEXT("Car_01"));
 		TestEqual(TEXT("Standalone native room confirms one real player"),F.Act(Host,EHALRoomAction::ConfirmVehicle),EHALRoomResult::Accepted);
 		TestEqual(TEXT("Development single host may lock without fake players"),F.Act(Host,EHALRoomAction::Start),EHALRoomResult::Accepted);
 		TestEqual(TEXT("Exactly one real roster member"),F.Room->GetData().LockedRoster.Num(),1);

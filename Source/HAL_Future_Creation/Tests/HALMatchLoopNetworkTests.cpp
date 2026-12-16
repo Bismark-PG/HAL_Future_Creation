@@ -298,7 +298,8 @@ namespace
 				if (Identity.Phase==EHALRoomPlayerPhase::Selecting)
 				{
 					static const FName ShowCars[]={TEXT("Car_05"),TEXT("Car_09"),TEXT("Car_08"),TEXT("Car_04")};
-					if (Identity.VehicleId.IsNone()) { PC->SelectRoomVehicle(bCheckFinish?ShowCars[FMath::Clamp(Identity.Number-1,0,3)]:(Host?FName(TEXT("Car_01")):FName(TEXT("Car_02")))); }
+					const FName DesiredVehicle = bCheckFinish ? ShowCars[FMath::Clamp(Identity.Number-1,0,3)] : FName(Host ? TEXT("Car_03") : TEXT("Car_05"));
+					if (Identity.VehicleId != DesiredVehicle) { PC->SelectRoomVehicle(DesiredVehicle); }
 					else { PC->ConfirmRoomVehicle(); }
 				}
 				else if (Identity.Phase==EHALRoomPlayerPhase::Ready && PC->GetPawn() && PS->AreVehicleAbilitiesReady(Cast<ATestVehiclePawn>(PC->GetPawn())))

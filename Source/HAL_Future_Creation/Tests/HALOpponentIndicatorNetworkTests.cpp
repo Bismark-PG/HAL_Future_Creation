@@ -200,7 +200,8 @@ namespace
 		{
 			if (Identity.Phase == EHALRoomPlayerPhase::Selecting)
 			{
-				if (Identity.VehicleId.IsNone()) { PC->SelectRoomVehicle(Host ? TEXT("Car_03") : TEXT("Car_02")); }
+				const FName DesiredVehicle = Host ? TEXT("Car_03") : TEXT("Car_05");
+				if (Identity.VehicleId != DesiredVehicle) { PC->SelectRoomVehicle(DesiredVehicle); }
 				else { PC->ConfirmRoomVehicle(); }
 			}
 			else if (Host && Data.Members.Num()==4 && Room->CheckStart(PC)==EHALRoomResult::Accepted) { PC->RequestStartMatch(); }

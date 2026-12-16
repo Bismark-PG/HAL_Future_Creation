@@ -24,7 +24,11 @@
 
 ## 维护选车目录和旋转预览
 
-开发房间和展览房间共用 `/Game/Data/Gameflow/DA_VehicleCatalog_Default`。正式目录现有 `Car_01` 至 `Car_12`，左右按钮按 `Vehicles` 数组顺序循环。确认时，服务器通过该行的 `VehicleClass` 生成可驾驶车辆。
+开发房间和展览房间共用 `/Game/Data/Gameflow/DA_VehicleCatalog_Default`。正式目录有 `Car_03` 至 `Car_12` 共十辆车。Car01、Car02 保留测试资源，正式房间不接受这两个 ID。
+
+新玩家入房时，服务器预选 `Vehicles` 的第一项，当前为 Car03。要换默认车，把目标行移到数组首位即可。左右按钮按数组顺序循环。预选后仍为选车中，玩家确认后才会通过对应的 `VehicleClass` 生成练习车辆。取消确认或赛后返房时保留上次选择。
+
+页码和下方斜条都按目录数量显示。`VehicleIndicatorRow` 现有 12 个位置，房间界面会收起多余的格子。如果今后超过 12 辆，需同步扩充该行和对应的高亮逻辑。
 
 | 位置 | 以 Car03 为例 |
 |---|---|
@@ -66,7 +70,7 @@ RunCommandlet HALBuildVehicleHUDStyleCommandlet -Catalog=/Game/Data/Gameflow/DA_
 
 **静态图。** 复拍时只给离屏拍摄进程加 `-NoTextureStreaming`，载入车辆材质并预拍一帧，用 `ListTextures -CSV` 核对实载尺寸后，按原机位输出 1254 × 1254。十张 PNG 已重新导入原有同名纹理。另开 UE 进程从正式资产导出，十张 RGBA 与复拍源图逐像素一致。Car01、02 的纹理包 SHA-256 与替换前一致。[车门和车号的原尺寸对照](../Presentation/Images/VehiclePortrait_Decal_Comparison.png)
 
-**旋转模型。** 在 `DA_VehicleCatalog_Default → Vehicles → Display → Preview` 勾选 `Full Detail Selection Preview`。正式目录只给 Car03–12 开启。离屏摄影棚远离玩家相机，默认流送曾让 Car06 的 2048 × 2048 贴花在旋转时只载入 64 × 64。房间更新所选车型后，现在只为当前预览网格申请完整贴图。切回 Car01、02、确认进入练习或关闭房间时，UE 恢复按距离管理该组件。
+**旋转模型。** 在 `DA_VehicleCatalog_Default → Vehicles → Display → Preview` 勾选 `Full Detail Selection Preview`。正式目录的十辆车均已开启。离屏摄影棚远离玩家相机，默认流送曾让 Car06 的 2048 × 2048 贴花在旋转时只载入 64 × 64。房间更新所选车型后，只为当前预览网格申请完整贴图。切换到未开启此选项的车型、确认进入练习或关闭房间时，UE 恢复按距离管理该组件。
 
 **实测。** 2026-11-26 在 UE 5.8.3、D3D12、默认纹理流送下进入 `MVPB_PracticeRoom`，用正式选车按钮轮选 12 辆车。每辆车都正常旋转。Car03–12 的 43 组车型与材质贴图组合实载尺寸均达到纹理上限。再次从 Car12 切到 Car01、02，再选 Car03 确认进入练习，预览的流送开关均按预期切换。目录与房间 UI 自动化共 14 项通过。[选车界面实拍](../Presentation/Images/VehiclePortrait_Selection_Verified.png)
 

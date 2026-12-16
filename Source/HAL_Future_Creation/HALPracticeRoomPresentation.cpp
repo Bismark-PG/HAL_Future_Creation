@@ -64,10 +64,18 @@ void UHALPracticeRoomWidget::RefreshPresentation()
 	if (Path!=CatalogPath)
 	{
 		if (CatalogLoad) { CatalogLoad->CancelHandle(); }
-		CatalogPath=Path; LoadedCatalog=nullptr;
-		if (!Path.IsNull() && FPackageName::DoesPackageExist(Path.GetLongPackageName()))
-		{ CatalogLoad=UAssetManager::GetStreamableManager().RequestAsyncLoad(Path,FStreamableDelegate::CreateWeakLambda(this,[this,Path]
-			{ if (CatalogPath==Path) { LoadedCatalog=Cast<UHALVehicleCatalog>(Path.ResolveObject()); } })); }
+		CatalogPath=Path;
+		// The host already loaded the catalog during room validation. Use it on the first view.
+		LoadedCatalog=R->GetData().Catalog.Get();
+		if (!LoadedCatalog && !Path.IsNull() && FPackageName::DoesPackageExist(Path.GetLongPackageName()))
+		{
+			CatalogLoad=UAssetManager::GetStreamableManager().RequestAsyncLoad(Path,FStreamableDelegate::CreateWeakLambda(this,[this,Path]
+			{
+				if (CatalogPath!=Path) { return; }
+				LoadedCatalog=Cast<UHALVehicleCatalog>(Path.ResolveObject());
+				RefreshFromRoomState();
+			}));
+		}
 	}
 	const auto* PS=GetOwningPlayerState<AHALPlayerState>();
 	const auto* Entry=PS && LoadedCatalog?LoadedCatalog->Vehicles.FindByPredicate([PS](const FHALVehicleCatalogEntry& E){ return E.VehicleId==PS->GetRoomData().VehicleId; }):nullptr;

@@ -108,9 +108,9 @@ def check_slots(profile, manifest):
 
 
 def check_vehicle_grants(library):
-    """Check the actual selected pawn, including the two game modes' shared boost fallback."""
+    """Check the actual selectable pawns in the production room catalog."""
     expected = {name[3:5]: name for name in VEHICLES if name.startswith("Car")}
-    expected.update({"01": "SlipperyTrail", "02": "MovementBoost", "10": "HookThrow", "11": "SlipperyTrail"})
+    expected.update({"10": "HookThrow", "11": "SlipperyTrail"})
     catalog = load("/Game/Data/Gameflow/DA_VehicleCatalog_Default")
     resolved = {}
     for row in fields(catalog, "vehicles"):
