@@ -4,6 +4,7 @@
 #include "UObject/UnrealType.h"
 #include "../HALMatchHUDWidget.h"
 #include "../HALMatchFinishWidget.h"
+#include "../HALPracticePlayerCardWidget.h"
 #include "Engine/Font.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
@@ -256,6 +257,144 @@ bool FHALTravelLoadingTipBindingTest::RunTest(const FString&)
 	Loading->StartPresentation();
 	TestEqual(TEXT("The selected tip is written to TXT_TipContext"), TipLabel->GetText().ToString(), Expected);
 	TestEqual(TEXT("The new label takes priority over TipText"), Loading->TipText->GetText().ToString(), Placeholder.ToString());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALTravelLoadingPlayerCountTest,
+	"HAL.FutureCreation.GameFlow.UIIntegration.TravelLoadingPlayerCount",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FHALTravelLoadingPlayerCountTest::RunTest(const FString&)
+{
+	auto* GI = NewObject<UHALNetworkGameInstance>(GEngine);
+	GI->InitializeStandalone();
+	auto* World = GI->GetWorld();
+	ON_SCOPE_EXIT
+	{
+		GI->Shutdown();
+		World->DestroyWorld(false);
+		GEngine->DestroyWorldContext(World);
+	};
+
+	auto* Loading = CreateWidget<UHALTravelLoadingWidget>(GI);
+	auto* Tree = Loading->WidgetTree.Get();
+	auto* Root = Tree->ConstructWidget<UVerticalBox>();
+	Tree->RootWidget = Root;
+	auto* PlayerCount = Tree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("TXT_PlayerCount"));
+	Root->AddChild(PlayerCount);
+
+	Loading->StartPresentation();
+	TestEqual(TEXT("An empty snapshot shows zero players"), PlayerCount->GetText().ToString(), FString(TEXT("0 / 4 PLAYERS")));
+	TArray<FHALTravelRosterSlot> Seats;
+	Seats.SetNum(4);
+	Seats[0].bOccupied = true;
+	Seats[3].bOccupied = true;
+	FHALWidgetExtensionTestAccess::SetTravelRoster(GI, Seats);
+	Loading->StartPresentation();
+	TestEqual(TEXT("Only occupied seats count, including when there are vacant middle slots"),
+		PlayerCount->GetText().ToString(), FString(TEXT("2 / 4 PLAYERS")));
+	Seats[0].bOccupied = false;
+	FHALWidgetExtensionTestAccess::SetTravelRoster(GI, Seats);
+	Loading->StartPresentation();
+	TestEqual(TEXT("A reused loading screen refreshes the count"), PlayerCount->GetText().ToString(), FString(TEXT("1 / 4 PLAYERS")));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALMatchToRoomPlayerCardsTest,
+	"HAL.FutureCreation.GameFlow.UIIntegration.MatchToRoomPlayerCards",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FHALMatchToRoomPlayerCardsTest::RunTest(const FString&)
+{
+	auto* GI = NewObject<UHALNetworkGameInstance>(GEngine);
+	GI->InitializeStandalone();
+	auto* World = GI->GetWorld();
+	ON_SCOPE_EXIT
+	{
+		GI->Shutdown();
+		World->DestroyWorld(false);
+		GEngine->DestroyWorldContext(World);
+	};
+
+	auto* LoadingClass = LoadClass<UHALTravelLoadingWidget>(nullptr,
+		TEXT("/Game/UI/GameFlow/Screens/WBP_Loading_MatchToRoom.WBP_Loading_MatchToRoom_C"));
+	if (!TestNotNull(TEXT("Return overlay Blueprint"), LoadingClass)) { return false; }
+	auto* Loading = CreateWidget<UHALTravelLoadingWidget>(GI, LoadingClass);
+	if (!TestNotNull(TEXT("Return overlay instance"), Loading)) { return false; }
+	auto* Count = Cast<UTextBlock>(Loading->GetWidgetFromName(TEXT("TXT_PlayerCount")));
+	if (!TestNotNull(TEXT("Return overlay count"), Count)) { return false; }
+
+	const FName CardNames[] = {TEXT("PlayerCard_P1"), TEXT("PlayerCard_P2"), TEXT("PlayerCard_P3"), TEXT("PlayerCard_P4")};
+	UHALPracticePlayerCardWidget* Cards[UE_ARRAY_COUNT(CardNames)] = {};
+	for (int32 Index = 0; Index < UE_ARRAY_COUNT(CardNames); ++Index)
+	{
+		Cards[Index] = Cast<UHALPracticePlayerCardWidget>(Loading->GetWidgetFromName(CardNames[Index]));
+		if (!TestNotNull(CardNames[Index].ToString(), Cards[Index])) { return false; }
+	}
+
+	FHALTravelRosterSlot Host;
+	Host.SeatIndex = 3;
+	Host.bOccupied = true;
+	Host.bIsHost = true;
+	Host.VehicleId = TEXT("Car_12");
+	Host.VehicleName = FText::FromString(TEXT("Car12 Display"));
+	Host.VehicleIcon = LoadObject<UTexture2D>(nullptr, TEXT("/Engine/EngineResources/WhiteSquareTexture.WhiteSquareTexture"));
+	if (!TestNotNull(TEXT("Test icon"), Host.VehicleIcon.Get())) { return false; }
+	FHALTravelRosterSlot Guest = Host;
+	Guest.SeatIndex = 1;
+	Guest.bIsHost = false;
+	Guest.VehicleId = TEXT("Car_03");
+	Guest.VehicleName = FText::FromString(TEXT("Car03 Display"));
+	FHALWidgetExtensionTestAccess::SetTravelRoster(GI, {Host, Guest});
+	Loading->StartPresentation();
+	TestEqual(TEXT("The same snapshot counts both occupied seats"), Count->GetText().ToString(), FString(TEXT("2 / 4 PLAYERS")));
+	for (int32 Index = 0; Index < UE_ARRAY_COUNT(Cards); ++Index)
+	{
+		auto* Card = Cards[Index];
+		const bool bOccupied = Index == 1 || Index == 3;
+		const auto* Number = Cast<UTextBlock>(Card->GetWidgetFromName(TEXT("TXT_PlayerNumber")));
+		if (TestNotNull(TEXT("Player number text"), Number))
+		{
+			TestEqual(TEXT("P number uses the slot rather than the snapshot order"), Number->GetText().ToString(), FString::Printf(TEXT("P%d"), Index+1));
+		}
+		const auto* Name = Cast<UTextBlock>(Card->GetWidgetFromName(TEXT("TXT_VehicleName")));
+		if (TestNotNull(TEXT("Vehicle name text"), Name))
+		{
+			const FString Expected = Index == 1 ? Guest.VehicleName.ToString() : (Index == 3 ? Host.VehicleName.ToString() : TEXT("EMPTY"));
+			TestEqual(TEXT("Vehicle names follow roster seat indices"), Name->GetText().ToString(), Expected);
+		}
+		auto* Icon = Cast<UImage>(Card->GetWidgetFromName(TEXT("IMG_VehicleIcon")));
+		if (TestNotNull(TEXT("Vehicle icon image"), Icon))
+		{
+			TestEqual(TEXT("Only occupied seats display an icon"), Icon->GetVisibility(), bOccupied ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+			if (bOccupied)
+			{
+				auto* MID = Icon->GetDynamicMaterial();
+				if (TestNotNull(TEXT("The icon keeps its card MID"), MID))
+				{
+					TestEqual(TEXT("The occupied card receives the roster icon"), MID->K2_GetTextureParameterValue(TEXT("VehicleTexture")), static_cast<UTexture*>(Host.VehicleIcon.Get()));
+				}
+			}
+		}
+		const auto* HostLabel = Card->GetWidgetFromName(TEXT("TXT_Host"));
+		if (TestNotNull(TEXT("Host label is in the replacement card"), HostLabel))
+		{
+			TestEqual(TEXT("Only the occupied host seat displays its label"), HostLabel->GetVisibility(), Index == 3 ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+		}
+		if (auto* LegacyBox = Loading->GetWidgetFromName(FName(*FString::Printf(TEXT("P%dBox"), Index+1))))
+		{
+			TestEqual(TEXT("A retained legacy box does not render"), LegacyBox->GetVisibility(), ESlateVisibility::Collapsed);
+			LegacyBox->RemoveFromParent();
+		}
+	}
+
+	FHALWidgetExtensionTestAccess::SetTravelRoster(GI, {Guest});
+	Loading->StartPresentation();
+	TestEqual(TEXT("The overlay updates its count after removing legacy boxes from the test instance"),
+		Count->GetText().ToString(), FString(TEXT("1 / 4 PLAYERS")));
+	const auto* PreviousHost = Cards[3]->GetWidgetFromName(TEXT("TXT_Host"));
+	if (TestNotNull(TEXT("Reused card keeps its host label widget"), PreviousHost))
+	{
+		TestEqual(TEXT("An empty reused seat clears HOST"), PreviousHost->GetVisibility(), ESlateVisibility::Collapsed);
+	}
 	return true;
 }
 

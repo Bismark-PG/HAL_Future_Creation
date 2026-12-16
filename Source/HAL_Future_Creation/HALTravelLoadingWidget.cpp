@@ -2,7 +2,9 @@
 
 #include "HALTravelLoadingWidget.h"
 
+#include "Algo/Count.h"
 #include "HALNetworkGameInstance.h"
+#include "HALPracticePlayerCardWidget.h"
 #include "Components/Image.h"
 #include "Components/PanelWidget.h"
 #include "Components/ProgressBar.h"
@@ -12,6 +14,9 @@
 namespace
 {
 	const FName ProgressParameter(TEXT("Progress"));
+	const FName PlayerCardNames[] = {
+		TEXT("PlayerCard_P1"), TEXT("PlayerCard_P2"), TEXT("PlayerCard_P3"), TEXT("PlayerCard_P4")
+	};
 }
 
 int32 UHALTravelLoadingWidget::GetDisplayedPercent() const
@@ -63,6 +68,7 @@ void UHALTravelLoadingWidget::StartPresentation()
 		const FString Raw = Picked.ToString();
 		TipLabel->SetText(Raw.Contains(TEXT("\\n")) ? FText::FromString(Raw.Replace(TEXT("\\n"), TEXT("\n"))) : Picked);
 	}
+	RefreshPlayerRoster();
 
 	HoldStartProgress = 0.05f;
 	LastBroadcastPercent = -1;
@@ -70,6 +76,37 @@ void UHALTravelLoadingWidget::StartPresentation()
 	ApplyTextStyle();
 	ApplyProgressVisual(HoldStartProgress);
 	OnTravelPresentationStarted();
+}
+
+void UHALTravelLoadingWidget::RefreshPlayerRoster()
+{
+	const TArray<FHALTravelRosterSlot> Roster = GetTravelRoster();
+	for (int32 SeatIndex = 0; SeatIndex < UE_ARRAY_COUNT(PlayerCardNames); ++SeatIndex)
+	{
+		auto* Card = Cast<UHALPracticePlayerCardWidget>(GetWidgetFromName(PlayerCardNames[SeatIndex]));
+		if (!Card)
+		{
+			continue;
+		}
+		const FHALTravelRosterSlot* RosterSeat = Roster.FindByPredicate([SeatIndex](const FHALTravelRosterSlot& Entry)
+		{
+			return Entry.SeatIndex == SeatIndex;
+		});
+		const bool bOccupied = RosterSeat && RosterSeat->bOccupied;
+		const FName VehicleId = bOccupied ? RosterSeat->VehicleId : NAME_None;
+		const FText VehicleName = bOccupied && !RosterSeat->VehicleName.IsEmpty() ? RosterSeat->VehicleName
+			: (VehicleId.IsNone() ? FText::GetEmpty() : FText::FromName(VehicleId));
+		Card->SetPlayerCardData(SeatIndex + 1, VehicleName, bOccupied ? RosterSeat->VehicleIcon.Get() : nullptr,
+			UHALPracticePlayerCardWidget::ResolveVehicleAccent(VehicleId), bOccupied);
+		Card->SetHostIndicator(bOccupied && RosterSeat->bIsHost);
+	}
+
+	if (auto* PlayerCount = Cast<UTextBlock>(GetWidgetFromName(TEXT("TXT_PlayerCount"))))
+	{
+		const int32 OccupiedSeats = static_cast<int32>(Algo::CountIf(Roster,
+			[](const FHALTravelRosterSlot& Seat) { return Seat.bOccupied; }));
+		PlayerCount->SetText(FText::Format(NSLOCTEXT("HALTravelLoading", "RosterPlayerCount", "{0} / 4 PLAYERS"), OccupiedSeats));
+	}
 }
 
 void UHALTravelLoadingWidget::ResolveMaterialProgressWidgets()

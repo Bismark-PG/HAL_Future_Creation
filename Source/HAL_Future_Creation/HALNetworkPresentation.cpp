@@ -740,10 +740,12 @@ void UHALNetworkGameInstance::CaptureTravelRoster()
 		Slot.PlayerNumber=PData.Number>0?PData.Number:(Seat+1);
 		Slot.VehicleId=PData.VehicleId;
 		Slot.SlotColor=PData.Color;
+		if (!Slot.VehicleId.IsNone()) { Slot.VehicleName=FText::FromName(Slot.VehicleId); }
 		if (Catalog && !Slot.VehicleId.IsNone())
 		{
 			if (const FHALVehicleCatalogEntry* Entry=Catalog->Vehicles.FindByPredicate([&](const FHALVehicleCatalogEntry& E){ return E.VehicleId==Slot.VehicleId; }))
 			{
+				if (!Entry->DisplayName.IsEmpty()) { Slot.VehicleName=Entry->DisplayName; }
 				Slot.VehicleIcon=!Entry->Icon.IsNull()?Entry->Icon.LoadSynchronous():Entry->PreviewImage.LoadSynchronous();
 			}
 		}

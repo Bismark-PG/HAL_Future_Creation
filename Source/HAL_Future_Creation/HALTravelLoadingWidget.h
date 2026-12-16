@@ -33,6 +33,9 @@ struct HAL_FUTURE_CREATION_API FHALTravelRosterSlot
 	FName VehicleId = NAME_None;
 
 	UPROPERTY(BlueprintReadOnly, Category="Loading|Roster")
+	FText VehicleName;
+
+	UPROPERTY(BlueprintReadOnly, Category="Loading|Roster")
 	TObjectPtr<UTexture2D> VehicleIcon = nullptr;
 
 	UPROPERTY(BlueprintReadOnly, Category="Loading|Roster")
@@ -120,6 +123,7 @@ protected:
 	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
 
 private:
+	void RefreshPlayerRoster();
 	void ResolveMaterialProgressWidgets();
 	void ApplyTextStyle();
 	float EvaluateStaggeredCurve(float Alpha) const;

@@ -23,6 +23,7 @@ struct FHALWidgetExtensionTestAccess
 	static bool MatchTravel(UHALNetworkGameInstance* GI,const FString& Source,const FString& Destination,bool Seamless=true)
 	{ return GI->IsMatchTravel(Source,Destination,Seamless); }
 	static UUserWidget* TravelWidget(UHALNetworkGameInstance* GI) { return GI->TravelLoadingWidget; }
+	static void SetTravelRoster(UHALNetworkGameInstance* GI,const TArray<FHALTravelRosterSlot>& Seats) { GI->TravelRosterSnapshot=Seats; }
 	static UUserWidget* PreparedLoadingWidget(UHALNetworkGameInstance* GI) { return GI->PreparedLoadingWidget; }
 	static UTextureRenderTarget2D* LoadingAtlas(UHALNetworkGameInstance* GI) { return GI->LoadingTextAtlasTexture; }
 	static UTextureRenderTarget2D* TravelForeground(UHALNetworkGameInstance* GI) { return GI->TravelLoadingForeground; }
