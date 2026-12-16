@@ -2,6 +2,7 @@
 #include "Misc/AutomationTest.h"
 #include "../HALMatchBallLifecycle.h"
 #include "../HALSpecialBallPad.h"
+#include "../HALSpecialBallLightSubsystem.h"
 #include "../HALMatchFeverDefinition.h"
 #include "../HALMatchGameState.h"
 #include "../BasicBallActor.h"
@@ -23,6 +24,7 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Components/DirectionalLightComponent.h"
+#include "Components/PointLightComponent.h"
 #include "Components/SceneCaptureComponent2D.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/SceneCapture2D.h"
@@ -197,6 +199,78 @@ bool FHALSpecialBallSupplyTest::RunTest(const FString&)
 		Supply->Deliver();
 		for (auto* Ball : Balls()) { Ball->Destroy(); }
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALSpecialBallLightTest, "HAL.RenderSmoke.SpecialBall.LocalLightBudget",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FHALSpecialBallLightTest::RunTest(const FString&)
+{
+	FMatchBallWorld Fixture;
+	auto* World = Fixture.World;
+	auto* Lights = World->GetSubsystem<UHALSpecialBallLightSubsystem>();
+	if (!TestNotNull(TEXT("Rendering world has its own pool"), Lights)) { return false; }
+	auto* Settings = GetMutableDefault<UHALMatchBallSettings>();
+	const float Previous = Settings->SpecialBallLightLumens;
+	ON_SCOPE_EXIT { Settings->SpecialBallLightLumens = Previous; };
+	Settings->SpecialBallLightLumens = 160.f;
+	FMatrix View = FMatrix::Identity;
+	View.M[0][0] = View.M[1][1] = .0002;
+	const auto Refresh = [&]() { Lights->RefreshForView(View, FVector::ZeroVector); };
+	const auto Lit = [&](const AHALSpecialBall& Ball) -> UPointLightComponent*
+	{
+		for (UPointLightComponent* Light : Lights->Pool)
+		{
+			if (Light->IsVisible() && Light->GetAttachParent() == Ball.GetVisualMesh()) { return Light; }
+		}
+		return nullptr;
+	};
+	const auto* Arena = ProductionBallArena();
+	UClass* PrimaryClass = Arena ? Arena->PrimaryBallClass.LoadSynchronous() : nullptr;
+	if (!TestNotNull(TEXT("Production primary"), PrimaryClass)
+		|| !TestNotNull(TEXT("Spawn primary"), World->SpawnActor<ABasicBallActor>(PrimaryClass))) { return false; }
+	Refresh();
+	TestTrue(TEXT("No light for the primary ball"), Lights->Pool.IsEmpty());
+	TArray<AHALSpecialBall*> Balls;
+	for (UClass* Type : {AHALExplosiveBall::StaticClass(), AHALBlackHoleBall::StaticClass(),
+		AHALMeteorBall::StaticClass(), AHALTimedBombBall::StaticClass(), AHALHomingBall::StaticClass()})
+	{
+		auto* Ball = World->SpawnActor<AHALSpecialBall>(Type, FVector(850 * (Balls.Num() + 1), 0, 100), FRotator::ZeroRotator);
+		if (!TestNotNull(TEXT("Spawn special"), Ball)) { return false; }
+		Balls.Add(Ball);
+	}
+	Refresh();
+	TestEqual(TEXT("Five visible specials share four slots"), Lights->Pool.Num(), 4);
+	TestNull(TEXT("Farthest ball waits"), Lit(*Balls.Last()));
+	for (int32 Index = 0; Index < 4; ++Index)
+	{
+		auto* Light = Lit(*Balls[Index]);
+		if (!TestNotNull(TEXT("Near ball receives a light"), Light)) { return false; }
+		TestTrue(TEXT("Tint follows supply palette"), Light->GetLightColor().Equals(
+			FHALArenaResponse::BallTint(HALSpecialBall::KindOf(*Balls[Index])), .01f));
+		TestTrue(TEXT("Direct only"), !Light->CastShadows && Light->IndirectLightingIntensity == 0.f
+			&& Light->VolumetricScatteringIntensity == 0.f && Light->Intensity == 160.f);
+	}
+	const auto Move = [&](int32 Index, double X)
+	{
+		Balls[Index]->SetActorLocation(FVector(X, 0, 100), false, nullptr, ETeleportType::TeleportPhysics);
+	};
+	Move(0, 6000);
+	Refresh();
+	TestNull(TEXT("Offscreen light retired"), Lit(*Balls[0]));
+	TestNotNull(TEXT("Next visible ball inherits its slot"), Lit(*Balls.Last()));
+	TestEqual(TEXT("Pool cannot grow on reassignment"), Lights->Pool.Num(), 4);
+	for (int32 Index = 1; Index < 5; ++Index) { Move(Index, 2000); }
+	Refresh();
+	for (UPointLightComponent* Light : Lights->Pool)
+	{
+		TestEqual(TEXT("Coincident balls share one brightness budget"), Light->Intensity, 40.f);
+	}
+	Balls.Last()->Destroy();
+	TestTrue(TEXT("Destroy immediately detaches and hides"), Lights->Pool.ContainsByPredicate(
+		[](const auto& L) { return !L->GetAttachParent() && !L->IsVisible(); }));
+	for (int32 Index = 0; Index < 4; ++Index) { Balls[Index]->Destroy(); }
+	TestTrue(TEXT("No polling between waves"), Lights->Balls.IsEmpty() && !Lights->RefreshTimer.IsValid());
 	return true;
 }
 

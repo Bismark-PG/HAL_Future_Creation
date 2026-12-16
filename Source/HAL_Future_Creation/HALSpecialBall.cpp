@@ -1,4 +1,5 @@
 #include "HALSpecialBall.h"
+#include "HALSpecialBallLightSubsystem.h"
 #include "HALIncomingBallWidget.h"
 #include "HALSpecialBallCue.h"
 #include "HALBombActor.h"
@@ -278,6 +279,10 @@ void AHALSpecialBall::OnRep_Clock()
 	if (!bPresentationReady) { return; }
 	UpdateStaging();
 	VisualMesh->SetVisibility(Clock.bStarted);
+	if (IsActiveForPresentation())
+	{
+		if (auto* Lights = GetWorld()->GetSubsystem<UHALSpecialBallLightSubsystem>()) { Lights->Track(*this); }
+	}
 	if (Surface || BodyCorona)
 	{
 		const auto* Type = GetTypeDefinition();
@@ -337,6 +342,7 @@ void AHALSpecialBall::OnAcceptedVehicleHit()
 
 void AHALSpecialBall::EndPlay(EEndPlayReason::Type Reason)
 {
+	if (auto* Lights = GetWorld()->GetSubsystem<UHALSpecialBallLightSubsystem>()) { Lights->Forget(*this); }
 	if (auto* State = GetWorld()->GetGameState<AHALMatchGameState>())
 	{ State->OnMatchPhaseChanged.RemoveDynamic(this, &ThisClass::OnMatchPhaseChanged); }
 	GetWorldTimerManager().ClearTimer(ExpiryTimer);

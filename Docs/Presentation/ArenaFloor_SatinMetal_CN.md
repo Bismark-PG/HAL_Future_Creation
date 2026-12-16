@@ -48,7 +48,7 @@ UE 5.8.3 从磁盘重载后逐项比对，原 161 个 Actor 现有 160 个，保
 
 ## 正式比赛的场地响应
 
-`MVPB_Match` 中选中 **Lighting → Fever Stage Lighting**，在 Details 搜索下列参数。调整只影响比赛表现。练习场与其他未配置该灯架的关卡不会额外生成地板或灯光。
+`MVPB_Match` 中选中 **Lighting → Fever Stage Lighting**，在 Details 搜索下列参数。调整只影响比赛表现。练习场与其他未配置该灯架的关卡不会触发这组场地响应。
 
 | 场景 | 第一版节奏 | 调整项 |
 |---|---|---|
@@ -62,6 +62,19 @@ UE 5.8.3 从磁盘重载后逐项比对，原 161 个 Actor 现有 160 个，保
 被占用的盘单独保持微弱呼吸。实际投放后才有短闪，取消或超时熄灭。投放周期与等待期限继续在 `DA_Arena_SpecialBallSupply` 调整。同一批淘汰共用一次外圈响应。如果该次淘汰开启 Fever，绕场从对应的看台接上。最后一击的慢动作优先。开场倒计时没有接入这套效果。
 
 在开发版正式地图控制台输入 `hal.ArenaResponse Main`，可在本地玩家车下预览。末尾也接受 `Explosive`、`BlackHole`、`Meteor`、`TimedBomb`、`Homing` 或 `KO`。这些命令只预览灯光。使用 `hal.Fever on` 和 `hal.Fever off` 可查看进场和恢复。
+
+<a id="special-ball-lights"></a>
+
+## 特殊球随球灯光
+
+在 **Project Settings → HAL Match Ball → Presentation → Special Ball Lights** 调整。默认值保存在 `Config/DefaultGame.ini`，与场地灯架、球体自发光和投放预告分开控制。
+
+| 参数 | 默认值 | 作用 |
+|---|---|---|
+| Special Ball Light Lumens | 150 lm | 单球光通量。填 0 可关闭随球灯光，地板、护网、生成盘及 Fever 响应照常工作。 |
+| Special Ball Light Radius | 650 cm | 光照衰减半径，可调 200 至 800 cm。不会改变拾取或攻击范围。 |
+
+每位玩家的画面最多同时启用四盏无投影点光。特殊球在场、持有和飞行时，光源跟随本地显示的球体，沿用命中与投放的五种颜色。球靠近画面边缘时光斑淡出，超出四颗时优先照亮靠近当前跟随目标的球。距离接近的球分摊亮度。球被消耗、离开画面或持有者进入烟幕隐蔽时释放灯位。普通球、技能和特殊球消耗后留下的效果不占用灯位。
 
 <a id="arena-ambience-ideas"></a>
 

@@ -67,6 +67,12 @@ public:
 	/** Lowest color intensity during a pulse. The dark outline stays solid at every phase. */
 	UPROPERTY(Config, EditAnywhere, Category="Presentation", meta=(ClampMin=".15", ClampMax="1"))
 	float SupplyNoticeMinBrightness = .28f;
+	/** Local spill from one visible special ball, in lumens. Nearby balls share the brightness. Zero disables it. */
+	UPROPERTY(Config, EditAnywhere, Category="Presentation|Special Ball Lights", meta=(ClampMin="0", ClampMax="680", Units="lm"))
+	float SpecialBallLightLumens = 150.f;
+	/** Maximum reach of the unshadowed spill, in cm. Does not affect gameplay or the arena responses. */
+	UPROPERTY(Config, EditAnywhere, Category="Presentation|Special Ball Lights", meta=(ClampMin="200", ClampMax="800", Units="cm"))
+	float SpecialBallLightRadius = 650.f;
 	/** Default type for the placeable explosive ball and its development spawn command. */
 	UPROPERTY(Config, EditAnywhere, Category="Special Balls") TSoftObjectPtr<UHALExplosiveBallDefinition> ExplosiveBallType;
 	UPROPERTY(Config, EditAnywhere, Category="Special Balls") TSoftObjectPtr<UHALBlackHoleBallDefinition> BlackHoleBallType;
