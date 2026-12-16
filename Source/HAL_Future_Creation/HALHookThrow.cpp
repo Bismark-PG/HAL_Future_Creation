@@ -386,6 +386,7 @@ void AHALHookThrow::UpdateVisual()
 	if(!Metal)
 	{
 		Chain->SetStaticMesh(FX.ChainMesh); Hook->SetStaticMesh(FX.HookMesh); Metal=UMaterialInstanceDynamic::Create(FX.MetalMaterial,this);
+		Chain->SetNumCustomDataFloats(1);
 		Chain->SetMaterial(0,Metal); Hook->SetMaterial(0,Metal);
 		Metal->SetVectorParameterValue(TEXT("DarkColor"),FX.DarkColor); Metal->SetVectorParameterValue(TEXT("MiddleColor"),FX.MiddleColor);
 		Metal->SetVectorParameterValue(TEXT("LightColor"),FX.LightColor); Metal->SetVectorParameterValue(TEXT("LightDirection"),FLinearColor(FX.LightDirection.GetSafeNormal()));
@@ -402,6 +403,20 @@ void AHALHookThrow::UpdateVisual()
 	const FVector Connection=FVector::Distance(S,E)>FX.HookChainOffset.Size()*HeadScale
 		?Head.TransformPosition(FX.HookChainOffset):S;
 	HALHook::BuildChain(S,Connection,Now-State.StartTime,FX,State.Phase==EHALHookPhase::Choosing||State.Phase==EHALHookPhase::Swinging,Poses);
-	Chain->ClearInstances(); Chain->AddInstances(Poses,false,true);
+	if (Chain->GetInstanceCount()!=Poses.Num())
+	{
+		Chain->ClearInstances();
+		if (!Poses.IsEmpty()) { Chain->AddInstances(Poses,false,true); }
+	}
+	else if (!Poses.IsEmpty()) { Chain->BatchUpdateInstancesTransforms(0,Poses,true,false,true); }
+	if (!Poses.IsEmpty())
+	{
+		TArray<float,TInlineAllocator<128>> Energy;
+		for (int32 Index=0; Index<Poses.Num(); ++Index)
+		{
+			Energy.Add(HALHook::LinkEnergy(Index,Poses.Num(),State.Phase,Now-State.PhaseTime,FX));
+		}
+		Chain->SetCustomData(0,Poses.Num()-1,Energy,true);
+	}
 	Hook->SetWorldTransform(Head);
 }

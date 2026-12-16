@@ -1,15 +1,14 @@
-// U=1 touches the leading blade. Two tapered cuts let the actual deck show
-// between the brush tips; the cuts merge into a single stroke at its head.
+// A narrow gilt leading line, with just enough ink underneath to survive a bright tile.
 float u = saturate(UV.x);
 float v = UV.y * 2.0 - 1.0;
 float bow = sin(3.14159 * u);
-float width = .70 * pow(u, .70);
-float center = .13 * bow;
-float field = width - abs(v - center);
-float cutA = (.085 * (1.0 - smoothstep(.20, .79, u))) - abs(v - center + .19*u + .09*bow);
-float cutB = (.055 * (1.0 - smoothstep(.10, .52, u))) - abs(v - center - .29*u - .06*bow);
-field = min(field, -min(cutA, (.79-u)*1.5));
-field = min(field, -min(cutB, (.52-u)*1.5));
 float aa = clamp(fwidth(v)*.65, .009, .11);
-float coverage = smoothstep(-aa, aa, field) * smoothstep(.0, .08, u);
-return float4(0., 0., 0., coverage * .98);
+float d = abs(v-.075*bow);
+float width = .02+.107*u;
+float coreLine = 1.-smoothstep(width-aa,width+aa,d);
+float glint = 1.-smoothstep(0.,width+.5*aa,d);
+float fringe = (1.-smoothstep(.1*u,.47*u+.02,d))*.54;
+float flank = 1.-smoothstep(.009,.045+aa,abs(v+.39*bow));
+float streak = max(coreLine,flank*bow*.58);
+float3 gold = lerp(float3(1.6,.47,.045),float3(2.8,1.9,.66),glint);
+return float4(lerp(float3(.026,.012,.038),gold,streak),max(fringe,streak)*smoothstep(.0,.42,u));

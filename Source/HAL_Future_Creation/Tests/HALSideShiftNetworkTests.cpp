@@ -1,6 +1,7 @@
 #if WITH_DEV_AUTOMATION_TESTS && !UE_BUILD_SHIPPING
 #include "Misc/AutomationTest.h"
 #include "HALSideShiftTestSupport.h"
+#include "Components/DynamicMeshComponent.h"
 #include "HALVehiclePresentationTestSupport.h"
 #include "../TestVehiclePawn.h"
 #include "../HALSideShiftAbility.h"
@@ -75,6 +76,7 @@ namespace
 		bool Announced=false, Armed=false, First=false, Second=false, SawOwn=false, SawOther=false, SawJets=false, SawMarks=false, SawFastTires=false, Finished=false, FloorReady=false, Placed=false;
 		double SettledAt=-1;
 		bool ReleaseChecked=false;
+		bool bLocalWake=false,bRemoteWake=false,bTurnWake=false;
 		bool CoreChecked=false,MovingCast=false;
 		bool bSpawnedCarryBalls=false, bLostCarry=false;
 		TWeakObjectPtr<ABasicBallActor> CarryBall;
@@ -199,6 +201,11 @@ namespace
 			if(First)
 			{
 				SawOwn|=V.Activation.IsValid()&&V.bDriving; SawOther|=R.Activation.IsValid()&&R.bDriving;
+				const auto* LocalWake=FHALSideShiftTestAccess::Wake(*C);
+				const auto* RemoteWake=FHALSideShiftTestAccess::Wake(*Remote);
+				bLocalWake|=LocalWake && LocalWake->IsVisible();
+				bRemoteWake|=RemoteWake && RemoteWake->IsVisible();
+				bTurnWake|=R.bArc && RemoteWake && RemoteWake->IsVisible();
 				if(V.Activation.IsValid()&&!FirstActivation.IsValid()) { FirstActivation=V.Activation; FirstServerStart=V.StartServerTime; }
 				if(FirstActivation.IsValid()&&RechargeAt<0) { RechargeAt=C->GetChargeView().NextRechargeServerTime; }
 				if(!Second) { Peak=FMath::Max(Peak,float(FVector::DotProduct(P->GetActorLocation()-Base,Direction))); }
@@ -248,6 +255,8 @@ namespace
 				Test->TestTrue(TEXT("Other endpoint sees accepted effect phase"),SawOther);
 				Test->TestTrue(TEXT("First shift reaches the saved straight-line distance"), FMath::IsNearlyEqual(Peak, Tuning.Distance, 40.f));
 				Test->TestTrue(TEXT("Mounted spark and smoke layers actually created"),SawJets);
+				Test->TestTrue(TEXT("Both drivers have visible motion strokes"),bLocalWake && bRemoteWake);
+				Test->TestTrue(TEXT("A remote drift displays the curved wake"),bTurnWake);
 				Test->TestTrue(TEXT("Shared tire marks emitted from real wheel support"),SawMarks);
 				Test->TestTrue(TEXT("Skill tire particles actually use accelerated per-component playback"),SawFastTires);
 				Test->TestFalse(TEXT("Expired skill cannot leave drift/tire demand active"),C->IsSkidActive());

@@ -134,6 +134,13 @@ bool FHALHookMotionTest::RunTest(const FString&)
 	M={}; M.Activation=FGuid::NewGuid(); M.bThrow=M.bPreserveHorizontal=true; M.DurationSeconds=.1f; M.ThrowVelocity=FVector(0,0,250); M.Stamp(nullptr,220,1.f/60);
 	TestTrue(TEXT("Detach preserves curved horizontal momentum"),M.ReleaseDelta(EndV,M.StartFrame).Equals(FVector(0,0,250)));
 	TArray<FTransform> Poses; FHALHookFX FX; HALHook::BuildChain(FVector::ZeroVector,FVector(1000,0,0),1,FX,false,Poses);
+	const auto At=[&](int32 Link,double Age){ return HALHook::LinkEnergy(Link,48,EHALHookPhase::Choosing,Age,FX); };
+	TestTrue(TEXT("Catch pulse starts at the hook and returns to the car"),
+		At(47,0)>At(0,0) && At(0,FX.PulseSeconds)>At(47,FX.PulseSeconds));
+	TestTrue(TEXT("One pulse travels by normalized chain length"),
+		At(23,FX.PulseSeconds*.5)>At(23,0)+1 && At(23,FX.PulseSeconds*1.5)==At(23,0));
+	FHALHookFX Muted=FX; Muted.AmberStrength=0.f;
+	TestEqual(TEXT("Zero strength mutes link markers and pulse"),HALHook::LinkEnergy(0,48,EHALHookPhase::Outbound,0,Muted),0.f);
 	TestTrue(TEXT("Interlocking chain is bounded"),Poses.Num()>20&&Poses.Num()<=FX.MaximumLinks);
 	TestTrue(TEXT("Adjacent rings alternate their planes"),FMath::Abs(FVector::DotProduct(Poses[0].GetRotation().GetUpVector(),Poses[1].GetRotation().GetUpVector()))<.3);
 	return true;

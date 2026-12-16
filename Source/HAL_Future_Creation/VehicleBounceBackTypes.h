@@ -10,6 +10,8 @@ struct FVehicleContactObservation
 	// Pre-step radians/s for contact-point presentation; not serialized in network history.
 	FVector AngularVelocity=FVector::ZeroVector;
 	FQuat Rotation=FQuat::Identity;
+	// Read-only cosmetic observation of a turn actually latched by the solver.
+	FGuid ShiftArc;
 };
 
 /** Physics-owned, rewindable horizontal bounce. Never changes Z or angular velocity. */

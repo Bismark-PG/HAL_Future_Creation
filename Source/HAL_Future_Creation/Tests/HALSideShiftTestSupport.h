@@ -27,6 +27,11 @@ struct FHALSideShiftTestAccess
 		C.Visual.ShiftSeconds=FHALSideShiftMotion{}.DurationSeconds; C.Visual.DriftSeconds=FHALSideShiftMotion{}.DriftSeconds; C.Visual.bDriving=true; C.OnRep_Visual();
 	}
 	static const auto& Jets(const UHALSideShiftComponent& C) { return C.Jets; }
+	static UDynamicMeshComponent* Wake(const UHALSideShiftComponent& C) { return C.MotionWake.Get(); }
+	static void Turn(UHALSideShiftComponent& C,double Age)
+	{
+		C.Visual.bArc=true; C.Visual.StartServerTime=C.ServerTime()-Age; C.OnRep_Visual();
+	}
 	static void ClearFX(UHALSideShiftComponent& C) { C.ClearParticles(true); }
 	static void EndFX(UHALSideShiftComponent& C) { C.Visual.bDriving=false; C.OnRep_Visual(); }
 	static void ReplayRequest(UHALSideShiftComponent& C,int8 Side,uint32 Sequence) { C.ProcessRequest(Side,Sequence); }

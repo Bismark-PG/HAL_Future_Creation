@@ -9,6 +9,8 @@
 #include "HALBallComicFXSettings.h"
 #include "HALBatarangAbility.h"
 #include "HALBatarangWidget.h"
+#include "HALIncomingBallWidget.h"
+#include "Engine/LocalPlayer.h"
 #include "HALSmokeScreenView.h"
 #include "HALVehiclePresentationComponent.h"
 #include "HALVehiclePresentationConfig.h"
@@ -104,17 +106,33 @@ void AHALBatarang::BindPinToBody(const FTransform& Frame)
 	if (Outward.IsNearlyZero()) { Outward = Body.MeshToWorld.InverseTransformVectorNoScale(Normal).GetSafeNormal2D(UE_SMALL_NUMBER,FVector::ForwardVector); }
 	// An unbaked/custom mesh still has a rounded waist. Production cars use a cut of their rendered triangles.
 	double Radius = .92/FMath::Sqrt(FMath::Square(Outward.X/Extent.X)+FMath::Square(Outward.Y/Extent.Y));
+	MeshNormal = Outward;
 	if (Profile)
 	{
 		const int32 Count = Profile->Radii.Num();
 		const double Angle = FMath::Atan2(Outward.Y,Outward.X);
-		const double Sample = (Angle < 0 ? Angle + UE_TWO_PI : Angle)*Count/UE_TWO_PI;
-		const int32 Floor = FMath::FloorToInt(Sample);
-		Radius = FMath::Lerp(Profile->Radii[Floor%Count],Profile->Radii[(Floor+1)%Count],Sample-Floor);
+		const auto RadiusAt=[&](double Theta)
+		{
+			const double Sample=(Theta<0 ? Theta+UE_TWO_PI : Theta)*Count/UE_TWO_PI;
+			const int32 Floor=FMath::FloorToInt(Sample);
+			return FMath::Lerp(Profile->Radii[Floor%Count],Profile->Radii[(Floor+1)%Count],Sample-Floor);
+		};
+		Radius=RadiusAt(Angle);
+		// Preserve the contact point, but align both wings with the shell across their span.
+		// A radial normal can sink a whole wing into a wheel arch on a long car.
+		const auto Shell=[&](double Theta)
+		{
+			const FVector Ray(FMath::Cos(Theta),FMath::Sin(Theta),0);
+			return Body.MeshToWorld.TransformVector(Ray*RadiusAt(Theta));
+		};
+		const double Delta=FMath::Clamp(FMath::Atan2(State.Config->WingSpan*.32,Shell(Angle).Size()),.10,.45);
+		const FVector Along=Shell(Angle+Delta)-Shell(Angle-Delta);
+		const FVector Cross=Body.MeshToWorld.InverseTransformVectorNoScale(Along);
+		const FVector Facing=FVector::CrossProduct(Cross,FVector::UpVector).GetSafeNormal2D();
+		if (FVector::DotProduct(Facing,Outward)>.4) { MeshNormal=Facing; }
 	}
 	PinnedMesh = Body.Mesh;
 	MeshAnchor = Center + Outward*Radius;
-	MeshNormal = Outward;
 	MeshUp = Body.MeshToWorld.InverseTransformVectorNoScale(Up);
 	PinBone = NAME_None;
 	const auto* Definition = State.Target->GetVehicleDefinition();
@@ -158,6 +176,14 @@ void AHALBatarang::Present(double Now)
 	auto* Car = Cast<ATestVehiclePawn>(GetOwner());
 	auto* PC = Car ? Cast<APlayerController>(Car->GetController()) : nullptr;
 	const bool bOwnerView = PC && PC->IsLocalController() && PC->GetLocalPlayer() && PC->GetPawn() == Car;
+	if (bPinned && IsValid(State.Target))
+	{
+		const auto* Driver=Cast<APlayerController>(State.Target->GetController());
+		if (Driver && Driver->GetPawn()==State.Target && Driver->GetLocalPlayer())
+		{
+			if (auto* HUD=Driver->GetLocalPlayer()->GetSubsystem<UHALIncomingBallHUDSubsystem>()) { HUD->TrackPin(*this); }
+		}
+	}
 	if (bPinned && HALSound::IsListener(State.Target))
 	{
 		if (auto* Mixer=HALSound::Get(this)) { Mixer->Phase(this,EHALMatchSound::PinnedWarning,State.PhaseStart,FVector::ZeroVector,State.Config,true); }

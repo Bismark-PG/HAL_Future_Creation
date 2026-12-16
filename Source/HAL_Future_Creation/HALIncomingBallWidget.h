@@ -10,6 +10,7 @@
 
 class ABasicBallActor;
 class AHALSpecialBall;
+class AHALBatarang;
 struct FHALBallComicFXConfig;
 struct FHALRoomData;
 struct FSceneViewProjectionData;
@@ -60,12 +61,15 @@ public:
 	const TOptional<FHALSpecialBallIndicator>& GetSupplyIndicator() const { return SupplyIndicator; }
 	const TArray<FHALOpponentIndicator>& GetOpponentIndicators() const { return Opponents; }
 	const TOptional<FVector2D>& GetLocalCarMarker() const { return LocalCarMarker; }
+	const AHALBatarang* GetLocalPin() const;
 private:
 	friend class UHALIncomingBallHUDSubsystem;
 	void UpdateLocalCarMarker(const FSceneViewProjectionData& View);
 	void DrawLocalCarMarker(const FGeometry& Geometry, FSlateWindowElementList& Elements, int32 Layer,
 		const FSlateResourceHandle& Resource) const;
 	TOptional<FVector2D> LocalCarMarker;
+	FVector2D LocalBodyHalfSize=FVector2D::ZeroVector;
+	TArray<TWeakObjectPtr<const AHALBatarang>> Pins;
 	void BeginSupplyNotice(const AHALSpecialBall& Ball, FVector DropCenter, double ServerTime, uint32 DeliverySequence);
 	void UpdateOpponents(const FHALRoomData* Room, const FMatrix& ViewProjection, FIntPoint ViewSize,
 		const FHALBallComicFXConfig& Settings, float DeltaSeconds);
@@ -86,6 +90,7 @@ class UHALIncomingBallHUDSubsystem : public ULocalPlayerSubsystem
 	GENERATED_BODY()
 public:
 	static void EnsureForWorld(UWorld* World);
+	void TrackPin(const AHALBatarang& Shot);
 	static void OnSupplyDelivered(const AHALSpecialBall& Ball, FVector DropCenter, double ServerTime, uint32 DeliverySequence);
 	virtual void Deinitialize() override;
 private:

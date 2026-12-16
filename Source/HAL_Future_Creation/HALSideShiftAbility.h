@@ -10,11 +10,16 @@
 #include "HALSideShiftAbility.generated.h"
 
 class UNiagaraSystem;
+class UMaterialInterface;
 USTRUCT(BlueprintType)
 struct HAL_FUTURE_CREATION_API FHALSideShiftFX
 {
 	GENERATED_BODY()
 	UPROPERTY(EditAnywhere, Category="Rendering") bool bEnabled = false;
+	/** Optional translucent UV palette for the lateral echo and drifting wake. */
+	UPROPERTY(EditAnywhere, Category="Rendering") TObjectPtr<UMaterialInterface> MotionMaterial;
+	/** Fade at the end of the movement, in seconds. */
+	UPROPERTY(EditAnywhere, Category="Rendering",meta=(Units="s",ClampMin="0.03",ClampMax="0.25")) float WakeFadeSeconds=.13f;
 	UPROPERTY(EditAnywhere, Category="Tire Marks") FHALTireSkidConfig TireMarks;
 	/** Per-component Niagara time scale; ordinary drift effects retain their own playback rate. */
 	UPROPERTY(EditAnywhere, Category="Tire Marks", meta=(ClampMin="0.1", ClampMax="10")) float TireFXPlayRate = 3.333333f;

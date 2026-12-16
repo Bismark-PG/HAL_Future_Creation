@@ -1,16 +1,27 @@
-// A small dark latch on the socket. Burst uses this sheet only for the impact flash and flying chips;
+// Flight glints, the pin strike and the final burst share one phase-driven quad;
 // the expanding fire and cooling smoke are three separate, depth-tested volumes.
 float2 p = UV * 2.0 - 1.0;
 float aa = clamp(max(fwidth(p.x), fwidth(p.y)) * .7, .005, .07);
 float t = saturate(Phase);
 float radius = length(p);
 float angle = atan2(p.y,p.x);
+if (Burst < -.5)
+{
+    float sweep = smoothstep(.26,.94,abs(p.y)/max(.001,radius));
+    float wingArc = .032*sweep-abs(radius-.84);
+    float glow = (1.-smoothstep(.01,.15,abs(radius-.84)))*.33;
+    return float4(2.55,1.4,.34,sweep*max(glow,smoothstep(-aa,aa,wingArc)));
+}
 if (Burst < .5)
 {
-    float front = .28 + .53 * (1.-(1.-t)*(1.-t));
-    float snap = min(.050-abs(radius-front), min(cos(angle*3.+.65)+.32,(1.-t)*.85-.025));
-    float jaws = min(.043-abs(radius-(.48+.035*Signal)), cos(angle*2.-.5)-.45);
-    return float4(0., 0., 0., smoothstep(-aa,aa,max(snap,jaws)) * max(1.-t,.32+.36*Signal));
+    float front = 1.-pow(1.-t,3.);
+    float spark = pow(abs(cos(4.5*angle+.32*sin(6.*angle))),7.);
+    float reach = (.29+.65*front)*(.36+.59*spark);
+    float gap = .65*front-.38*(1.-t);
+    float rays = min(reach-radius,radius-gap);
+    float hot = 1.-smoothstep(.10,.56,radius);
+    float fill = max(smoothstep(-aa,aa,rays),hot*(1.-front));
+    return float4(lerp(float3(2.5,.64,.045),float3(3.4,2.6,1.),hot),fill*(1.-smoothstep(.52,1.,t)));
 }
 
 // The asymmetric ivory flash peaks as the cloud buds are opening, then is gone.

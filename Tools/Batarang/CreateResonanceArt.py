@@ -48,6 +48,39 @@ def connect_black_metal(material, shader, colour, exposure):
         raise RuntimeError('Could not connect the black metal finish')
 
 
+def signal_trim(material, shader, exposure):
+    # Emissive is separate from the lit metal. Preserve the artist's base colour and roughness.
+    code = (SOURCE / 'Trim.hlsl').read_text(encoding='utf-8')
+    old = EDIT.get_inputs_for_material_expression(material, exposure)[0]
+    if isinstance(old, u.MaterialExpressionCustom) and old.get_editor_property('description') == 'Car12 Trim':
+        if old.get_editor_property('code') == code:
+            return False
+        old.set_editor_property('code', code)
+        return True
+    if not isinstance(old, u.MaterialExpressionMultiply):
+        raise RuntimeError('Unexpected blade emissive wiring')
+    sources = EDIT.get_inputs_for_material_expression(material, shader)
+    uv = next(n for n in sources if isinstance(n, u.MaterialExpressionTextureCoordinate))
+    signal = next(n for n in sources if isinstance(n, u.MaterialExpressionScalarParameter)
+                  and str(n.get_editor_property('parameter_name')) == 'Signal')
+    trim = EDIT.create_material_expression(material, u.MaterialExpressionCustom, 770, -100)
+    trim.set_editor_property('description', 'Car12 Trim')
+    trim.set_editor_property('output_type', u.CustomMaterialOutputType.CMOT_FLOAT3)
+    pins = []
+    for name in ('UV', 'Signal', 'BaseLift'):
+        pin = u.CustomInput()
+        pin.set_editor_property('input_name', name)
+        pins.append(pin)
+    trim.set_editor_property('inputs', pins)
+    trim.set_editor_property('code', code)
+    for node, name in ((uv,'UV'), (signal,'Signal'), (old,'BaseLift')):
+        if not EDIT.connect_material_expressions(node, '', trim, name):
+            raise RuntimeError('Missing blade trim input ' + name)
+    if not EDIT.connect_material_expressions(trim, '', exposure, EDIT.get_material_expression_input_names(exposure)[0]):
+        raise RuntimeError('Missing blade trim output')
+    return True
+
+
 def surface(kind, phase_params, translucent):
     name = 'M_Car12_' + kind
     material = load(FX + '/' + name)
@@ -126,6 +159,8 @@ def surface(kind, phase_params, translucent):
         colour = EDIT.get_inputs_for_material_expression(material, exposure)[0]
         connect_black_metal(material, shader, colour, exposure)
         changed = True
+    if kind == 'Blade':
+        changed = signal_trim(material, shader, exposure) or changed
     if changed:
         shader.set_editor_property('code', code)
         errors = EDIT.recompile_material(material)
@@ -221,6 +256,8 @@ def main():
     blade = sculpt(surface('Blade', {'Signal': .7}, False))
     wake = surface('Wake', {}, True)
     resonance = surface('Resonance', {'Burst': 1., 'Phase': .34, 'Signal': .85}, True)
+    if '-HALDartMaterialsOnly' in u.SystemLibrary.get_command_line():
+        return
     changed = runpy.run_path(str(SOURCE / 'BakePinProfiles.py'))['update_profiles'](config)
     cloud = load('/Game/Assets/FX/SpecialBalls/Meteor/SM_Meteor_ImpactVolume')
     if not cloud:

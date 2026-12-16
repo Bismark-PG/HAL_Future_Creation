@@ -86,6 +86,10 @@ struct HAL_FUTURE_CREATION_API FHALHookFX
 	UPROPERTY(EditAnywhere,Category="Motion",meta=(ClampMin="0",ClampMax="30",Units="cm")) float Wobble=3;
 	UPROPERTY(EditAnywhere,Category="Motion",meta=(ClampMin="0",ClampMax="20")) float WobbleFrequency=3;
 	UPROPERTY(EditAnywhere,Category="Motion",meta=(ClampMin="0.02",ClampMax="0.3",Units="s")) float EnterSeconds=.06f;
+	/** Time for the catch pulse to travel from the hook back to the grille. */
+	UPROPERTY(EditAnywhere,Category="Motion",meta=(ClampMin="0.12",ClampMax="1",Units="s")) float PulseSeconds=.34f;
+	/** Exposure-stable light on individual links. Zero keeps the bare metal. */
+	UPROPERTY(EditAnywhere,Category="Metal",meta=(ClampMin="0",ClampMax="2")) float AmberStrength=1.f;
 	UPROPERTY(EditAnywhere,Category="Metal") FLinearColor DarkColor=FLinearColor(.028f,.042f,.064f);
 	UPROPERTY(EditAnywhere,Category="Metal") FLinearColor MiddleColor=FLinearColor(.23f,.32f,.44f);
 	UPROPERTY(EditAnywhere,Category="Metal") FLinearColor LightColor=FLinearColor(.95f,1.02f,1.12f);
@@ -103,4 +107,5 @@ namespace HALHook
 {
 	HAL_FUTURE_CREATION_API FVector VisualPoint(const FVector& Start,const FVector& End,float Alpha,double Age,const FHALHookFX& FX,bool Taut);
 	HAL_FUTURE_CREATION_API void BuildChain(const FVector& Start,const FVector& End,double Age,const FHALHookFX& FX,bool Taut,TArray<FTransform>& Out);
+	HAL_FUTURE_CREATION_API float LinkEnergy(int32 Index,int32 Count,EHALHookPhase Phase,double PhaseAge,const FHALHookFX& FX);
 }

@@ -13,6 +13,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/BoxComponent.h"
+#include "Components/DynamicMeshComponent.h"
 #include "Materials/Material.h"
 #include "NiagaraComponent.h"
 #include "NiagaraSystem.h"
@@ -37,7 +38,8 @@ bool FHALSideShiftRenderTest::RunTest(const FString&)
 	if(!TestTrue(TEXT("Saved Car07 skill and presentation assets validate"),Settings&&Settings->Validate(Error)&&P&&P->Validate(Error))) { return false; }
 	for(auto* S:{Settings->FX.Smoke.Get(),Settings->FX.Sparks.Get()})
 	{ S->RequestCompile(false); S->WaitForCompilationComplete(); TestTrue(TEXT("Saved Niagara system cold loads and compiles"),S->IsReadyToRun()); }
-	for(const TCHAR* Path:{TEXT("/Game/Assets/FX/SideShift/M_SideShift_ToonSmoke"),TEXT("/Game/Assets/FX/BullCharge/M_BullCharge_ToonSpark")})
+	if (!TestNotNull(TEXT("Production motion ink is assigned"),Settings->FX.MotionMaterial.Get())) { return false; }
+	for(const TCHAR* Path:{TEXT("/Game/Assets/FX/SideShift/M_SideShift_ToonSmoke"),TEXT("/Game/Assets/FX/BullCharge/M_BullCharge_ToonSpark"),TEXT("/Game/Assets/FX/SideShift/M_SideShift_MotionInk")})
 	{
 		auto* Material=LoadObject<UMaterial>(nullptr,Path); if(!TestNotNull(TEXT("Saved particle material"),Material)) { return false; }
 		Material->ForceRecompileForRendering(EMaterialShaderPrecompileMode::Synchronous);
@@ -109,6 +111,30 @@ bool FHALSideShiftRenderTest::RunTest(const FString&)
 	}
 	FHALSideShiftTestAccess::ClearFX(*C); const auto Clean=Pixels(TEXT("Car07_Cleaned.bmp"));
 	TestTrue(TEXT("Cleanup restores baseline image"),Difference(Clean,Baseline)<20);
+	Camera->SetWorldLocationAndRotation(FVector(70,130,1300),FRotator(-90,0,0));
+	FHALSideShiftTestAccess::Visual(*C,Settings->FX,1,.125);
+	A->SetActorLocation(FVector(0,205,0)); C->TickComponent(.016f,LEVELTICK_All,nullptr);
+	auto* Wake=FHALSideShiftTestAccess::Wake(*C);
+	if (!TestNotNull(TEXT("Production speed strokes registered"),Wake)) { return false; }
+	const auto Straight=Pixels(TEXT("Car07_Dash.bmp"));
+	Wake->SetVisibility(false);
+	TestTrue(TEXT("Echo, jets and crescent contribute separately from particles"),Difference(Straight,Pixels(TEXT("DashMuted.bmp")))>400);
+	for(int32 I=1;I<=5;++I)
+	{
+		FHALSideShiftTestAccess::Turn(*C,.125+.015*I);
+		A->SetActorLocationAndRotation(FVector(7*I*I,205+20*I,0),FRotator(0,I*14,0));
+		C->TickComponent(.015f,LEVELTICK_All,nullptr);
+	}
+	const auto Arc=Pixels(TEXT("Car07_Arc.bmp"));
+	Wake->SetVisibility(false);
+	TestTrue(TEXT("Turning during a shift adds a visible arc"),Difference(Arc,Pixels(TEXT("ArcMuted.bmp")))>400);
+	Wake->SetVisibility(true);
+	FHALSideShiftTestAccess::Visual(*C,Settings->FX,-1,0);
+	TestFalse(TEXT("Second activation clears the old trail before drawing"),Wake->IsVisible());
+	C->TickComponent(.016f,LEVELTICK_All,nullptr);
+	FHALSideShiftTestAccess::EndFX(*C);
+	TestFalse(TEXT("Cancelled shift hides the current trail immediately"),Wake->IsVisible());
+	FHALSideShiftTestAccess::ClearFX(*C);
 	return true;
 }
 #endif

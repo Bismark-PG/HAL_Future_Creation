@@ -459,6 +459,7 @@ void UArcadeVehicleMovementComponent::SimulateVehicleStep(const FVehicleNetInput
 		PublishedContact.Rotation=BodyTransform.GetRotation();
 		PublishedContact.Velocity=PhysicsHandle->V();
 		PublishedContact.AngularVelocity=PhysicsHandle->W();
+		PublishedContact.ShiftArc=SideShiftTurn.ArcFrames>0 ? SideShiftTurn.Activation : FGuid();
 		PublishedStability.PoseStableSeconds = PoseStableSeconds;
 	}
 

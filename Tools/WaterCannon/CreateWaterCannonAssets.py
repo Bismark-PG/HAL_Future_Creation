@@ -26,16 +26,21 @@ def save(asset):
 def set_flow_surface(result, shader):
     code = (ROOT / 'Tools/WaterCannon/ToonWater.hlsl').read_text(encoding='utf-8')
     shader.set_editor_property('code', code)
-    result.set_editor_property('blend_mode', unreal.BlendMode.BLEND_TRANSLUCENT)
-    opacity = EDIT.get_material_property_input_node(result, unreal.MaterialProperty.MP_OPACITY)
+    # Depth-test the pressure column and the spray against each other.
+    # The old translucent shell could paint its underside over the lit face.
+    opacity = EDIT.get_material_property_input_node(result, unreal.MaterialProperty.MP_OPACITY_MASK)
+    if not opacity:
+        opacity = EDIT.get_material_property_input_node(result, unreal.MaterialProperty.MP_OPACITY)
     if not opacity:
         opacity = EDIT.create_material_expression(result, unreal.MaterialExpressionScalarParameter, -100, 480)
         opacity.set_editor_property('parameter_name', 'SprayOpacity')
         opacity.set_editor_property('default_value', 1.0)
-        if not EDIT.connect_material_property(opacity, '', unreal.MaterialProperty.MP_OPACITY):
-            raise RuntimeError('Missing spray opacity output')
     elif not isinstance(opacity, unreal.MaterialExpressionScalarParameter) or str(opacity.get_editor_property('parameter_name')) != 'SprayOpacity':
         raise RuntimeError('The water material has a custom opacity connection')
+    result.set_editor_property('blend_mode', unreal.BlendMode.BLEND_MASKED)
+    result.set_editor_property('dither_opacity_mask', True)
+    if not EDIT.connect_material_property(opacity, '', unreal.MaterialProperty.MP_OPACITY_MASK):
+        raise RuntimeError('Missing spray opacity mask')
     errors = EDIT.recompile_material(result)
     if errors:
         raise RuntimeError(str(errors))

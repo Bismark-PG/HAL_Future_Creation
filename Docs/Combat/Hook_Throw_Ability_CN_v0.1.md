@@ -123,11 +123,15 @@
 
 ## 资源及施工约束
 
+**2026-12-16**　钩头使用琥珀色金属与黑黄接头，链节加粗，保留深色间隔，每六节设置一道亮标。出钩时流光向外，命中选向时从目标扫回施放者，甩动时向目标增强，回收时减弱。沿用原来的链长、节距、钩头连接点和选向输入提示。
+
+在 `DA_Ability_HookThrow → FX` 调节 `Pulse Seconds`（默认 0.34 秒）及 `Amber Strength`（默认 1，0 关闭链节亮标与流光）。各链节共用一个材质，颜色由本地依据技能阶段和经过时间计算。
+
 新资源位于 `/Game/Assets/FX/HookThrow`：`M_HookThrow_ToonMetal`、`SM_HookThrow_ChainLink`、`SM_HookThrow_Head`。三档柔和过渡、交错的有厚度链节和收尖钩头延续卡通金属规范；Unlit 材质使用表面法线／视线的人工三阶明暗与高光，保持环境内可读性。铁链用有上限的 ISM 实例排列，钩头为独立网格；不模拟链条刚体，不让视觉组件参与攻击碰撞。
 
 不复用／覆盖 Car06 的铁链资源或修改其技能 DA；新材质参数由本技能 DA 推入实例。替换 Mesh 时同时校准 Hook Chain Offset、Link Pitch、Link Scale 和 Hook Scale。链条不做复杂绕障碍缠绕；有效命中和墙体阻挡由服务器钩头扫掠判定。
 
-`HALBuildHookThrowFXCommandlet` 仅用于首次原生制作，**同名资源已存在就拒绝覆盖**；不是日常调参入口。应使用引擎命令类加载语法 `-run=HAL_Future_CreationEditor.HALBuildHookThrowFXCommandlet` 调用，不能为了重跑而删除队友调过的素材。Definition／GA 对 DA 的硬引用会带入这些新资源；发布前仍应执行实际 Cook 检查。
+首次制作使用 `'-run=HAL_Future_CreationEditor.HALBuildHookThrowFXCommandlet'`，默认拒绝覆盖已有资源。另加 `-RefreshMetal` 可重建已识别的 `M_HookThrow_ToonMetal` 图表，会覆盖材质中的自定义编辑，保留网格与技能 DA。日常调色直接改技能 DA。
 
 ## 验收入口
 

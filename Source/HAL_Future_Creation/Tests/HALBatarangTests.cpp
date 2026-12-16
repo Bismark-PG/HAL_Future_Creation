@@ -23,6 +23,9 @@
 #include "Engine/SkeletalMesh.h"
 #if WITH_EDITOR
 #include "AssetCompilingManager.h"
+#include "Materials/Material.h"
+#include "MaterialShared.h"
+#include "MaterialShaderPrecompileMode.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/SceneCaptureComponent2D.h"
 #include "ContentStreaming.h"
@@ -166,6 +169,20 @@ bool FHALDartPinArtTest::RunTest(const FString&)
 	auto* Config=LoadObject<UHALBatarangConfig>(nullptr,TEXT("/Game/Data/Abilities/DA_Ability_Car12_Batarang"));
 	auto* DummyClass=LoadClass<AHALSkillTestDummy>(nullptr,TEXT("/Game/Blueprints/Vehicles/BP_SkillTestDummy.BP_SkillTestDummy_C"));
 	if (!TestTrue(TEXT("Production art and dummy available"),Config && Config->BladeMesh && Config->BurstCloudMesh && DummyClass)) { return false; }
+#if WITH_EDITOR
+	if (FApp::CanEverRender())
+	{
+		for (auto* Surface : {Config->BladeMesh->GetMaterial(0),Config->WakeMaterial.Get(),Config->ResonanceMaterial.Get()})
+		{
+			if (!TestNotNull(TEXT("Production dart material"),Surface)) { return false; }
+			auto* Parent=Surface->GetMaterial();
+			Parent->ForceRecompileForRendering(EMaterialShaderPrecompileMode::Synchronous);
+			FAssetCompilingManager::Get().FinishAllCompilation();
+			const auto* Compiled=Parent->GetMaterialResource(GMaxRHIShaderPlatform);
+			TestTrue(Parent->GetName()+TEXT(" compiles without fallback"),Compiled && Compiled->GetCompileErrors().IsEmpty());
+		}
+	}
+#endif
 	TArray<float> Beats;
 	float Previous=0;
 	for (int32 I=0; I<500; ++I)

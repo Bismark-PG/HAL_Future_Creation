@@ -3,6 +3,7 @@
 #include "HALVehicleStatusFXSettings.h"
 #include "HALAbilitySystemComponent.h"
 #include "Components/MeshComponent.h"
+#include "Components/DynamicMeshComponent.h"
 #include "NiagaraComponent.h"
 #include "NiagaraSystem.h"
 #include "NiagaraEmitter.h"
@@ -31,7 +32,7 @@ bool FHALSideShiftFX::IsValid() const
 	for(const auto& M:LeftMounts) if(!M.IsValid()) { return false; }
 	for(const auto& M:RightMounts) if(!M.IsValid()) { return false; }
 	const auto Color=[&](FLinearColor C) { return R(C.R,0,10)&&R(C.G,0,10)&&R(C.B,0,10)&&R(C.A,0,1); };
-	return R(TireFXPlayRate,.1f,10)&&R(SparkRate,0,2000)&&R(SparkSpeed,100,12000)&&R(SparkLifetime,.01f,1)
+	return R(WakeFadeSeconds,.03f,.25f)&&R(TireFXPlayRate,.1f,10)&&R(SparkRate,0,2000)&&R(SparkSpeed,100,12000)&&R(SparkLifetime,.01f,1)
 		&&R(SparkSize.X,1,100)&&R(SparkSize.Y,1,100)&&R(SpreadDegrees,1,60)
 		&&R(SmokeRate,0,150)&&R(SmokeSpeed,10,2000)&&R(SmokeLifetime,.1,2)&&R(SmokeSize,1,200)
 		&&Color(SparkColor)&&Color(SmokeColor)&&R(Glow,0,3)&&R(FadeSeconds,.01f,.3f);
@@ -46,12 +47,19 @@ const FHALTireSkidConfig* UHALSideShiftComponent::GetActiveTireMarks() const
 { return IsSkidActive()?&Visual.FX.TireMarks:nullptr; }
 void UHALSideShiftComponent::OnRep_Visual()
 {
-	if(DrawActivation!=Visual.Activation) { ClearParticles(false); DrawActivation=Visual.Activation; WarnedMounts.Reset(); }
+	if(DrawActivation!=Visual.Activation) { ResetWake(); ClearParticles(false); DrawActivation=Visual.Activation; WarnedMounts.Reset(); }
+	if(!Visual.bDriving || !Visual.FX.bEnabled) { ResetWake(); }
 	if(!Visual.bDriving) { ClearParticles(false); }
 	SetComponentTickEnabled((Visual.bDriving&&Visual.FX.bEnabled)||!FadingJets.IsEmpty());
 }
 void UHALSideShiftComponent::ClearParticles(bool bImmediate)
 {
+	if(bImmediate)
+	{
+		ResetWake();
+		if (IsValid(MotionWake)) { MotionWake->DestroyComponent(); }
+		MotionWake=nullptr;
+	}
 	for(const auto& Item:Jets)
 	{
 		auto* C=Item.Get();
@@ -70,14 +78,17 @@ void UHALSideShiftComponent::TickComponent(float Dt,ELevelTick Type,FActorCompon
 {
 	Super::TickComponent(Dt,Type,Function);
 	const double Age=ServerTime()-Visual.StartServerTime;
-	if(!Visual.bDriving||Age<0||Age>=Visual.ShiftSeconds||UHALAbilitySystemComponent::IsActorStunned(GetOwner())) { ClearParticles(false); }
+	const bool bShow=Visual.bDriving && Visual.FX.bEnabled && Age>=0 && !UHALAbilitySystemComponent::IsActorStunned(GetOwner());
+	if(!bShow||Age>=Visual.ShiftSeconds) { ClearParticles(false); }
 	else { UpdateParticles(); }
+	if(bShow && Visual.FX.MotionMaterial && FApp::CanEverRender() && GetNetMode()!=NM_DedicatedServer) { UpdateWake(float(Age)); }
+	else { ResetWake(); }
 	for(int32 I=FadingJets.Num()-1;I>=0;--I)
 	{
 		if(!FadingJets[I].Component.IsValid()||ServerTime()>=FadingJets[I].Deadline)
 		{ if(auto* C=FadingJets[I].Component.Get()) { C->DestroyComponent(); } FadingJets.RemoveAtSwap(I); }
 	}
-	if(Jets.IsEmpty()&&FadingJets.IsEmpty()&&(!Visual.bDriving||Age>=Visual.ShiftSeconds)) { SetComponentTickEnabled(false); }
+	if(Jets.IsEmpty()&&FadingJets.IsEmpty()&&WakePoints.IsEmpty()&&(!Visual.bDriving||Age>=Visual.ShiftSeconds)) { SetComponentTickEnabled(false); }
 }
 void UHALSideShiftComponent::UpdateParticles()
 {

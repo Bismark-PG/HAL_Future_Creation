@@ -10,6 +10,7 @@
 #include "../HALMatchGameState.h"
 #include "../HALPlayerController.h"
 #include "../HALPlayerState.h"
+#include "../HALVehicleTestPlayerController.h"
 #include "../HALWaterCannon.h"
 #include "../HALWaterCannonAbility.h"
 #include "../VehicleDefinition.h"
@@ -17,12 +18,19 @@
 #include "Components/BoxComponent.h"
 #include "Components/DynamicMeshComponent.h"
 #include "DynamicMesh/DynamicMesh3.h"
+#include "DynamicMesh/DynamicMeshAttributeSet.h"
 #include "Engine/Engine.h"
+#include "Engine/GameViewportClient.h"
 #include "EngineUtils.h"
+#include "HAL/FileManager.h"
+#include "Materials/Material.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 #include "Sound/SoundWave.h"
+#include "UnrealClient.h"
 
 struct FHALWaterCannonTestAccess
 {
@@ -57,6 +65,7 @@ struct FHALWaterCannonTestAccess
 	}
 	static void Sample(AHALWaterCannon& Jet, double Age) { Jet.SampleJet(Jet.StartTime + Age); }
 	static const FHALWaterJetView& View(const AHALWaterCannon& Jet) { return Jet.View; }
+	static const UHALWaterCannonConfig* Settings(const AHALWaterCannon& Jet) { return Jet.Config; }
 	static bool Capture(ATestVehiclePawn& Car, ABasicBallActor& Ball)
 	{
 		return Car.FindComponentByClass<UBallControlComponent>()->AcquireBall(&Ball);
@@ -68,6 +77,136 @@ struct FHALWaterCannonTestAccess
 	}
 	static void Expire(AHALWaterCannon& Jet) { Jet.StartTime -= Jet.Config->Duration; Jet.Tick(.01f); }
 };
+
+// Exercise the authored muzzle height, ground plane and gameplay camera together.
+// The isolated render test's simulated empty fan never encounters the floor.
+namespace
+{
+	class FWaterJetPlayerView final : public IAutomationLatentCommand
+	{
+	public:
+		explicit FWaterJetPlayerView(FAutomationTestBase& InTest) : Test(InTest) {}
+		bool Update() override
+		{
+			if (FPlatformTime::Seconds()>Deadline)
+			{
+				Test.AddError(FString::Printf(TEXT("No Car09 spray in Fred_TestScene at stage %d"),Stage));
+				return true;
+			}
+			auto* W=GEngine->GameViewport ? GEngine->GameViewport->GetWorld() : nullptr;
+			auto* PC=W ? Cast<AHALVehicleTestPlayerController>(W->GetFirstPlayerController()) : nullptr;
+			if (!PC || !PC->GetPawn() || !W->GetMapName().EndsWith(TEXT("Fred_TestScene"))) { return false; }
+			const double Now=W->GetTimeSeconds();
+			if (Stage==0)
+			{
+				auto* Model=LoadClass<ATestVehiclePawn>(nullptr,TEXT("/Game/Blueprints/Vehicles/BP_VehiclePawn_Car_09.BP_VehiclePawn_Car_09_C"));
+				PC->ApplyTestVehicle(Model);
+				if (!PC->GetPawn() || !PC->GetPawn()->IsA(Model)) { return false; }
+				PC->SetTestPanelVisible(false);
+				if (PC->IsObservationCameraActive()) { PC->ToggleTestCamera(); }
+				PC->GetPawn()->SetActorLocationAndRotation(FVector(-450,1000,165),FRotator::ZeroRotator,false,nullptr,ETeleportType::TeleportPhysics);
+				At=Now; ++Stage; return false;
+			}
+			if (Stage==1)
+			{
+				if (Now-At<1.4) { return false; }
+				if (!Test.TestTrue(TEXT("Player activates the equipped water cannon"),CastChecked<ATestVehiclePawn>(PC->GetPawn())->RequestPrimarySkill())) { return true; }
+				At=Now; ++Stage; return false;
+			}
+			if (bSequence && FrameIndex<32 && Now-At>=(FrameIndex+1)*.05)
+			{
+				Capture(FString::Printf(TEXT("Pressure_%02d.png"),FrameIndex++));
+			}
+			if (Now-At<.55+.48*(Stage-2)) { return false; }
+			if (Stage==5) { return true; }
+			for (TActorIterator<AHALWaterCannon> It(W); It; ++It)
+			{
+				if (It->GetOwner()!=PC->GetPawn()) { continue; }
+				const auto& View=FHALWaterCannonTestAccess::View(**It);
+				const auto* C=FHALWaterCannonTestAccess::Settings(**It);
+				const auto* Water=It->FindComponentByClass<UDynamicMeshComponent>();
+				if (!C || !Water || !Water->GetMaterial(0) || View.Reach.Num()!=AHALWaterCannon::LaneCount) { return false; }
+				Test.AddInfo(FString::Printf(TEXT("Car09 live %s %s range %.1f pitch %.1f size %.1f free %.2f impact %.2f center %.1f mask %x origin %s"),
+					*C->GetName(),*Water->GetMaterial(0)->GetMaterial()->GetName(),C->Range,C->AimPitch,C->SplashSize,C->FreeSplashScale,C->ImpactSplashScale,
+					C->Range*View.Reach[AHALWaterCannon::LaneCount/2]/255.f,View.ContactMask,*FHALWaterCannonTestAccess::Frame(**It).GetLocation().ToString()));
+				for (const auto& Hit:View.Contacts)
+				{
+					Test.AddInfo(FString::Printf(TEXT("Car09 lanes %d-%d hit %s normal %s"),Hit.FirstLane,Hit.LastLane,*Hit.Point.ToString(),*Hit.Normal.ToString()));
+				}
+				Test.TestTrue(TEXT("Active spray produced visible mesh"),Water->IsVisible() && Water->GetMesh()->TriangleCount()>0);
+				if (Stage==4 && View.Contacts.Num()==1 && View.Contacts[0].Normal.Z>.82
+					&& View.ContactMask==(1u<<AHALWaterCannon::LaneCount)-1)
+				{
+					CheckRunoff(*Water->GetMesh(),*C,C->Range*View.Reach[AHALWaterCannon::LaneCount/2]/255.);
+				}
+				if (!bSequence && FParse::Param(FCommandLine::Get(),TEXT("HALWaterScreens")))
+				{
+					Capture(FString::Printf(TEXT("Driver%d.png"),Stage-1));
+				}
+				++Stage;
+				break;
+			}
+			return false;
+		}
+	private:
+		static void Capture(const FString& File)
+		{
+			const FString Folder=FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir()/TEXT("Diagnostics/WaterCannon"));
+			IFileManager::Get().MakeDirectory(*Folder,true);
+			FScreenshotRequest::RequestScreenshot(Folder/File,true,false);
+		}
+
+		void CheckRunoff(const UE::Geometry::FDynamicMesh3& Mesh,const UHALWaterCannonConfig& Config,double End)
+		{
+			const auto* UV=Mesh.Attributes()->PrimaryUV();
+			FBox Column(ForceInit), Neck(ForceInit), Lip(ForceInit);
+			double BodyEnd=0., LastDrop=0.;
+			for (const int32 Id:Mesh.TriangleIndicesItr())
+			{
+				const float V=UV->GetElement(UV->GetTriangle(Id).A).Y;
+				const auto Vertices=Mesh.GetTriangle(Id);
+				for (int32 I=0; I<3; ++I)
+				{
+					const FVector P=Mesh.GetVertex(Vertices[I]);
+					if (V<=2.01f)
+					{
+						BodyEnd=FMath::Max(BodyEnd,P.X);
+						if (P.X>.18*End && P.X<.24*End) { Neck+=P; }
+						if (P.X>.36*End && P.X<.43*End) { Column+=P; }
+						if (P.X>.90*End) { Lip+=P; }
+					}
+					else { LastDrop=FMath::Max(LastDrop,P.X); }
+				}
+			}
+			const FVector Size=Column.GetSize();
+			Test.AddInfo(FString::Printf(TEXT("Car09 section %.1f x %.1f cm, solid to %.1f, spray to %.1f"),Size.Y,Size.Z,BodyEnd,LastDrop));
+			const double Spread=End*FMath::Tan(FMath::DegreesToRadians(Config.FanAngle*.5));
+			const double Depth=FMath::Min(double(Config.ColumnRadius),Config.NozzleRadius+.4*Spread);
+			Test.AddInfo(FString::Printf(TEXT("Fan width at neck and lip %.1f / %.1f cm"),Neck.GetSize().Y,Lip.GetSize().Y));
+			Test.TestTrue(TEXT("Fan widens continuously towards the flared lip"),Neck.IsValid && Column.IsValid && Lip.IsValid
+				&& Neck.GetSize().Y<Size.Y && Size.Y<Lip.GetSize().Y && Lip.GetSize().Y>1.78*Spread);
+			Test.TestTrue(TEXT("Raised middle retains visual depth independent of the fan opening"),Column.IsValid && Size.Z>Depth*1.4 && Size.Z<Depth*2.5);
+			Test.TestTrue(TEXT("No wall-like sheet at floor contact"),BodyEnd>End*.6 && BodyEnd<End*.96);
+			if (Config.SplashSize*Config.FreeSplashScale>5.f)
+			{
+				Test.TestTrue(TEXT("Only droplets reach the floor limit"),LastDrop>BodyEnd && LastDrop<=End+.1);
+			}
+		}
+		FAutomationTestBase& Test;
+		const bool bSequence=FParse::Param(FCommandLine::Get(),TEXT("HALWaterSequence"));
+		int32 FrameIndex=0;
+		const double Deadline=FPlatformTime::Seconds()+40;
+		int32 Stage=0;
+		double At=0;
+	};
+}
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALWaterJetPlayerViewTest,"HAL.WindowSmoke.WaterCannon.ProductionDriverView",
+	EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+bool FHALWaterJetPlayerViewTest::RunTest(const FString&)
+{
+	FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<FWaterJetPlayerView>(*this));
+	return true;
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALWaterDriveTest,"HAL.FutureCreation.WaterCannon.PhysicsHistory",
 	EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)

@@ -49,6 +49,7 @@ EDataValidationResult UHALWaterCannonConfig::IsDataValid(FDataValidationContext&
 		bColorsValid &= FMath::IsWithinInclusive(Color.R,0.f,16.f) && FMath::IsWithinInclusive(Color.G,0.f,16.f) && FMath::IsWithinInclusive(Color.B,0.f,16.f);
 	}
 	if (HasValidRules() && WaterMaterial && Siren && Siren->IsLooping() && bColorsValid && FMath::IsWithinInclusive(ToneSoftness,.01f,.4f)
+		&& FMath::IsWithinInclusive(ColumnRadius,5.f,160.f)
 		&& FMath::IsWithinInclusive(FlowSpeed,10.f,6000.f) && FMath::IsWithinInclusive(SplashSize,0.f,120.f)
 		&& FMath::IsWithinInclusive(FreeSplashScale,0.f,3.f) && FMath::IsWithinInclusive(ImpactSplashScale,0.f,3.f)
 		&& FMath::IsWithinInclusive(SprayInSeconds,.03f,1.f) && FMath::IsWithinInclusive(SprayOutSeconds,.03f,1.f)

@@ -209,6 +209,8 @@ bool UHALSideShiftComponent::Start()
 	Visual.Activation=Motion.Activation; Visual.FX=Config->FX; Visual.StartServerTime=ServerTime()+LeadSeconds;
 	Visual.ShiftSeconds=Motion.DurationSeconds; Visual.DriftSeconds=Motion.DriftSeconds;
 	Visual.Direction=Motion.Direction; Visual.Side=PendingSide; Visual.bDriving=true;
+	Visual.Origin=Motion.Origin;
+	Visual.bArc=Motion.bDriftAtStart;
 	if (auto* Control = GetOwner()->FindComponentByClass<UBallControlComponent>()) { Control->SetSideShiftCarry(true); }
 	HALSound::Broadcast(GetOwner(),EHALMatchSound::ShiftJet,GetOwner()->GetActorLocation());
 	ReadyAt=Visual.StartServerTime+Motion.DurationSeconds;
@@ -222,6 +224,16 @@ bool UHALSideShiftComponent::Start()
 }
 void UHALSideShiftComponent::WatchActive(UWorld* World,ELevelTick,float)
 {
+	if (World==GetWorld() && Visual.bDriving && !Visual.bArc)
+	{
+		const auto* Movement=GetOwner()->FindComponentByClass<UArcadeVehicleMovementComponent>();
+		if (Movement && Movement->GetContactObservation().ShiftArc==Visual.Activation)
+		{
+			// The driver can engage the drift partway through the shift.
+			Visual.bArc=true;
+			GetOwner()->ForceNetUpdate();
+		}
+	}
 	if(World==GetWorld()&&Visual.bDriving&&!HasUsablePose())
 	{
 		const auto* M=GetOwner()->FindComponentByClass<UArcadeVehicleMovementComponent>(); const auto Pose=M?M->GetStabilityObservation():FVehicleStabilityObservation{};

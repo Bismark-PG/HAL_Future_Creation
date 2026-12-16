@@ -14,7 +14,6 @@ namespace
 {
 	using namespace UE::Geometry;
 	constexpr int32 Lanes=AHALWaterCannon::LaneCount;
-	constexpr int32 Rows=27;
 
 	struct FSplashArc
 	{
@@ -40,6 +39,108 @@ namespace
 		}
 	};
 
+	// The replicated sweep ends at the underside of the jet. A grazing floor hit
+	// bounds the spray like an open tip; only an upright obstacle piles water up.
+	bool IsRunoff(const FHALWaterJetContact& Hit)
+	{
+		return Hit.Normal.Z>.82 && Hit.Point.Z<=0.;
+	}
+
+	struct FJetProfile
+	{
+		static constexpr int32 Middle=Lanes/2;
+		const UHALWaterCannonConfig& C;
+		const FHALWaterJetView& View;
+		const double HeadX,RearX,Scale,Slope,Travel;
+		uint32 Obstacles;
+		double FurthestEnd = 0.;
+
+		FJetProfile(const UHALWaterCannonConfig& Config,const FHALWaterJetView& Sample,float Head,float Rear,float Remaining,float Age)
+			:C(Config),View(Sample),HeadX(Head*C.Range),RearX(Rear*C.Range),Scale(Remaining),
+			Slope(FMath::Tan(FMath::DegreesToRadians(.5f*C.FanAngle))),Travel(Age*C.FlowSpeed*.01),Obstacles(View.ContactMask)
+		{
+			for (const auto& Hit:View.Contacts)
+			{
+				if (!IsRunoff(Hit)) { continue; }
+				for (int32 Lane=Hit.FirstLane; Lane<=Hit.LastLane && Lane<Lanes; ++Lane) { Obstacles&=~(1u<<Lane); }
+			}
+			for (int32 Lane=0; Lane<Lanes; ++Lane) { FurthestEnd = FMath::Max(FurthestEnd,BodyEnd(Lane)); }
+		}
+
+		double HalfWidth(double X) const { return (C.NozzleRadius+X*Slope)*Scale; }
+		double Reach(int32 Lane) const { return View.Reach[Lane]*(C.Range/255.); }
+		double Limit(int32 Lane) const { return FMath::Min(HeadX,Reach(Lane)); }
+		bool Blocked(int32 Lane) const { return (Obstacles&(1u<<Lane)) && HeadX>=Reach(Lane); }
+
+		// The reference footprint expands with the gameplay fan. Radius only
+		// sets the vertical relief. Reserve a short lip for open / floor spray.
+		double BodyEnd(int32 Lane) const
+		{
+			return Limit(Lane) * (Blocked(Lane) ? 1. : .953);
+		}
+
+		double Depth(double X) const
+		{
+			const double G = 1. - FMath::Exp(-X * .009);
+			return FMath::Min(HalfWidth(X),Scale * FMath::Lerp(double(C.NozzleRadius),double(C.ColumnRadius),G));
+		}
+
+		struct FSection { FVector Crown, Base; };
+		FSection Section(double X, double S) const
+		{
+			const double Wave = X*.017 - Travel*.92;
+			const double Grow = FMath::SmoothStep(0.,.22*C.Range,X);
+			const double Front = FurthestEnd > 0. ? FMath::SmoothStep(FMath::Max(0.,FurthestEnd-.08*C.Range),FurthestEnd,X) : 0.;
+			const double Motion = Grow*(1.-Front);
+			const double Width = FMath::Lerp(.64 + .06*Grow + .037*FMath::Sin(Wave*.48),1.,Front);
+			// Reuse the travelling outlines of the original sheet. Interpolate
+			// across each half so the two flanks can never fold over one another.
+			const double Hand = S < 0. ? -1. : 1.;
+			const double Drift = .056*FMath::Sin(Wave*.65);
+			const double Ripple = .089*FMath::Sin(Wave+Hand*2.4) + .028*FMath::Sin(Wave*1.77-Hand*4.2);
+			const double Edge = FMath::Clamp(Hand*Width + Motion*(Drift+Ripple),-1.,1.);
+			const double Y = HalfWidth(X)*FMath::Lerp(Motion*Drift*.60,Edge,FMath::Abs(S));
+
+			// Rounded crown, low rolling shoulders and a shallow underside.
+			const double Arch = FMath::Sqrt(FMath::Max(0.,1.-S*S));
+			const double Roll = Grow*(.093*FMath::Sin(Wave*.82+S*3.4) + .046*FMath::Sin(Wave*1.6-S));
+			const double Wing = FMath::SmoothStep(.30,.61,FMath::Abs(S));
+			const double Top = Arch*(.88 + .87*Arch*Arch) + Arch*Front*(.11+.57*Wing+.14*FMath::Sin(12.*S-Travel*.46));
+			const double Radius = Depth(X);
+			// A slight scallop breaks up the open waterline. Fade it in only
+			// over the last rows, never moving a contact away from its wall.
+			if (!Obstacles && Front > 0.)
+			{
+				const double Cut = .22 + .16*S*S + .12*FMath::Sin(10.*S-Travel*.46) + .09*FMath::Sin(17.*S+Travel*.39);
+				X -= Front * Cut * FMath::Min3(Radius,.055*FurthestEnd,.65*(X-RearX));
+			}
+			const FVector Axis(X,Y,Radius*(.11+Roll));
+			return {Axis + FVector(0.,0.,Radius*Top),Axis - FVector(0.,0.,Radius*.22*Arch)};
+		}
+
+		// Constrain cross sections to the visible side of a partial obstruction.
+		// Lanes are ordered left to right in nozzle space.
+		FSprayClip Bounds(int32 Lane,double X) const
+		{
+			const double Step=HalfWidth(X)/Middle;
+			FSprayClip Result;
+			Result.MinY=-Step*Middle;
+			Result.MaxY=Step*Middle;
+			if (Obstacles)
+			{
+				for (int32 I=Lane-1; I>=0; --I)
+				{
+					if ((Obstacles&(1u<<I)) && X>Reach(I)) { Result.MinY=(I-Middle+.5)*Step; break; }
+				}
+				for (int32 I=Lane+1; I<Lanes; ++I)
+				{
+					if ((Obstacles&(1u<<I)) && X>Reach(I)) { Result.MaxY=(I-Middle-.5)*Step; break; }
+				}
+			}
+			return Result;
+		}
+	};
+
 	class FWaterGeometry
 	{
 	public:
@@ -59,54 +160,182 @@ namespace
 			if(Id>=0) { Water.Attributes()->PrimaryUV()->SetTriangle(Id,FIndex3i(A,B,C)); }
 		}
 
-		FVector Tip(int32 Lane) const { return Water.GetVertex(Lane*Rows+Rows-1); }
-
-		void OpenSpray(int32 First, int32 Last, float LaneWidth, float Size, float Time, float HeadX)
+		void Quad(int32 A, int32 B, int32 C, int32 D)
 		{
-			const int32 Count = Last-First+1;
-			Size *= .38f + .62f*FMath::Sqrt(static_cast<float>(Count)/Lanes);
-			FSprayClip Clip;
-			if (First>0) { Clip.MinY = Tip(First).Y - .45f*LaneWidth; }
-			if (Last+1<Lanes) { Clip.MaxY = Tip(Last).Y + .45f*LaneWidth; }
+			Triangle(A,B,C);
+			Triangle(C,B,D);
+		}
 
-			// A rolling lip joins the sheets along the actual wavy ends of this open band.
-			int32 Previous[3] = {};
-			for (int32 Lane=First; Lane<=Last; ++Lane)
+		void ArchedFan(const FJetProfile& P)
+		{
+			// Build coincident transverse rows across all visible lanes. Each
+			// strip stops at its own contact, including the sides of a narrow car.
+			const double End = P.FurthestEnd;
+			if (End <= P.RearX + .1) { return; }
+
+			struct FEdge { int32 Top, Base; };
+			struct FStrip { FEdge Left, Right; };
+			FStrip Last[Lanes]{};
+			const auto EdgeAt = [&](int32 Boundary, double X, int32 Lane)
 			{
-				const FVector P = Tip(Lane);
-				const float Crest = .55f+.30f*FMath::Sin(Lane*.86f+Time*7.f)+.15f*FMath::Sin(Lane*1.53f-Time*5.f);
-				const int32 Row[] = {
-					FoamVertex(Clip,P+Size*FVector(-.44,0,-.03),.05f),
-					FoamVertex(Clip,P+Size*FVector(.05+.16*Crest,0,.16+.63*Crest),.47f),
-					FoamVertex(Clip,P+Size*FVector(.24+.42*Crest,0,.12+.50*Crest),.48f+.50f*Crest)
-				};
-				for (int32 R=0; R<2 && Lane>First; ++R)
+				const double S = FMath::Clamp((Boundary - .5 - FJetProfile::Middle)/FJetProfile::Middle,-1.,1.);
+				const FSprayClip Clip = P.Bounds(Lane,X);
+				const float V = float(FMath::Asin(S)/UE_TWO_PI);
+				const auto Section = P.Section(X,S);
+				const int32 Top = Vertex(Clip.Constrain(Section.Crown),float(X*.01),.5f+V);
+				const int32 Base = Vertex(Clip.Constrain(Section.Base),float(X*.01),1.f-V);
+				return FEdge{Top,Base};
+			};
+
+			constexpr int32 Steps = 44;
+			double PrevX = P.RearX;
+			for (int32 Row = 0; Row <= Steps; ++Row)
+			{
+				const double RowX = FMath::Lerp(P.RearX,End,double(Row)/Steps);
+				double PreviousLaneX = -1.;
+				for (int32 Lane = 0; Lane < Lanes; ++Lane)
 				{
-					Triangle(Previous[R],Row[R],Previous[R+1]); Triangle(Row[R],Row[R+1],Previous[R+1]);
+					const double Stop = P.BodyEnd(Lane);
+					if (Stop <= PrevX) { PreviousLaneX = -1.; continue; }
+					const double X = FMath::Min(RowX,Stop);
+					const FEdge Left = X == PreviousLaneX ? Last[Lane-1].Right : EdgeAt(Lane,X,Lane);
+					const FEdge Right = EdgeAt(Lane+1,X,Lane);
+					if (Row)
+					{
+						const FStrip& Back = Last[Lane];
+						Quad(Back.Left.Top,Left.Top,Back.Right.Top,Right.Top);
+						Quad(Back.Right.Base,Right.Base,Back.Left.Base,Left.Base);
+						if (X >= Stop) { Quad(Left.Top,Left.Base,Right.Top,Right.Base); }
+						if (Lane && P.BodyEnd(Lane-1) <= PrevX)
+						{
+							Quad(Back.Left.Top,Back.Left.Base,Left.Top,Left.Base);
+						}
+						if (Lane+1 < Lanes && P.BodyEnd(Lane+1) <= PrevX)
+						{
+							Quad(Back.Right.Base,Back.Right.Top,Right.Base,Right.Top);
+						}
+					}
+					Last[Lane] = {Left,Right};
+					PreviousLaneX = X;
 				}
-				for (int32 R=0; R<3; ++R) { Previous[R]=Row[R]; }
-			}
-			const int32 Sheets = 1+(Count+1)/3;
-			for (int32 I=0; I<Sheets; ++I)
-			{
-				const int32 Lane = First + (Last-First)*I/FMath::Max(1,Sheets-1);
-				const float Side = 2.f*Lane/(Lanes-1)-1.f;
-				const float Ripple = FMath::Sin(Time*6.4f+Lane*1.81f);
-				const FVector Root = Tip(Lane) + Size*FVector(-.32,0,.01);
-				const float Forward = FMath::Min(Size*(1.82f-1.25f*FMath::Square(Side)+.48f*Ripple),
-					FMath::Max(0.f,HeadX-static_cast<float>(Root.X))*.72f);
-				const FVector Travel(Forward,Size*(2.1f*Side+.48f*FMath::Sin(Lane*1.31f+.8f)),
-					Size*(.28f+.45f*Ripple));
-				const FSplashArc Arc{Root,Travel,Size*FVector(.20,.12*Side,.36+.24*Ripple)};
-				const FVector Across = FVector::CrossProduct(FVector::UpVector,Travel).GetSafeNormal(UE_SMALL_NUMBER,FVector::RightVector);
-				FoamCap(Clip,Tip(Lane)+Size*FVector(.12,0,.30),FVector::ForwardVector,FVector::RightVector,FVector::UpVector,
-					Size*(.82f+.14f*Ripple),Size*.68f,Size*.52f,Lane,Time);
-				FoldSheet(Clip,Arc,Across,Size*(.35f+.12f*(1.f+Ripple)),Lane,Time);
-				EjectDrops(Clip,Arc,Across,Size,Time,Lane,FMath::Min(6,2+Count/3));
+				PrevX = RowX;
 			}
 		}
 
-		void ImpactSpray(const FHALWaterJetContact& Hit, float Span, float Size, float Time)
+		// A compact sliver of water, pointed at the tail and bright at the nose.
+		// Length is bounded independently of the travel distance of each drop.
+		void Streak(const FSprayClip& Clip,const FVector& Tip,const FVector& Axis,double Length,double Radius)
+		{
+			const FVector Side = FVector::CrossProduct(FVector::UpVector,Axis).GetSafeNormal() * Radius;
+			const FVector Center = Tip - Axis * Radius;
+			const int32 A = FoamVertex(Clip,Tip - Axis * Length,.24f);
+			FoamVertex(Clip,Center - Side,.48f);
+			FoamVertex(Clip,Tip - Side * .48,.78f);
+			FoamVertex(Clip,Tip + Side * .48,.84f);
+			FoamVertex(Clip,Center + Side,.38f);
+			FoamVertex(Clip,Center + FVector::UpVector * Radius,.97f);
+			for (int32 J = 0; J < 5; ++J) { Triangle(A+J,A+(J+1)%5,A+5); }
+		}
+
+		void FanSpray(const FJetProfile& P)
+		{
+			const double Size = P.C.SplashSize * P.C.FreeSplashScale * P.Scale;
+			if (Size < .1) { return; }
+			constexpr int32 Mid = FJetProfile::Middle;
+			for (int32 Lane = 0; Lane < Lanes; ++Lane)
+			{
+				const double End = P.Limit(Lane);
+				if (End <= P.RearX + .1) { continue; }
+				const double Side = double(Lane-Mid) / Mid;
+
+				// A moving obstruction clips a flight in nozzle space. Changing its
+				// distance must never rewind the drops between it and the nozzle.
+				constexpr int32 Count = 6;
+				for (int32 I = 0; I < Count; ++I)
+				{
+					const int32 Seed = 1973*Lane + 131*I;
+					FRandomStream Launch(Seed);
+					const double Speed = Launch.FRandRange(.94f,1.38f);
+					const double Clock = P.Travel * 100. / P.C.Range * Speed + Launch.FRand();
+					const int32 Cycle = FMath::FloorToInt(Clock);
+					const double T = Clock - Cycle;
+					const double X = T * P.C.Range;
+					if (X <= P.RearX || X >= End) { continue; }
+					FRandomStream Random(Seed + 7907*(Cycle+4));
+					const double Unit = FMath::Min(Size,P.HalfWidth(X) * .21);
+					const double Envelope = FMath::SmoothStep(0.,.16,T) * (1. - FMath::SmoothStep(.80,1.,X/End));
+					const double Spread = FMath::Clamp(Side + Random.FRandRange(-.49f,.49f)/Mid,-1.,1.);
+					const double Lift = Unit * Random.FRandRange(.28f,3.6f);
+					const FVector Tip(X,P.HalfWidth(X)*Spread,Lift*4.*T*(1.-T));
+					const FVector Axis = FVector(1.,P.Slope*Spread*P.Scale,Lift*4.*(1.-2.*T)/P.C.Range).GetSafeNormal();
+					const double R = FMath::Min(Unit * Random.FRandRange(.06f,.35f) * Envelope,(End-X)*.7);
+					const double Length = FMath::Min3(R * Random.FRandRange(2.4f,13.f),X-P.RearX,P.C.Range*.095);
+					if (R > .35 && Length > R)
+					{
+						const FSprayClip Clip = P.Bounds(Lane,X+R);
+						Streak(Clip,Tip,Axis,Length,R);
+						if (R > Unit*.23 && Length > R*4.)
+						{
+							const FVector Split = FVector(0.,Random.FRandRange(-2.7f,2.7f),1.25)*R;
+							Streak(Clip,Tip - Axis*(Length*.42) + Split,Axis,Length*.52,R*.51);
+						}
+					}
+				}
+			}
+
+			// One rolling lip across each open span. Keep the two taller
+			// breaking waves on its shoulders, clear of the centre highlight.
+			int32 PreviousLip = INDEX_NONE;
+			double PreviousX = -1.;
+			for (int32 Lane = 0; Lane < Lanes; ++Lane)
+			{
+				const double End = P.Limit(Lane);
+				const double S = double(Lane-Mid)/Mid;
+				const double Width = P.HalfWidth(End);
+				const double Unit = FMath::Min3(Size,Width*.21,(End-P.RearX)*.12);
+				const double X = P.BodyEnd(Lane);
+				const double Lip = FMath::Min3(Unit,(End-X)*.84,(X-P.RearX)*.45);
+				if (P.Blocked(Lane) || Lip < .3) { PreviousLip = INDEX_NONE; continue; }
+				const double Break = .5 + .5*FMath::Sin(1.82*Lane - P.Travel*.57);
+				const double Wing = FMath::Max(0.,1.-FMath::Abs(FMath::Abs(S)-.62)*3.7);
+				const FVector Root = P.Section(X,S).Crown;
+				FSprayClip Clip = P.Bounds(Lane,End);
+				Clip.Point.X = End;
+				Clip.Normal = FVector::BackwardVector;
+				const int32 Row = FoamVertex(Clip,Root + Lip*FVector(-.48,0,-.12),.10f);
+				FoamVertex(Clip,Root + Lip*FVector(.16,0,.34+.26*Break+.42*Wing),.60f);
+				FoamVertex(Clip,Root + Lip*FVector(.31+.5*Break,0,.09+.41*Wing),.72f+.23f*Break);
+				if (PreviousLip != INDEX_NONE && FMath::Abs(X-PreviousX) < Unit)
+				{
+					Quad(PreviousLip,Row,PreviousLip+1,Row+1);
+					Quad(PreviousLip+1,Row+1,PreviousLip+2,Row+2);
+				}
+				PreviousLip = Row;
+				PreviousX = X;
+				if (Wing > .45)
+				{
+					const FSplashArc Crest{Root - FVector(Lip*1.1,0,.38*Lip),
+						Lip*FVector(2.95,2.85*S,1.75+.95*Break),Lip*FVector(-.18,0,.8)};
+					FoldSheet(Clip,Crest,FVector::RightVector,Lip*(1.27+.57*Break),Lane,P.Travel*.065);
+				}
+				for (int32 I = 0; I < 3 + int32(4*Wing); ++I)
+				{
+					const double Clock = P.Travel*.21 + Lane*.429 + I*.618034;
+					const double T = FMath::Frac(Clock);
+					const double Arc = 4.*T*(1.-T);
+					FRandomStream Random(109*Lane + 373*I + 7919*FMath::FloorToInt(Clock));
+					const double Side = Random.FRandRange(-.84f,.84f) + S*(.56+2.1*Wing);
+					const double Lift = Random.FRandRange(.28f,.91f) + Wing*1.74;
+					const double Start = FMath::Max(Root.X-Unit*1.27,P.RearX);
+					const FVector Tip(FMath::Lerp(Start,End,T),Root.Y+Unit*Side*T,Root.Z+Unit*Lift*Arc);
+					const FVector Axis = FVector(End-Start,Unit*Side,Unit*Lift*4.*(1.-2.*T)).GetSafeNormal();
+					const double R = FMath::Min3(Unit*Arc*Random.FRandRange(.09f,.30f)*(.43+.95*Wing),(End-Tip.X)*.65,(Tip.X-P.RearX)*.36);
+					if (R > .35) { Streak(Clip,Tip,Axis,FMath::Min(R*3.9,Tip.X-P.RearX),R); }
+				}
+			}
+		}
+
+		void ImpactSpray(const FHALWaterJetContact& Hit, float Span, float Size, float Time, double SurfaceZ)
 		{
 			FSprayClip Clip;
 			Clip.Point = Hit.Point;
@@ -115,9 +344,51 @@ namespace
 			const FVector FaceUp = FVector::CrossProduct(Clip.Normal,Side);
 			const FVector Skim = FVector::VectorPlaneProject(FVector::ForwardVector,Clip.Normal);
 			const int32 Coverage = 1+Hit.LastLane-Hit.FirstLane;
-			Size *= .42f+.58f*FMath::Sqrt(static_cast<float>(Coverage)/Lanes);
-			FoamCap(Clip,Clip.Point+Clip.Normal*Size*.24+FaceUp*Size*.18,Clip.Normal,Side,FaceUp,
+			Size *= .82f+.85f*FMath::Sqrt(static_cast<float>(Coverage)/Lanes);
+			// The trace can touch low on the chassis. Rise along that same face
+			// until the rebound clears the local height of the arched stream.
+			const FVector At = Clip.Point + FaceUp * FMath::Max(0.,SurfaceZ-Clip.Point.Z);
+			// Short crests turn back at the contact surface. Keep the two lips
+			// broad so the overhead view reads as one splash across the panel.
+			for (float Hand : {-1.f,1.f})
+			{
+				const FVector Origin=At+Side*(Hand*Span*.32f);
+				const float Roll=Time*7.3f+Hit.FirstLane*.83f+Hand;
+				const double Radius=Size*(1.04+.22*FMath::Sin(Roll));
+				int32 Prev=0;
+				for (int32 I=0; I<=11; ++I)
+				{
+					const double T=I/11.;
+					const double A=T*(2.40+.23*FMath::Cos(Roll));
+					const double R=Radius*(1.-.38*T);
+					const FVector Radial=Side*(Hand*FMath::Sin(A))-Clip.Normal*FMath::Cos(A);
+					const FVector Center=Origin+Side*(Hand*Radius*1.21*T)
+						+Clip.Normal*Radius*1.12+Radial*R+FaceUp*Radius*(.16+1.06*T);
+					const double W=Radius*(.81-.47*T);
+					const int32 Row=FoamVertex(Clip,Center-Radial*W,.09f);
+					FoamVertex(Clip,Center+FaceUp*W*.64,.45f);
+					FoamVertex(Clip,Center+Radial*W*.53+FaceUp*W*.74,.92f);
+					FoamVertex(Clip,Center+Radial*W,.76f);
+					for (int32 J=0; I && J<3; ++J)
+					{
+						Triangle(Prev+J,Row+J,Prev+J+1); Triangle(Row+J,Row+J+1,Prev+J+1);
+					}
+					Prev=Row;
+				}
+			}
+			FoamCap(Clip,At+Clip.Normal*Size*.24+FaceUp*Size*.18,Clip.Normal,Side,FaceUp,
 				Size*.81f,FMath::Max(Size*.82f,Span*.78f),Size*.48f,Hit.FirstLane+23,Time);
+			// Lift a broken crest above the main stream when it hides the actual
+			// contact point. A glancing hit in the outer spray stays low.
+			if (Hit.FirstLane <= FJetProfile::Middle && Hit.LastLane >= FJetProfile::Middle)
+			{
+				for (int32 I = -1; I <= 1; ++I)
+				{
+					const FVector Center = At + Clip.Normal*Size*.59 + Side*(Size*I)
+						+ FaceUp*(Size*.24*FMath::Sin(9.*Time+I*2.));
+					FoamCap(Clip,Center,Clip.Normal,Side,FaceUp,Size*.91f,Size*.87f,Size*.64f,83+I,Time);
+				}
+			}
 			const int32 Sheets = 2+Coverage/4;
 			for (int32 I=0; I<Sheets; ++I)
 			{
@@ -127,9 +398,9 @@ namespace
 				const float Pulse = FMath::Sin(Seed*2.31f+Time*(6.f+Tier));
 				// Two low, spreading wings peel away along the panel, with shorter sheets
 				// rebounding towards the shooter. The tangential flow carries glancing hits.
-				const FVector Root = Clip.Point + Clip.Normal*2. + Side*Hand*Span*(.25+.55*Tier);
+				const FVector Root = At + Clip.Normal*2. + Side*Hand*Span*(.25+.55*Tier);
 				const FVector Travel = Size*(Side*Hand*(2.9-1.25*Tier+.36*Pulse) + Skim*1.18
-					+ Clip.Normal*(.56+1.40*Tier+.18*Pulse) + FaceUp*(.12+.34*Pulse));
+					+ Clip.Normal*(1.05+1.50*Tier+.18*Pulse) + FaceUp*(.41+.34*Pulse));
 				const FSplashArc Arc{Root,Travel,Size*(Clip.Normal*(.27+.18*Tier)+FaceUp*(.19+.19*Tier))};
 				const FVector Across = FVector::CrossProduct(FVector::UpVector,Travel).GetSafeNormal(UE_SMALL_NUMBER,Side);
 				FoldSheet(Clip,Arc,Across,Size*(.56f+.20f*Tier),Seed,Time);
@@ -248,72 +519,22 @@ namespace
 	{
 		if(View.Reach.Num()!=Lanes) { return; }
 		FWaterGeometry Shape;
-		const float Opening=FMath::Tan(FMath::DegreesToRadians(.5f*C.FanAngle));
-		const float Travel=Age*C.FlowSpeed*.01f;
-		const auto HalfWidth=[&](float X){ return C.NozzleRadius+X*Opening; };
-		for(int32 Face=0;Face<2;++Face)
-		{
-			const int32 Base=Shape.Water.VertexCount();
-			for(int32 Lane=0;Lane<Lanes;++Lane)
-			{
-				const float S=2.f*Lane/(Lanes-1)-1.f;
-				const float Reach=View.Reach[Lane]/255.f;
-				const bool Hit=(View.ContactMask&(1u<<Lane))!=0;
-				// Three unequal fingers and travelling notches break the free lip.
-				const float Lip=.92f-.058f*S*S+.039f*FMath::Sin(8.4f*S-Travel*.59f)+.026f*FMath::Sin(17.f*S+Travel*.39f);
-				const float End=FMath::Min(Reach,Hit?Head:Head*Lip);
-				const float RearWave=.042f*FMath::Sin(9*S+Travel*.42f)+.019f*FMath::Sin(16*S-Travel*.51f);
-				const float Begin=FMath::Clamp(Rear+FMath::Sin(PI*Rear)*RearWave,0.f,End);
-				for(int32 Row=0;Row<Rows;++Row)
-				{
-					const float T=FMath::Lerp(Begin,End,float(Row)/(Rows-1)), X=T*C.Range;
-					const float Wave=X*.029f-Travel*1.30f;
-					const float Edge=FMath::Abs(S), Grow=FMath::SmoothStep(0.f,.22f,T);
-					const float OnSurface=Hit?FMath::SmoothStep(Reach-.08f,Reach,T):0;
-					const float Shift=Grow*(1-OnSurface)*(.092f*FMath::Sin(Wave*.65f)
-						+Edge*(.115f*FMath::Sin(Wave+S*2.4f)+.067f*FMath::Sin(Wave*1.77f-S*4.2f)));
-					const float CoreScale=FMath::Lerp(.80f+.05f*FMath::Sin(Wave*.48f),1.f,OnSurface);
-					const float Y=HalfWidth(X)*FMath::Clamp(S*CoreScale+Shift,-1.f,1.f)*Remaining;
-					const float Radius=FMath::Lerp(C.NozzleRadius,C.HalfHeight,.73f*FMath::Sqrt(T));
-					const float Roll=Grow*(1-OnSurface)*(FMath::Sin(Wave*.82f+S*3.4f)*.27f+FMath::Sin(Wave*1.6f-S)*.11f);
-					const float Z=Radius*Remaining*((Face?-1.f:1.f)*FMath::Sqrt(FMath::Max(0.f,1-S*S))+Roll);
-					Shape.Vertex(FVector(X,Y,Z),X*.01f,(S+1.f)*.5f+(Face?1.f:0.f));
-					// Do not stretch triangles across a deep step between a wall and open air.
-					if(!Row||!Lane||FMath::Abs(int32(View.Reach[Lane])-View.Reach[Lane-1])>24) { continue; }
-					const int32 D=Base+Lane*Rows+Row, C0=D-1, B=D-Rows, A=B-1;
-					if(Face) { Shape.Triangle(A,C0,B); Shape.Triangle(B,C0,D); }
-					else { Shape.Triangle(A,B,C0); Shape.Triangle(B,D,C0); }
-				}
-			}
-		}
-		const float FreeSize=C.SplashSize*C.FreeSplashScale*Remaining*FMath::SmoothStep(0.f,.25f,Head);
-		if(FreeSize>.1f)
-		{
-			const auto HasOpenTip=[&](int32 Lane)
-			{
-				return !(View.ContactMask & (1u<<Lane)) && Shape.Tip(Lane).X>Rear*C.Range+.1f;
-			};
-			for(int32 Lane=0;Lane<Lanes;)
-			{
-				if(!HasOpenTip(Lane)) { ++Lane; continue; }
-				const int32 First=Lane++;
-				while(Lane<Lanes && HasOpenTip(Lane)) { ++Lane; }
-				const float Spacing=2.f*HalfWidth(Head*C.Range)*Remaining/(Lanes-1);
-				Shape.OpenSpray(First,Lane-1,Spacing,FreeSize,Age,Head*C.Range);
-			}
-		}
+		const FJetProfile Profile(C,View,Head,Rear,Remaining,Age);
+		Shape.ArchedFan(Profile);
+		Shape.FanSpray(Profile);
 		const float ImpactSize=C.SplashSize*C.ImpactSplashScale*Remaining;
 		if(ImpactSize>.1f)
 		{
 			for(const auto& Hit:View.Contacts)
 			{
 				const float X=Hit.Point.X;
-				if(Head*C.Range+2<X) { continue; }
+				if(IsRunoff(Hit) || Head*C.Range+2<X) { continue; }
 				const float HitFraction=FMath::Max(0.f,X/C.Range);
 				const float Size=ImpactSize*(1.f-FMath::SmoothStep(HitFraction,HitFraction+.2f,Rear));
 				if(Size<=.1f) { continue; }
-				const float Span=HalfWidth(FMath::Max(0.f,X))*(Hit.LastLane-Hit.FirstLane)/(Lanes-1)*.83f;
-				Shape.ImpactSpray(Hit,Span*Remaining,Size,Age);
+				const float Span=float(Profile.HalfWidth(FMath::Max(0.f,X)))*(Hit.LastLane-Hit.FirstLane)/(Lanes-1)*.83f;
+				const double S=(Hit.FirstLane+Hit.LastLane)*.5/FJetProfile::Middle-1.;
+				Shape.ImpactSpray(Hit,Span,Size,Age,Profile.Section(FMath::Max(0.f,X),S).Crown.Z);
 			}
 		}
 		Mesh.SetMesh(MoveTemp(Shape.Water));

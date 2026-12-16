@@ -2,6 +2,10 @@
 #include "HALHookThrowAbility.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialExpressionCustom.h"
+#include "Materials/MaterialExpressionPerInstanceCustomData.h"
+#include "Materials/MaterialExpressionTextureCoordinate.h"
+#include "Materials/MaterialExpressionVertexInterpolator.h"
+#include "Materials/MaterialExpressionEyeAdaptationInverse.h"
 #include "Materials/MaterialExpressionPixelNormalWS.h"
 #include "Materials/MaterialExpressionCameraVectorWS.h"
 #include "Materials/MaterialExpressionVectorParameter.h"
@@ -22,11 +26,28 @@ namespace
 	template<class T> T* HookNode(UMaterial& M) { auto* N=NewObject<T>(&M); M.GetExpressionCollection().AddExpression(N); return N; }
 	void HookInput(UMaterialExpressionCustom& H,const TCHAR* Name,UMaterialExpression* E)
 	{ auto& I=H.Inputs.AddDefaulted_GetRef(); I.InputName=Name; I.Input.Connect(0,E); }
-	UMaterial* HookMetal()
+	UMaterial* HookMetal(UMaterial* Existing=nullptr)
 	{
-		auto* M=HookAsset<UMaterial>(HookAssetRoot+TEXT("M_HookThrow_ToonMetal")); M->SetShadingModel(MSM_Unlit); M->BlendMode=BLEND_Opaque;
+		auto* M=Existing ? Existing : HookAsset<UMaterial>(HookAssetRoot+TEXT("M_HookThrow_ToonMetal"));
+		if (Existing)
+		{
+			UMaterialExpression* Current=Existing->GetEditorOnlyData()->EmissiveColor.Expression;
+			if (auto* Inverse=Cast<UMaterialExpressionEyeAdaptationInverse>(Current)) { Current=Inverse->LightValueInput.Expression; }
+			const auto* Old=Cast<UMaterialExpressionCustom>(Current);
+			if (!Old || !Old->Code.Contains(TEXT("float3 steel = lerp(DarkColor.rgb"))) { return nullptr; }
+			M->PreEditChange(nullptr);
+			M->GetExpressionCollection().Empty();
+		}
+		M->SetShadingModel(MSM_Unlit); M->BlendMode=BLEND_Opaque;
 		bool Changed=false; M->SetMaterialUsage(Changed,MATUSAGE_InstancedStaticMeshes);
 		auto* H=HookNode<UMaterialExpressionCustom>(*M); H->OutputType=CMOT_Float3;
+		H->Inputs.Reset();
+		auto* Energy=HookNode<UMaterialExpressionPerInstanceCustomData>(*M);
+		Energy->DataIndex=0; Energy->ConstDefaultValue=-1.f;
+		auto* Varying=HookNode<UMaterialExpressionVertexInterpolator>(*M);
+		Varying->Input.Connect(0,Energy);
+		HookInput(*H,TEXT("LinkPulse"),Varying);
+		HookInput(*H,TEXT("UV"),HookNode<UMaterialExpressionTextureCoordinate>(*M));
 		HookInput(*H,TEXT("N"),HookNode<UMaterialExpressionPixelNormalWS>(*M)); HookInput(*H,TEXT("V"),HookNode<UMaterialExpressionCameraVectorWS>(*M));
 		const FHALHookFX FX;
 		const auto Color=[&](const TCHAR* Name,FLinearColor Value) { auto* P=HookNode<UMaterialExpressionVectorParameter>(*M); P->ParameterName=Name; P->DefaultValue=Value; HookInput(*H,Name,P); };
@@ -59,8 +80,24 @@ float contour = smoothstep(0.68, 0.97, 1.0 - saturate(dot(n, v)));
 steel = lerp(steel, DarkColor.rgb, contour * ContourStrength);
 float3 h = normalize(l + v + float3(0.0001, 0, 0));
 float glint = pow(saturate(dot(n, h)), GlintPower);
-return steel + LightColor.rgb * glint * GlintStrength;)HOOK");
-		M->GetEditorOnlyData()->EmissiveColor.Connect(0,H); M->PostEditChange(); return M;
+steel += LightColor.rgb * glint * GlintStrength;
+float3 alloy = steel * float3(.92,.63,.38);
+float bevel = smoothstep(.17,.68,saturate(dot(n,v)));
+float3 shell = lerp(DarkColor.rgb*.37,alloy,bevel);
+// The non-instanced hook has a short black/yellow safety ferrule at the socket.
+if (LinkPulse < 0.)
+{
+    float band = smoothstep(.43,.54,frac(UV.x * 20. + UV.y * 1.6));
+    float3 collar = lerp(float3(.004,.004,.008),float3(1.28,.55,.018),band);
+    float3 nose = shell + float3(1.74,.57,.026)*bevel*(.16+.41*sky);
+    return lerp(collar*(.56+.65*shade)*(.25+.75*bevel),nose,smoothstep(.105,.116,UV.x));
+}
+float energy = max(LinkPulse,0.);
+float3 hot = lerp(float3(1.68,.44,.012),float3(2.2,1.14,.23),saturate(energy-.94));
+return shell + hot * energy * (.56+.44*sky+.21*glint) * (.13+.87*bevel);)HOOK");
+		auto* Stable=HookNode<UMaterialExpressionEyeAdaptationInverse>(*M);
+		Stable->LightValueInput.Connect(0,H);
+		M->GetEditorOnlyData()->EmissiveColor.Connect(0,Stable); M->PostEditChange(); return M;
 	}
 	UStaticMesh* HookTube(const FString& Name,UMaterial& Material,bool Link)
 	{
@@ -108,15 +145,22 @@ return steel + LightColor.rgb * glint * GlintStrength;)HOOK");
 		UStaticMesh::FBuildMeshDescriptionsParams P; P.bBuildSimpleCollision=false; P.bCommitMeshDescription=true;
 		return Mesh->BuildFromMeshDescriptions({&D},P)?Mesh:nullptr;
 	}
-	bool HookSave(UObject& O)
+	bool HookSave(UObject& O,bool bNew=true)
 	{
-		FAssetRegistryModule::AssetCreated(&O); O.GetPackage()->MarkPackageDirty(); FSavePackageArgs Args; Args.TopLevelFlags=RF_Public|RF_Standalone; Args.SaveFlags=SAVE_NoError;
+		if (bNew) { FAssetRegistryModule::AssetCreated(&O); }
+		O.GetPackage()->MarkPackageDirty(); FSavePackageArgs Args; Args.TopLevelFlags=RF_Public|RF_Standalone; Args.SaveFlags=SAVE_NoError;
 		return UPackage::SavePackage(O.GetPackage(),&O,*FPackageName::LongPackageNameToFilename(O.GetPackage()->GetName(),FPackageName::GetAssetPackageExtension()),Args);
 	}
 }
 UHALBuildHookThrowFXCommandlet::UHALBuildHookThrowFXCommandlet() { IsClient=false; IsServer=false; IsEditor=true; LogToConsole=true; }
-int32 UHALBuildHookThrowFXCommandlet::Main(const FString&)
+int32 UHALBuildHookThrowFXCommandlet::Main(const FString& Params)
 {
+	if (FParse::Param(*Params,TEXT("RefreshMetal")))
+	{
+		auto* M=LoadObject<UMaterial>(nullptr,*(HookAssetRoot+TEXT("M_HookThrow_ToonMetal")));
+		if (!M || !HookMetal(M) || !HookSave(*M,false)) { UE_LOG(LogTemp,Error,TEXT("Unable to refresh authored hook metal")); return 5; }
+		return 0;
+	}
 	for(const auto& Path:{HookAssetRoot+TEXT("M_HookThrow_ToonMetal"),HookAssetRoot+TEXT("SM_HookThrow_ChainLink"),HookAssetRoot+TEXT("SM_HookThrow_Head"),HookDAPath})
 	{ if(FPackageName::DoesPackageExist(Path)) { UE_LOG(LogTemp,Error,TEXT("Refusing to overwrite hook asset %s"),*Path); return 1; } }
 	auto* M=HookMetal(); auto* Link=HookTube(TEXT("SM_HookThrow_ChainLink"),*M,true); auto* Head=HookTube(TEXT("SM_HookThrow_Head"),*M,false);

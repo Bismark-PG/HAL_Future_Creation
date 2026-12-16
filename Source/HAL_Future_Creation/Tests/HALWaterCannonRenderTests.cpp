@@ -25,6 +25,7 @@
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
+#include "Selections/MeshConnectedComponents.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALWaterRenderTest,"HAL.RenderSmoke.WaterCannon.FlowTonesAndContact",
 	EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
@@ -56,7 +57,7 @@ bool FHALWaterRenderTest::RunTest(const FString&)
 	Camera->ProjectionType = ECameraProjectionMode::Orthographic; Camera->OrthoWidth = Config->Range+560;
 	Camera->ShowFlags.SetTemporalAA(false);
 	Camera->PostProcessSettings.bOverride_AutoExposureMethod = true; Camera->PostProcessSettings.AutoExposureMethod = AEM_Manual;
-	const FVector Focus = Jet->Frame(false).GetLocation()+FVector(Config->Range*.33f,0,0);
+	const FVector Focus = Jet->Frame(false).GetLocation()+FVector(Config->Range*.405f,0,0);
 	Camera->SetWorldLocation(Focus + FVector(0,-680,820)); Camera->SetWorldRotation((Focus-Camera->GetComponentLocation()).Rotation());
 	constexpr int32 Width = 900, Height = 480;
 	auto* Texture = NewObject<UTextureRenderTarget2D>(); Texture->InitCustomFormat(Width,Height,PF_B8G8R8A8,false); Camera->TextureTarget = Texture;
@@ -79,7 +80,23 @@ bool FHALWaterRenderTest::RunTest(const FString&)
 	const auto Dry=Capture(0,TEXT("NoFlow.bmp"));
 	const auto Opening=Capture(Config->SprayInSeconds*.4f,TEXT("Opening.bmp"));
 	const auto First = Capture(.3f,TEXT("WaterJet.bmp"));
-	const auto Later = Capture(.47f,TEXT("Flow.bmp"));
+	const auto Later = Capture(.52f,TEXT("Flow.bmp"));
+	const auto NearDrops = [&]()
+	{
+		const auto& Mesh = *Jet->Mesh->GetMesh();
+		const auto* UV = Mesh.Attributes()->PrimaryUV();
+		TArray<FVector> Positions;
+		for (int32 Id : Mesh.TriangleIndicesItr())
+		{
+			const FVector P = Mesh.GetVertex(Mesh.GetTriangle(Id).A);
+			if (P.X < Config->Range*.32 && UV->GetElement(UV->GetTriangle(Id).A).Y > 2.01f)
+			{
+				Positions.Add(P);
+			}
+		}
+		return Positions;
+	};
+	const auto InFlight = NearDrops();
 	Jet->View.ContactMask = (1u<<AHALWaterCannon::LaneCount)-1; Jet->View.Reach.Init(148,AHALWaterCannon::LaneCount);
 	auto& Surface=Jet->View.Contacts.AddDefaulted_GetRef();
 	Surface.Point=FVector(Config->Range*148.f/255.f,0,0); Surface.Normal=FVector::BackwardVector; Surface.LastLane=AHALWaterCannon::LaneCount-1;
@@ -101,6 +118,7 @@ bool FHALWaterRenderTest::RunTest(const FString&)
 	}
 	Jet->View.Contacts.Reset(); Jet->LastMeshAge=-1;
 	const auto WithoutSplash=Capture(.52f,TEXT("ContactWithoutFoam.bmp"));
+	TestTrue(TEXT("A new obstruction does not shift droplets near the nozzle"),!InFlight.IsEmpty() && InFlight==NearDrops());
 	Jet->View.ContactMask=0; Jet->View.Reach.Init(0,AHALWaterCannon::LaneCount);
 	const auto ClosedMuzzle=Capture(.57f,TEXT("ClosedMuzzle.bmp"));
 	Jet->View.ContactMask=0; Jet->View.Reach.Init(255,AHALWaterCannon::LaneCount);
@@ -152,7 +170,8 @@ bool FHALWaterRenderTest::RunTest(const FString&)
 	if (auto* SurfaceMaterial=WallMesh->CreateDynamicMaterialInstance(0))
 	{ SurfaceMaterial->SetVectorParameterValue(TEXT("Color"),FLinearColor(.13f,.17f,.21f)); }
 	const FTransform Aim=Jet->Frame(false);
-	Wall->SetActorTransform(FTransform(Aim.GetRotation(),Aim.TransformPosition(FVector(Config->Range*.58f,81,0)),FVector(.12,1.55,1.2)));
+	const double WallHalfWidth=Jet->LanePoint(1,.58f).Y+50.;
+	Wall->SetActorTransform(FTransform(Aim.GetRotation(),Aim.TransformPosition(FVector(Config->Range*.58f,WallHalfWidth+5,0)),FVector(.12,WallHalfWidth/50.,1.2)));
 	Jet->SampleJet(Jet->ServerTime());
 	const uint32 AllLanes=(1u<<AHALWaterCannon::LaneCount)-1;
 	TestTrue(TEXT("A real wall clips one side and gives the spray an outward normal"),
@@ -176,8 +195,11 @@ bool FHALWaterRenderTest::RunTest(const FString&)
 	Floor->SetActorTransform(FTransform(FQuat::Identity,Focus-FVector(0,0,155),FVector(50,50,.12)));
 	Camera->SetWorldLocation(Focus+FVector(250,790,1340));
 	Camera->SetWorldRotation((Focus-Camera->GetComponentLocation()).Rotation());
+	// Keep both corners of the fully extended fan within the oblique frame.
+	Camera->OrthoWidth = Config->Range+920;
+	Camera->AddWorldOffset(FVector(50,195,0));
 	const bool bSequence=FParse::Param(FCommandLine::Get(),TEXT("WaterSplashSequence"));
-	const auto PhotographSpray=[&](const TCHAR* Name, float& Strength, float& OtherStrength)
+	const auto PhotographSpray=[&](const TCHAR* Name, float& Strength, float& OtherStrength,bool bMixed=false)
 	{
 		constexpr float Age=1.36f;
 		const auto Still=[&](const TCHAR* Suffix)
@@ -185,6 +207,9 @@ bool FHALWaterRenderTest::RunTest(const FString&)
 			Jet->LastMeshAge=-1;
 			return Capture(Age,*(FString(Name)+Suffix));
 		};
+		// A narrow vehicle only stops part of a wide fan. Keep the open lanes off
+		// for the isolated A/B comparison, then include them in the production still.
+		if (bMixed) { OtherStrength=0; }
 		Config->SplashSize=0;
 		const auto Bare=Still(TEXT("WithoutSpray.bmp"));
 		Config->SplashSize=ReferenceSize;
@@ -199,8 +224,8 @@ bool FHALWaterRenderTest::RunTest(const FString&)
 		{
 			if(Frame->Num()!=Width*Height) { AddError(TEXT("Missing splash comparison frame")); return; }
 		}
-		TestTrue(FString(Name)+TEXT(" has an independent size control"),Different(Bare,Muted)<30 && Different(Isolated,Wet)<30);
-		const int32 Visible=Different(Bare,Wet);
+		TestTrue(FString(Name)+TEXT(" has an independent size control"),Different(Bare,Muted)<30 && (bMixed ? Different(Isolated,Wet)>50 : Different(Isolated,Wet)<30));
+		const int32 Visible=Different(Bare,Isolated);
 		AddInfo(FString::Printf(TEXT("%s splash changes %d pixels at playing distance"),Name,Visible));
 		TestTrue(FString(Name)+TEXT(" produces a readable splash at playing distance"),Visible>Width*Height/400);
 		if(bSequence)
@@ -214,6 +239,28 @@ bool FHALWaterRenderTest::RunTest(const FString&)
 	Jet->SampleJet(Jet->ServerTime());
 	TestTrue(TEXT("Removing the wall opens all spray lanes"),Jet->View.ContactMask==0 && Jet->View.Contacts.IsEmpty());
 	PhotographSpray(TEXT("Open"),Config->FreeSplashScale,Config->ImpactSplashScale);
+	const FTransform Overhead = Camera->GetComponentTransform();
+	Camera->SetWorldLocation(Focus+FVector(40,1700,120));
+	Camera->SetWorldRotation((Focus-Camera->GetComponentLocation()).Rotation());
+	Photograph(TEXT("FanProfile.bmp"));
+	Camera->SetWorldTransform(Overhead);
+	const auto& Open=*Jet->Mesh->GetMesh();
+	// The entire arch must stay joined instead of splitting into long tubes.
+	UE::Geometry::FMeshConnectedComponents Parts(&Open);
+	Parts.FindConnectedVertices();
+	FBox Spray(ForceInit);
+	int32 LongStreams = 0;
+	for (const auto& Part : Parts.Components)
+	{
+		FBox Bounds(ForceInit);
+		for (const int32 V : Part.Indices) { Bounds += Open.GetVertex(V); }
+		if (Bounds.GetSize().X > Config->Range*.18) { ++LongStreams; }
+		else { Spray += Bounds; }
+	}
+	TestEqual(TEXT("The water spans the fan as one continuous volume"),LongStreams,1);
+	TestTrue(TEXT("Free spray breaks up near the range limit"),Spray.IsValid && Spray.Max.X>.90*Config->Range && Spray.Max.X<=Config->Range+.1);
+	const double OuterFan = Jet->LanePoint(1,.75f).Y;
+	TestTrue(TEXT("Droplets mark both edges of the hit fan"),Spray.IsValid && Spray.Min.Y < -OuterFan && Spray.Max.Y > OuterFan);
 	auto* TargetModel=LoadClass<ATestVehiclePawn>(nullptr,TEXT("/Game/Blueprints/Vehicles/BP_VehiclePawn_Car_03.BP_VehiclePawn_Car_03_C"));
 	if(!TestNotNull(TEXT("Car03 target"),TargetModel)) { return false; }
 	FActorSpawnParameters Spawn;
@@ -224,8 +271,9 @@ bool FHALWaterRenderTest::RunTest(const FString&)
 	Target->SetActorLocation(Target->GetActorLocation()+Aim.TransformPosition(FVector(Config->Range*.78f,0,0))-Hull->Bounds.Origin,false,nullptr,ETeleportType::TeleportPhysics);
 	Jet->SampleJet(Jet->ServerTime());
 	TestTrue(TEXT("The second production vehicle clips the jet and supplies a wet front face"),
-		Jet->View.ContactMask==AllLanes && Jet->View.Contacts.ContainsByPredicate([](const FHALWaterJetContact& Hit){return Hit.Normal.X<-.5 && Hit.Point.X>0;}));
-	PhotographSpray(TEXT("Vehicle"),Config->ImpactSplashScale,Config->FreeSplashScale);
+		(Jet->View.ContactMask&(1u<<(AHALWaterCannon::LaneCount/2))) && Jet->View.ContactMask!=AllLanes
+		&& Jet->View.Contacts.ContainsByPredicate([](const FHALWaterJetContact& Hit){return Hit.Normal.X<-.5 && Hit.Point.X>0;}));
+	PhotographSpray(TEXT("Vehicle"),Config->ImpactSplashScale,Config->FreeSplashScale,true);
 	return true;
 }
 #endif

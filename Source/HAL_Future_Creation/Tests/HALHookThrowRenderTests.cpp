@@ -72,6 +72,9 @@ bool FHALHookMetalRenderTest::RunTest(const FString&)
 	int32 Visible=0,Dark=0,Mid=0,Light=0;
 	for(const auto P:Outbound) { if(FMath::Max3(P.R,P.G,P.B)>18) { ++Visible; const int32 V=FMath::Max3(P.R,P.G,P.B); Dark+=V<90; Mid+=V>=90&&V<180; Light+=V>=180; } }
 	TestTrue(TEXT("Real pixels contain metal volume and all three tonal bands"),Visible>1000&&Dark>30&&Mid>50&&Light>50);
+	int32 Amber=0;
+	for(const FColor P:Outbound) { Amber+=P.R>165 && P.R>P.B+55 && P.G>P.B+16; }
+	TestTrue(TEXT("Amber links visible along the actual instanced chain"),Amber>Visible/10);
 	const int32 Count=H->Chain->GetInstanceCount();
 	auto* Captured=W->SpawnActor<ATestVehiclePawn>(); Captured->SetActorHiddenInGame(true);
 	H->State.Phase=EHALHookPhase::Swinging; H->State.Target=Captured; H->State.TargetOffset=FVector(0,0,40);
@@ -92,13 +95,20 @@ bool FHALHookMetalRenderTest::RunTest(const FString&)
 	const FVector Point(200,0,140);
 	H->State.Phase=EHALHookPhase::Choosing;
 	H->State.Point=Point;
+	// Isolate the one-shot from the warm links that intentionally remain lit.
+	const auto Baseline=Sample(.1,TEXT("Hook_Latched.bmp"));
 	auto* Burst=H->SpawnCaptureSparks(Point,-FVector::ForwardVector,Sparks);
 	if(!TestNotNull(TEXT("Capture spawns Niagara at the surface"),Burst)) { return false; }
 	TestTrue(TEXT("Sparks start at the contact point"),Burst->GetComponentLocation().Equals(Point,.1));
 	const auto WarmPixels=[&](const TCHAR* Name)
 	{
 		int32 N=0;
-		for(const FColor P:Sample(.1,Name)) { N+=P.R>50 && P.R>1.35f*P.B; }
+		const auto Pixels=Sample(.1,Name);
+		for(int32 I=0;I<Pixels.Num();++I)
+		{
+			const auto P=Pixels[I];
+			N+=P.R>50 && P.R>1.35f*P.B && P.R>Baseline[I].R+20;
+		}
 		return N;
 	};
 	Burst->AdvanceSimulation(6,1.f/60);

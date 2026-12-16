@@ -40,6 +40,8 @@ public:
 	/** Reverse speed at which the jet stops adding its own acceleration. External momentum is preserved. */
 	UPROPERTY(EditAnywhere, Category="Recoil", meta=(Units="cm/s", ClampMin="1", ClampMax="10000")) float ReverseLimit = 1400;
 	UPROPERTY(EditAnywhere, Category="Water") TObjectPtr<UMaterialInterface> WaterMaterial;
+	/** Radius of the developed central stream, before surface ripples. Visual only. */
+	UPROPERTY(EditAnywhere, Category="Water", meta=(Units="cm", ClampMin="5", ClampMax="160")) float ColumnRadius = 75.f;
 	UPROPERTY(EditAnywhere, Category="Water") FLinearColor ShadowColor { .018f,.18f,.48f,1 };
 	UPROPERTY(EditAnywhere, Category="Water") FLinearColor MidColor { .04f,.64f,.94f,1 };
 	UPROPERTY(EditAnywhere, Category="Water") FLinearColor LightColor { .83f,.98f,1.25f,1 };

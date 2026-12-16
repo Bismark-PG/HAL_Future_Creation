@@ -8,6 +8,7 @@
 
 class UHALAbilitySystemComponent;
 class UNiagaraComponent;
+class UDynamicMeshComponent;
 struct FOnAttributeChangeData;
 
 USTRUCT(BlueprintType)
@@ -30,6 +31,8 @@ struct FHALSideShiftVisualState
 	UPROPERTY() float ShiftSeconds = 0;
 	UPROPERTY() float DriftSeconds = 0;
 	UPROPERTY() FVector Direction = FVector::ZeroVector;
+	UPROPERTY() FVector_NetQuantize10 Origin = FVector::ZeroVector;
+	UPROPERTY() bool bArc = false;
 	UPROPERTY() int8 Side = 0;
 	UPROPERTY() bool bDriving = false;
 };
@@ -77,6 +80,11 @@ private:
 	double ServerTime() const;
 	void UpdateParticles();
 	void ClearParticles(bool bImmediate);
+	void UpdateWake(float Age);
+	void ResetWake();
+	UPROPERTY(Transient) TObjectPtr<UDynamicMeshComponent> MotionWake;
+	TArray<FVector> WakePoints;
+	bool bDrawingArc=false;
 	UPROPERTY(Transient) TObjectPtr<UHALSideShiftConfig> Config;
 	TWeakObjectPtr<UHALAbilitySystemComponent> BoundASC;
 	FActiveGameplayEffectHandle ActiveEffect;

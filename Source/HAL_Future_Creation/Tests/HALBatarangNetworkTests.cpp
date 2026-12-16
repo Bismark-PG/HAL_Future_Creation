@@ -14,6 +14,7 @@
 #include "../VehicleHealthComponent.h"
 #include "Blueprint/WidgetBlueprintLibrary.h"
 #include "../HALBatarangWidget.h"
+#include "../HALIncomingBallWidget.h"
 #include "Components/DynamicMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Camera/CameraActor.h"
@@ -52,6 +53,7 @@ namespace
 		const bool bOpenArt = FParse::Param(FCommandLine::Get(),TEXT("HALDartOpenArt"));
 		const bool bCapture = FParse::Param(FCommandLine::Get(),TEXT("HALDartScreens"));
 		bool bFlightShot = false, bPinShot = false, bWarningShot = false, bShockShot = false;
+		bool bCheckedPinHUD = false;
 		bool bHotWingShot = false, bCoolWingShot = false, bFlashShot = false, bCloudTailShot = false;
 		bool bDetailShot = false, bRestoredOverview = false, bFlightDetailShot = false;
 		bool bArtCarsSpaced = false;
@@ -77,6 +79,7 @@ namespace
 			}
 			if (!W) { return false; }
 			const bool bHost=W->GetNetMode()==NM_ListenServer;
+			const bool bVictim=bHost!=FParse::Param(FCommandLine::Get(),TEXT("HALDartHostCasts"));
 			auto* PC=Cast<AHALPlayerController>(W->GetFirstPlayerController());
 			auto* Local=PC?Cast<ATestVehiclePawn>(PC->GetPawn()):nullptr;
 			auto* GS=W->GetGameState<AHALMatchGameState>();
@@ -85,12 +88,22 @@ namespace
 			if (GS->GetMatchPhase()!=EHALMatchPhase::Playing) { return false; }
 			AHALBatarang* Dart=nullptr;
 			for (TActorIterator<AHALBatarang> I(W); I; ++I) { if (I->GetOwner() && I->GetState().Config) { Dart=*I; break; } }
-			if (!bHost && !Dart && !bPinned && Clock>NextPress) { PC->HALUseSkill(); NextPress=Clock+.65; }
+			if (!bVictim && !Dart && !bPinned && Clock>NextPress) { PC->HALUseSkill(); NextPress=Clock+.65; }
 			if (Dart)
 			{
 				const auto& S=Dart->GetState();
+				const auto HasVictimWarning=[&](bool bRequireAnchor=false)
+				{
+					TArray<UUserWidget*> Views;
+					UWidgetBlueprintLibrary::GetAllWidgetsOfClass(W,Views,UHALIncomingBallWidget::StaticClass(),true);
+					return Views.ContainsByPredicate([&](const UUserWidget* V)
+					{
+						const auto* HUD=CastChecked<UHALIncomingBallWidget>(V);
+						return HUD->GetLocalPin()==Dart && (!bRequireAnchor || HUD->GetLocalCarMarker().IsSet());
+					});
+				};
 				const double VisualAge = Dart->ServerTime()-S.PhaseStart;
-				if (!bHost && S.Phase == EHALDartPhase::Flight && !FlyingBlade.IsValid())
+				if (!bVictim && S.Phase == EHALDartPhase::Flight && !FlyingBlade.IsValid())
 				{
 					auto* Blade = FindObjectFast<UStaticMeshComponent>(Dart,TEXT("ResonanceBlade"));
 					if (Blade && Blade->IsVisible() && Blade->GetStaticMesh())
@@ -102,7 +115,7 @@ namespace
 							FMath::IsNearlyEqual(Span,double(S.Config->WingSpan),.01) && FlightScale.Equals(FVector(FlightScale.Y),.001));
 					}
 				}
-				if (bOpenArt && !bHost && !ArtCamera.IsValid())
+				if (bOpenArt && !bVictim && !ArtCamera.IsValid())
 				{
 					const FRotator View(-68,S.Yaw+5,0);
 					const FVector Focus=(Local->GetActorLocation()+Dart->FlightPoint(.55f))*.5;
@@ -110,14 +123,14 @@ namespace
 					if (!Camera) { Test.AddError(TEXT("Art proof camera missing")); return true; }
 					Camera->GetCameraComponent()->SetFieldOfView(76); ArtCamera=Camera; PC->SetViewTarget(Camera);
 				}
-				if (bOpenArt && !bHost && S.Phase==EHALDartPhase::Flight && VisualAge>.12 && !bFlightShot)
+				if (bOpenArt && !bVictim && S.Phase==EHALDartPhase::Flight && VisualAge>.12 && !bFlightShot)
 				{
 					const auto* Ribbon=FindObjectFast<UDynamicMeshComponent>(Dart,TEXT("FlightWake"));
 					Test.TestTrue(TEXT("Curved flight wake is visible in flight"),Ribbon && Ribbon->IsVisible());
 					if (bCapture) { FScreenshotRequest::RequestScreenshot(TEXT("Car12_ArtFlight.png"),true,false); }
 					bFlightShot=true;
 				}
-				if (bOpenArt && !bHost && bCapture && S.Phase==EHALDartPhase::Flight && VisualAge>.27 && ArtCamera.IsValid())
+				if (bOpenArt && !bVictim && bCapture && S.Phase==EHALDartPhase::Flight && VisualAge>.27 && ArtCamera.IsValid())
 				{
 					const auto* Blade=FindObjectFast<UStaticMeshComponent>(Dart,TEXT("ResonanceBlade"));
 					if (Blade)
@@ -139,16 +152,26 @@ namespace
 				}
 				if (bHost && !bPositioned && S.Phase==EHALDartPhase::Flight)
 				{
-					auto* Body=CastChecked<UPrimitiveComponent>(Local->GetRootComponent());
+					auto* Victim=Local;
+					if (!bVictim)
+					{
+						Victim=nullptr;
+						for (TActorIterator<ATestVehiclePawn> It(W); It; ++It)
+						{
+							if (*It!=Local && It->GetPlayerState()) { Victim=*It; break; }
+						}
+						if (!Victim) { return false; }
+					}
+					auto* Body=CastChecked<UPrimitiveComponent>(Victim->GetRootComponent());
 					const FVector Spot=Dart->FlightPoint(bOpenArt ? .55f : .24f);
-					Local->SetActorLocation(Local->GetActorLocation()+Spot-Body->Bounds.Origin,false,nullptr,ETeleportType::TeleportPhysics);
+					Victim->SetActorLocation(Victim->GetActorLocation()+Spot-Body->Bounds.Origin,false,nullptr,ETeleportType::TeleportPhysics);
 					Body->SetPhysicsLinearVelocity(FVector::ZeroVector); Body->SetPhysicsAngularVelocityInRadians(FVector::ZeroVector);
-					Local->ForceNetUpdate(); bPositioned=true;
+					Victim->ForceNetUpdate(); bPositioned=true;
 				}
 				if (S.Phase==EHALDartPhase::Pinned && IsValid(S.Target))
 				{
 					const double Age=Dart->ServerTime()-S.PhaseStart;
-					if (bOpenArt && !bHost && bCapture && Age>3.7 && Age<4.9)
+					if (bOpenArt && !bVictim && bCapture && Age>3.7 && Age<4.9)
 					{
 						const float Beat=S.Config->FusePulse(S.Config->FuseSeconds-float(Age));
 						if (!bHotWingShot && Beat>.97f) { FScreenshotRequest::RequestScreenshot(TEXT("Car12_WingGlint.png"),true,false); bHotWingShot=true; }
@@ -164,9 +187,16 @@ namespace
 							ArtCamera->SetActorLocationAndRotation(Focus-View.Vector()*1500,View);
 							ArtCamera->GetCameraComponent()->SetFieldOfView(76);
 						}
-						Test.TestTrue(TEXT("Client owns the dart, host owns the pinned car"),bHost ? (Dart->GetOwner()!=Local && S.Target==Local) : (Dart->GetOwner()==Local && S.Target!=Local));
+						Test.TestTrue(TEXT("Only the caster owns the dart, the other player owns the pinned car"),bVictim ? (Dart->GetOwner()!=Local && S.Target==Local) : (Dart->GetOwner()==Local && S.Target!=Local));
 						Test.TestEqual(TEXT("Physical pin has dealt zero damage"),S.Target->FindComponentByClass<UVehicleHealthComponent>()->GetCurrentHP(),100.f);
 						bPinned=true;
+					}
+					if (!bCheckedPinHUD && Age>.45)
+					{
+						Test.TestEqual(TEXT("Only the pinned player sees the private fuse"),HasVictimWarning(),bVictim);
+						if (bVictim) { Test.TestTrue(TEXT("Fuse is anchored above the rendered local body"),HasVictimWarning(true)); }
+						if (bCapture && bVictim) { FScreenshotRequest::RequestScreenshot(TEXT("Car12_VictimFuse.png"),true,false); }
+						bCheckedPinHUD=true;
 					}
 					if (bHost && !bRotated && Age>.28)
 					{
@@ -190,18 +220,18 @@ namespace
 						}
 						bArtCarsSpaced = true;
 					}
-					if (bOpenArt && !bHost && bCapture && !bPinShot && Age>.09 && Age<.6)
+					if (bOpenArt && !bVictim && bCapture && !bPinShot && Age>.09 && Age<.6)
 					{
 						FScreenshotRequest::RequestScreenshot(TEXT("Car12_ArtContact.png"),true,false);
 						bPinShot=true;
 					}
-					if (!bHost && Age>.70 && !bCheckedVisible && FMath::Abs(FMath::FindDeltaAngleDegrees(S.Target->GetActorRotation().Yaw,90.))<12.)
+					if (!bVictim && Age>.70 && !bCheckedVisible && FMath::Abs(FMath::FindDeltaAngleDegrees(S.Target->GetActorRotation().Yaw,90.))<12.)
 					{
 						TArray<UUserWidget*> Marks;
 						UWidgetBlueprintLibrary::GetAllWidgetsOfClass(W,Marks,UHALBatarangWidget::StaticClass(),true);
 						const auto* Art=FindObjectFast<UStaticMeshComponent>(Dart,TEXT("ResonanceBlade"));
 						const auto* Ribbon=FindObjectFast<UDynamicMeshComponent>(Dart,TEXT("FlightWake"));
-						Test.TestTrue(TEXT("Casting client has a lock and an attached authored mesh; the wake has finished"),Marks.Num()==1 && Art && Art->GetStaticMesh() && Art->IsVisible() && Ribbon && !Ribbon->IsVisible());
+						Test.TestTrue(TEXT("Caster has a lock and an attached authored mesh; the wake has finished"),Marks.Num()==1 && Art && Art->GetStaticMesh() && Art->IsVisible() && Ribbon && !Ribbon->IsVisible());
 						Test.TestTrue(TEXT("Pin retains the flying mesh and its three-axis scale"),
 							FlyingBlade.IsValid() && Art == FlyingBlade.Get() && Art->GetComponentScale().Equals(FlightScale,.001));
 						TInlineComponentArray<UStaticMeshComponent*> Parts(Dart);
@@ -223,7 +253,7 @@ namespace
 						Test.TestTrue(TEXT("Client's live indicator uses the rotated local pin"),FVector::DotProduct(Dart->PushDirection(),HALBatarang::PushDirection(S.Side,90))>.97);
 						bRotated=bCheckedVisible=true;
 					}
-					if (!bHost && bCheckedVisible && !bCheckedEdge && Age>1.25 && Age<2.15)
+					if (!bVictim && bCheckedVisible && !bCheckedEdge && Age>1.25 && Age<2.15)
 					{
 						// Keep the caster centred while the victim crosses the camera frame. No gameplay teleport.
 						if (!DetailCamera.IsValid())
@@ -244,11 +274,11 @@ namespace
 							bCheckedEdge=true;
 						}
 					}
-					if (!bHost && Age>2.15 && DetailCamera.IsValid())
+					if (!bVictim && Age>2.15 && DetailCamera.IsValid())
 					{
 						PC->SetViewTarget(ArtCamera.IsValid() ? static_cast<AActor*>(ArtCamera.Get()) : Local); DetailCamera->Destroy(); DetailCamera.Reset();
 					}
-					if (bOpenArt && !bHost && bCapture && Age>2.45 && Age<3.55 && ArtCamera.IsValid())
+					if (bOpenArt && !bVictim && bCapture && Age>2.45 && Age<3.55 && ArtCamera.IsValid())
 					{
 						// Inspect the real embedded mesh from its exposed face, then restore the play-scale view.
 						const auto* Art=FindObjectFast<UStaticMeshComponent>(Dart,TEXT("ResonanceBlade"));
@@ -265,7 +295,7 @@ namespace
 							}
 						}
 					}
-					if (bOpenArt && !bHost && bDetailShot && !bRestoredOverview && Age>3.55 && ArtCamera.IsValid())
+					if (bOpenArt && !bVictim && bDetailShot && !bRestoredOverview && Age>3.55 && ArtCamera.IsValid())
 					{
 						const FRotator View(-67,S.Yaw-21,0);
 						const FVector Focus=FMath::Lerp(S.Target->GetActorLocation(),
@@ -283,12 +313,12 @@ namespace
 						{ Test.AddError(TEXT("Could not create production smoke over the victim")); return true; }
 						bCreatedSmoke=true;
 					}
-					if (bOpenArt && !bHost && !bWarningShot && Age>4.03)
+					if (bOpenArt && !bVictim && !bWarningShot && Age>4.03)
 					{
 						if (bCapture) { FScreenshotRequest::RequestScreenshot(TEXT("Car12_ArtWarning.png"),true,false); }
 						bWarningShot=true;
 					}
-					if (!bOpenArt && !bHost && !bPressedAgain && Age>3.3 && UHALSmokeScreenView::ShouldHideWorldTarget(S.Target))
+					if (!bOpenArt && !bVictim && !bPressedAgain && Age>3.3 && UHALSmokeScreenView::ShouldHideWorldTarget(S.Target))
 					{
 						TInlineComponentArray<UMeshComponent*> Meshes(Dart);
 						for (auto* Mesh : Meshes) { Test.TestFalse(TEXT("Every public dart layer hides in smoke"),Mesh->IsVisible()); }
@@ -302,13 +332,13 @@ namespace
 						Local->RequestPrimarySkill(); bPressedAgain=true;
 					}
 				}
-				if (bOpenArt && !bHost && bCapture && !bFlashShot && S.Phase==EHALDartPhase::Burst
+				if (bOpenArt && !bVictim && bCapture && !bFlashShot && S.Phase==EHALDartPhase::Burst
 					&& VisualAge>.035 && VisualAge<.13 && !FScreenshotRequest::IsScreenshotRequested())
 				{
 					FScreenshotRequest::RequestScreenshot(TEXT("Car12_ArtFireCore.png"),true,false);
 					bFlashShot=true;
 				}
-				if (bOpenArt && !bHost && !bShockShot && S.Phase==EHALDartPhase::Burst && VisualAge>.13)
+				if (bOpenArt && !bVictim && !bShockShot && S.Phase==EHALDartPhase::Burst && VisualAge>.13)
 				{
 					const auto* Stamp=FindObjectFast<UDynamicMeshComponent>(Dart,TEXT("DartWings"));
 					Test.TestTrue(TEXT("Directional open-air shock front is visible"),Stamp && Stamp->IsVisible()
@@ -324,15 +354,16 @@ namespace
 					if (bCapture) { FScreenshotRequest::RequestScreenshot(TEXT("Car12_ArtShock.png"),true,false); }
 					bShockShot=true;
 				}
-				if (bOpenArt && !bHost && bCapture && !bCloudTailShot && S.Phase==EHALDartPhase::Burst && VisualAge>.30)
+				if (bOpenArt && !bVictim && bCapture && !bCloudTailShot && S.Phase==EHALDartPhase::Burst && VisualAge>.30)
 				{
 					FScreenshotRequest::RequestScreenshot(TEXT("Car12_ArtSmokeTail.png"),true,false);
 					bCloudTailShot=true;
 				}
 				if (S.Phase==EHALDartPhase::Burst && !bBurst)
 				{
+					Test.TestTrue(TEXT("Personal warning cleared at burst"),bCheckedPinHUD && !HasVictimWarning());
 					Test.TestTrue(TEXT("Replicated final impulse agrees with indicated direction"),FVector::DotProduct(S.BurstDirection,HALBatarang::PushDirection(S.Side,90))>.95);
-					if (bHost)
+					if (bVictim)
 					{
 						TArray<UUserWidget*> Marks; UWidgetBlueprintLibrary::GetAllWidgetsOfClass(W,Marks,UHALBatarangWidget::StaticClass(),true);
 						Test.TestTrue(TEXT("Victim never receives the caster's private locator"),Marks.IsEmpty());
@@ -354,8 +385,8 @@ namespace
 					const auto* HP=I->FindComponentByClass<UVehicleHealthComponent>();
 					if (HP && FMath::IsNearlyEqual(HP->GetCurrentHP(),90.f))
 					{
-						Test.TestTrue(TEXT("One 10 HP hit on the host car"),bHost ? *I==Local : *I!=Local);
-						if (bOpenArt && !bHost) { Test.TestTrue(TEXT("Saw the open directional burst"),bShockShot); }
+						Test.TestTrue(TEXT("One 10 HP hit on the pinned car"),bVictim ? *I==Local : *I!=Local);
+						if (bOpenArt && !bVictim) { Test.TestTrue(TEXT("Saw the open directional burst"),bShockShot); }
 						if (ArtCamera.IsValid()) { PC->SetViewTarget(Local); ArtCamera->Destroy(); }
 						Finished=Clock; break;
 					}

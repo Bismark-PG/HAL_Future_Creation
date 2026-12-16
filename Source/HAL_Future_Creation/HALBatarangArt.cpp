@@ -167,11 +167,20 @@ void AHALBatarang::PresentArt(float Age, const FTransform& Pin)
 	const float Span = Config.WingSpan;
 	Blade->SetVisibility(bFlying || bPinned);
 	if (Wake && !bFlying) { Wake->SetVisibility(false); }
-	Shape->SetVisibility(CueInk && !bFlying);
+	Shape->SetVisibility(CueInk!=nullptr);
 	if (bFlying)
 	{
 		const float T = FMath::Clamp(Age/Config.FlightSeconds,0.f,1.f);
-		Blade->SetWorldLocationAndRotation(FlightPoint(T), FRotator(0,State.Yaw+State.Mirror*Age*800,10+14*FMath::Sin(Age*12)));
+		const FRotator Spin(0,State.Yaw+State.Mirror*Age*800,10+14*FMath::Sin(Age*12));
+		Blade->SetWorldLocationAndRotation(FlightPoint(T),Spin);
+		if (CueInk)
+		{
+			// Two short arcs outside the wingtips keep the rotation readable from above.
+			Shape->SetWorldLocationAndRotation(FlightPoint(T),FRotator(0,Spin.Yaw,0));
+			Shape->SetWorldScale3D(FVector(Span*.65));
+			CueInk->SetScalarParameterValue(TEXT("Burst"),-1);
+			CueInk->SetScalarParameterValue(TEXT("Phase"),T);
+		}
 		if (BladeInk) { BladeInk->SetScalarParameterValue(TEXT("Signal"),.7f); }
 		if (WakeInk)
 		{
@@ -187,12 +196,12 @@ void AHALBatarang::PresentArt(float Age, const FTransform& Pin)
 		Blade->SetWorldLocationAndRotation(Socket,Pin.GetRotation());
 		const float Beat = Config.FusePulse(Config.FuseSeconds-Age);
 		if (BladeInk) { BladeInk->SetScalarParameterValue(TEXT("Signal"),.35f+1.8f*Beat); }
-		Shape->SetVisibility(CueInk && Age < .20f);
+		Shape->SetVisibility(CueInk && Age < .24f);
 		if (Shape->IsVisible())
 		{
-			const FVector Exposed = Pin.GetLocation()-Inward*(Span*.055)+Pin.GetUnitAxis(EAxis::Z)*(Span*.07);
+			const FVector Exposed = Pin.GetLocation()-Inward*(Span*.095)+Pin.GetUnitAxis(EAxis::Z)*(Span*.16);
 			Shape->SetWorldLocationAndRotation(Exposed,FRotationMatrix::MakeFromXZ(-Inward,Pin.GetUnitAxis(EAxis::Z)).ToQuat());
-			Shape->SetWorldScale3D(FVector(Span*.39));
+			Shape->SetWorldScale3D(FVector(Span*.64));
 			CueInk->SetScalarParameterValue(TEXT("Burst"),0);
 			CueInk->SetScalarParameterValue(TEXT("Phase"),FMath::Clamp(Age/.24f,0.f,1.f));
 			CueInk->SetScalarParameterValue(TEXT("Signal"),Beat);

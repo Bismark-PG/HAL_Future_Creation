@@ -29,6 +29,7 @@ bool FHALHookFX::IsValid() const
 	return HookFiniteRange(LinkPitch,8,80)&&HookFiniteRange(LinkScale,.3,4)&&HookFiniteRange(HookScale,.3,4)
 		&&MaximumLinks>=16&&MaximumLinks<=512&&!HookChainOffset.ContainsNaN()&&HookChainOffset.GetAbsMax()<=300&&HookFiniteRange(Sag,0,80)&&HookFiniteRange(Wobble,0,30)
 		&&HookFiniteRange(WobbleFrequency,0,20)&&HookFiniteRange(EnterSeconds,.02,.3)
+		&&HookFiniteRange(PulseSeconds,.12f,1)&&HookFiniteRange(AmberStrength,0,2)
 		&&Color(DarkColor)&&Color(MiddleColor)&&Color(LightColor)&&!LightDirection.ContainsNaN()&&!LightDirection.IsNearlyZero()
 		&&HookFiniteRange(ShadowThreshold,-.8,.3)&&HookFiniteRange(HighlightThreshold,.1,.95)&&HighlightThreshold>ShadowThreshold
 		&&HookFiniteRange(ToneSoftness,.02,.4)&&HookFiniteRange(GlintStrength,0,2)&&HookFiniteRange(GlintPower,2,80)&&HookFiniteRange(ContourStrength,0,1);
@@ -51,6 +52,24 @@ void HALHook::BuildChain(const FVector& S,const FVector& E,double Age,const FHAL
 		const FVector P=VisualPoint(S,E,T,Age,FX,Taut);
 		const FVector Tangent=(VisualPoint(S,E,FMath::Min(1.f,T+.01f),Age,FX,Taut)-VisualPoint(S,E,FMath::Max(0.f,T-.01f),Age,FX,Taut)).GetSafeNormal();
 		const FQuat Rotation=FRotationMatrix::MakeFromX(Tangent).ToQuat()*FQuat(FVector::ForwardVector,I%2?UE_HALF_PI:0);
-		Out.Emplace(Rotation,P,FVector(FX.LinkScale));
+		// Thicken the cross section without separating the interlocked sockets.
+		Out.Emplace(Rotation,P,FVector(1.,1.46,1.46)*FX.LinkScale);
 	}
+}
+
+float HALHook::LinkEnergy(int32 Index,int32 Count,EHALHookPhase Phase,double PhaseAge,const FHALHookFX& FX)
+{
+	if (Count<=0 || Phase==EHALHookPhase::Finished) { return 0; }
+	const float T=(Index+.5f)/Count;
+	const float Age=FMath::Max(0.f,float(PhaseAge));
+	const float Progress=Age/FMath::Max(.12f,FX.PulseSeconds);
+	// Warm alternating pins and a brighter marker every six links. Use normalized
+	// distance for the wave so changing the chain length never restarts it.
+	const float Pins=Index%6==0 ? .95f : Index%2 ? .43f : .035f;
+	const bool bCasting=Phase==EHALHookPhase::Outbound;
+	const bool bThrow=Phase==EHALHookPhase::Swinging;
+	const bool bReel=Phase==EHALHookPhase::Returning;
+	const float Front=bCasting ? FMath::Frac(Progress) : bThrow ? Progress : 1.f-Progress;
+	const float Wave=1.f-FMath::SmoothStep(.025f,.145f,FMath::Abs(T-Front));
+	return FX.AmberStrength*(Pins*(bReel?.45f:bThrow?1.35f:1.f)+Wave*(bCasting||bReel?.85f:2.25f));
 }
