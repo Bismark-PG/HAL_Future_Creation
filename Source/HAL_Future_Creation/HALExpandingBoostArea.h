@@ -14,7 +14,7 @@ struct HAL_FUTURE_CREATION_API FHALExpandingBoostAreaConfig
 {
 	GENERATED_BODY()
 	UPROPERTY(EditAnywhere, Category="Timing", meta=(ClampMin="0", ClampMax="60", Units="s")) float ExpansionSeconds = 2.f;
-	/** Hold after expansion; total lifetime is expansion + hold. */
+	/** Hold after expansion. Also the full boost duration granted on leaving the area. */
 	UPROPERTY(EditAnywhere, Category="Timing", meta=(ClampMin="0.01", ClampMax="120", Units="s")) float DurationSeconds = 5.f;
 	/** World cm, independent of actor rotation and scale. */
 	UPROPERTY(EditAnywhere, Category="Shape", meta=(ClampMin="1", ClampMax="10000", Units="cm")) float MaximumRadius = 500.f;

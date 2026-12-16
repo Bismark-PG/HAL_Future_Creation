@@ -100,27 +100,30 @@ bool FHALBoostAreaOverlapTest::RunTest(const FString&)
 {
     FBoostWorld F; if(!TestNotNull(TEXT("Native boost receiver exists"), F.Receiver)) { return false; }
     auto* A=F.World->SpawnActor<AActor>(); auto* B=F.World->SpawnActor<AActor>();
-    TestTrue(TEXT("Entry accepted"), F.Receiver->RegisterArea(A,{}));
+    TestTrue(TEXT("Entry accepted"), F.Receiver->RegisterArea(A,{},5.f));
     TestEqual(TEXT("Entry immediately modifies acceleration"), F.Acceleration(), .5f);
     TestEqual(TEXT("Entry immediately modifies speed limit"), F.Speed(), .25f);
-    F.Receiver->RegisterArea(B,{});
-    for(int32 I=0; I<10; ++I) { F.Receiver->RegisterArea(B,{}); }
+    F.Receiver->RegisterArea(B,{},3.f);
+    for(int32 I=0; I<10; ++I) { F.Receiver->RegisterArea(B,{},3.f); }
     TestEqual(TEXT("Overlap never doubles"), F.Acceleration(), .5f); TestEqual(TEXT("One selected effect"), F.Markers(), 1);
     FHALBoostAreaRecipe Push; Push.AccelerationMultiplier=1.8f; Push.SpeedLimitMultiplier=1.1f;
     FHALBoostAreaRecipe Speed; Speed.AccelerationMultiplier=1.2f; Speed.SpeedLimitMultiplier=1.5f;
-    F.Receiver->RegisterArea(A,Push); F.Receiver->RegisterArea(B,Speed);
+    F.Receiver->RegisterArea(A,Push,5.f); F.Receiver->RegisterArea(B,Speed,3.f);
     TestNearlyEqual(TEXT("Maximum acceleration across sources"), F.Acceleration(),.8f);
     TestEqual(TEXT("Maximum speed across sources"), F.Speed(),.5f);
+    TestEqual(TEXT("Longest area duration wins"),F.Receiver->GetHeldBoostSeconds(),5.f);
     A->Destroy(); TestNearlyEqual(TEXT("Source destruction falls back"), F.Acceleration(),.2f);
     const auto Spec=F.ASC->MakeOutgoingSpec(UHALMovementBoostEffect::StaticClass(),1,F.ASC->MakeEffectContext());
-    const auto Item=F.ASC->ApplyGameplayEffectSpecToSelf(*Spec.Data);
-    TestNearlyEqual(TEXT("Area coexists with item"), F.Acceleration(),.7f);
+    const auto Skill=F.ASC->ApplyGameplayEffectSpecToSelf(*Spec.Data);
+    TestNearlyEqual(TEXT("Area coexists with skill"), F.Acceleration(),.7f);
+    TestEqual(TEXT("Remaining area defines the countdown"),F.Receiver->GetHeldBoostSeconds(),3.f);
     F.Receiver->UnregisterArea(B);
     TestEqual(TEXT("Final exit removes area marker"), F.Markers(),0);
-    TestEqual(TEXT("Item acceleration survives exit"), F.Acceleration(),.5f);
-    TestEqual(TEXT("Item speed survives exit"), F.Speed(),.25f);
-    TestNotNull(TEXT("Exact timed item handle survives"), F.ASC->GetActiveGameplayEffect(Item));
-    F.ASC->RemoveActiveGameplayEffect(Item); TestEqual(TEXT("Back to baseline"),F.Acceleration(),0.f);
+    TestEqual(TEXT("Countdown keeps the pickup visual"),F.ASC->GetTagCount(HALGameplayTags::State_Visual_Pickup_Boost),1);
+    TestNotNull(TEXT("Skill survives exit"), F.ASC->GetActiveGameplayEffect(Skill));
+    F.ASC->RemoveActiveGameplayEffect(Skill);
+    TestNearlyEqual(TEXT("Last area acceleration survives exit"),F.Acceleration(),.2f);
+    TestNearlyEqual(TEXT("Last area speed survives exit"),F.Speed(),.5f);
     return true;
 }
 
@@ -128,7 +131,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALBoostAreaCleanupTest,"HAL.FutureCreation.Bo
 bool FHALBoostAreaCleanupTest::RunTest(const FString&)
 {
     FBoostWorld F; if(!TestNotNull(TEXT("Native boost receiver exists"),F.Receiver)) { return false; }
-    auto* A=F.World->SpawnActor<AActor>(); F.Receiver->RegisterArea(A,{});
+    auto* A=F.World->SpawnActor<AActor>(); F.Receiver->RegisterArea(A,{},5.f);
     const auto Spec=F.ASC->MakeOutgoingSpec(UHALBoostAreaEffect::StaticClass(),1,F.ASC->MakeEffectContext());
     Spec.Data->SetSetByCallerMagnitude(HALGameplayTags::Data_Movement_BoostAreaAcceleration,.1f);
     Spec.Data->SetSetByCallerMagnitude(HALGameplayTags::Data_Movement_BoostAreaSpeed,.1f);
@@ -139,7 +142,7 @@ bool FHALBoostAreaCleanupTest::RunTest(const FString&)
     TestEqual(TEXT("Death clears all sources synchronously"),F.Receiver->GetAreaCount(),0);
     TestTrue(TEXT("Death removes receiver-owned effect only"),FMath::IsNearlyEqual(F.Acceleration(),.1f));
     TestNotNull(TEXT("Independent handle retained"),F.ASC->GetActiveGameplayEffect(Independent));
-    TestFalse(TEXT("Dead Avatar rejects entry"),F.Receiver->RegisterArea(A,{}));
+    TestFalse(TEXT("Dead Avatar rejects entry"),F.Receiver->RegisterArea(A,{},5.f));
     F.ASC->RemoveActiveGameplayEffect(Independent);
     return true;
 }
@@ -156,7 +159,7 @@ bool FHALBoostAreaLifecycleTest::RunTest(const FString&)
     F.Vehicle->SetActorLocation(Center+FVector(250,0,201)); A->UpdateArea(); TestEqual(TEXT("Outside height"),F.Receiver->GetAreaCount(),0);
     F.Vehicle->SetActorLocation(Center+FVector(250,0,0)); A->UpdateArea();
     F.World->TimeSeconds+=10; A->UpdateArea(); TestTrue(TEXT("Area expired"),A->IsActorBeingDestroyed());
-    TestEqual(TEXT("Expiry restores acceleration"),F.Acceleration(),0.f); TestEqual(TEXT("Expiry removes marker"),F.Markers(),0);
+    TestEqual(TEXT("Expiry starts timed boost"),F.Acceleration(),.5f); TestEqual(TEXT("Expiry removes marker"),F.Markers(),0);
 #if !UE_BUILD_SHIPPING
     auto* D=GetMutableDefault<UHALDebugSettings>(); const auto Previous=D->DefaultBoostAreaClass; const auto Distance=D->BoostAreaForwardDistance;
     D->DefaultBoostAreaClass=AHALExpandingBoostArea::StaticClass(); D->BoostAreaForwardDistance=350;

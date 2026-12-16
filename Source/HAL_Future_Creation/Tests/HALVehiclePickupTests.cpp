@@ -3,6 +3,7 @@
 #include "HALVehicleAbilityTestSupport.h"
 #include "../HALVehiclePickup.h"
 #include "../HALPickupEffects.h"
+#include "../HALBoostAreaReceiver.h"
 #include "../HALAbilitySystemComponent.h"
 #include "../HALHealthAttributeSet.h"
 #include "../HALMovementAttributeSet.h"
@@ -173,6 +174,34 @@ bool FHALPickupBoostTest::RunTest(const FString&)
 		TestEqual(TEXT("Skill still active"),F->Count(UHALMovementBoostEffect::StaticClass()),1);
 		TestEqual(TEXT("Only skill acceleration remains"),F->ASC->GetNumericAttribute(UHALMovementAttributeSet::GetAccelerationMultiplierDeltaAttribute()),.5f);
 	}); return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALPickupAreaRefreshTest,"HAL.FutureCreation.Pickups.BoostAreaRefreshAndExit",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FHALPickupAreaRefreshTest::RunTest(const FString&)
+{
+	auto F=MakeShared<FPickupWorld>(); if (!F->Ready(this)) { return false; }
+	auto* Receiver=F->Vehicle->FindComponentByClass<UHALBoostAreaReceiver>();
+	if (!TestNotNull(TEXT("Boost receiver"),Receiver)) { return false; }
+	auto* Source=F->World->SpawnActor<AActor>();
+	FHALVehiclePickupConfig C; C.Kind=EHALVehiclePickupKind::Boost; C.DurationSeconds=8.f;
+	TestTrue(TEXT("Initial item"),F->Item(C)->IsCollected());
+	TestTrue(TEXT("Enter shorter zone"),Receiver->RegisterArea(Source,{},.5f));
+	TestEqual(TEXT("Old item timer replaced"),F->Count(UHALPickupBoostEffect::StaticClass()),0);
+	TestTrue(TEXT("Pickup collected while held"),F->Item(C)->IsCollected());
+	TestEqual(TEXT("No second layer"),F->ASC->GetNumericAttribute(UHALMovementAttributeSet::GetAccelerationMultiplierDeltaAttribute()),.5f);
+	After(this,F,.7f,[this,F,Receiver,Source]
+	{
+		TestEqual(TEXT("Held past countdown duration"),Receiver->GetHeldBoostSeconds(),.5f);
+		Receiver->UnregisterArea(Source);
+		TestEqual(TEXT("Exit grants one timed pickup"),F->Count(UHALPickupBoostEffect::StaticClass()),1);
+	});
+	After(this,F,.35f,[this,F] { TestEqual(TEXT("Full countdown after exit"),F->Count(UHALPickupBoostEffect::StaticClass()),1); });
+	After(this,F,.3f,[this,F]
+	{
+		TestEqual(TEXT("Original eight seconds discarded"),F->Count(UHALPickupBoostEffect::StaticClass()),0);
+		TestEqual(TEXT("Back to baseline"),F->ASC->GetNumericAttribute(UHALMovementAttributeSet::GetAccelerationMultiplierDeltaAttribute()),0.f);
+	});
+	return true;
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALPickupImmunityTest,"HAL.FutureCreation.Pickups.ImmunityRefreshAndAvatarCleanup",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)

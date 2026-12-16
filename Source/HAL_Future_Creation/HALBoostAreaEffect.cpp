@@ -26,6 +26,7 @@ UHALBoostAreaEffect::UHALBoostAreaEffect()
 	FInheritedTagContainer Granted;
 	Granted.AddTag(HALGameplayTags::State_Movement_Boost);
 	Granted.AddTag(HALGameplayTags::State_Movement_BoostArea);
+	Granted.AddTag(HALGameplayTags::State_Visual_Pickup_Boost);
 	auto* Grant = CreateDefaultSubobject<UTargetTagsGameplayEffectComponent>(TEXT("BoostAreaGrantedTags"));
 	GEComponents.Add(Grant); Grant->SetAndApplyTargetTagChanges(Granted);
 	FInheritedTagContainer Asset;

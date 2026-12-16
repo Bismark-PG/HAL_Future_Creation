@@ -1,5 +1,6 @@
 #include "HALExpandingEnergyArea.h"
 #include "HALEnergyAreaReceiver.h"
+#include "HALExpandingAreaVisualComponent.h"
 #include "HALGameFlowPermissions.h"
 #include "TestVehiclePawn.h"
 #include "Components/SceneComponent.h"
@@ -24,6 +25,7 @@ AHALExpandingEnergyArea::AHALExpandingEnergyArea()
 {
 	bReplicates = true; bAlwaysRelevant = true;
 	SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("AreaCenter")));
+	CreateDefaultSubobject<UHALExpandingAreaVisualComponent>(TEXT("AreaVisual"))->SetupAttachment(GetRootComponent());
 #if WITH_EDITORONLY_DATA
 	EditorGizmo = CreateEditorOnlyDefaultSubobject<UHALHealingAreaGizmoComponent>(TEXT("EnergyAreaGizmo"));
 	if (EditorGizmo) { EditorGizmo->SetupAttachment(GetRootComponent()); }

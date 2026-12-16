@@ -1,5 +1,6 @@
 #include "HALPickupEffects.h"
 #include "HALGameplayTags.h"
+#include "AbilitySystemComponent.h"
 #include "HALHealthAttributeSet.h"
 #include "GameplayEffectComponents/TargetTagsGameplayEffectComponent.h"
 
@@ -45,4 +46,16 @@ UHALPickupBoostEffect::UHALPickupBoostEffect()
 	FSetByCallerFloat Speed; Speed.DataTag = HALGameplayTags::Data_Pickup_Speed;
 	Modifiers[1].ModifierMagnitude = Speed;
 	GrantVisual(GEComponents, HALGameplayTags::State_Visual_Pickup_Boost);
+}
+
+bool UHALPickupBoostEffect::ApplyBoost(UAbilitySystemComponent& ASC, UObject* Source, float Seconds, float Acceleration, float Speed)
+{
+	auto Context = ASC.MakeEffectContext();
+	Context.AddSourceObject(Source);
+	const auto Spec = ASC.MakeOutgoingSpec(StaticClass(), 1.f, Context);
+	if (!Spec.IsValid()) { return false; }
+	Spec.Data->SetDuration(Seconds, true);
+	Spec.Data->SetSetByCallerMagnitude(HALGameplayTags::Data_Pickup_Acceleration, Acceleration - 1.f);
+	Spec.Data->SetSetByCallerMagnitude(HALGameplayTags::Data_Pickup_Speed, Speed - 1.f);
+	return ASC.ApplyGameplayEffectSpecToSelf(*Spec.Data).IsValid();
 }

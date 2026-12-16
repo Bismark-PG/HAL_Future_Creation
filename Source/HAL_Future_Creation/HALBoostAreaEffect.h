@@ -15,7 +15,7 @@ struct HAL_FUTURE_CREATION_API FHALBoostAreaRecipe
 	bool operator==(const FHALBoostAreaRecipe& Other) const = default;
 };
 
-/** One receiver-owned infinite effect; independent of the timed boost item. */
+/** Holds the pickup boost at full duration until the last area releases the vehicle. */
 UCLASS()
 class HAL_FUTURE_CREATION_API UHALBoostAreaEffect : public UGameplayEffect
 {

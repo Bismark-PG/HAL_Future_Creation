@@ -1,5 +1,6 @@
 #include "HALExpandingBoostArea.h"
 #include "HALBoostAreaReceiver.h"
+#include "HALExpandingAreaVisualComponent.h"
 #include "HALGameFlowPermissions.h"
 #include "TestVehiclePawn.h"
 #include "Components/SceneComponent.h"
@@ -23,6 +24,7 @@ AHALExpandingBoostArea::AHALExpandingBoostArea()
 {
 	bReplicates = true; bAlwaysRelevant = true;
 	SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("AreaCenter")));
+	CreateDefaultSubobject<UHALExpandingAreaVisualComponent>(TEXT("AreaVisual"))->SetupAttachment(GetRootComponent());
 #if WITH_EDITORONLY_DATA
 	EditorGizmo = CreateEditorOnlyDefaultSubobject<UHALHealingAreaGizmoComponent>(TEXT("BoostAreaGizmo"));
 	if (EditorGizmo) { EditorGizmo->SetupAttachment(GetRootComponent()); }
@@ -70,7 +72,7 @@ void AHALExpandingBoostArea::UpdateArea()
 		if (!It->IsConfigurationValid() || !HALGameFlow::Permissions(GetWorld(), *It).bWorldInteractions
 			|| !HALExpandingArea::Contains(GetActorLocation(), It->GetActorLocation(), Settings.RadiusAt(Elapsed), Settings.HalfHeight)) { continue; }
 		auto* Receiver = It->FindComponentByClass<UHALBoostAreaReceiver>();
-		if (Receiver && Receiver->RegisterArea(this, Settings.Boost)) { Inside.Add(Receiver); }
+		if (Receiver && Receiver->RegisterArea(this, Settings.Boost, Settings.DurationSeconds)) { Inside.Add(Receiver); }
 	}
 	for (const auto& Entry : Occupants)
 	{

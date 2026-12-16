@@ -31,4 +31,5 @@ class HAL_FUTURE_CREATION_API UHALPickupBoostEffect : public UHALMovementBoostEf
 	GENERATED_BODY()
 public:
 	UHALPickupBoostEffect();
+	static bool ApplyBoost(UAbilitySystemComponent& ASC, UObject* Source, float Seconds, float Acceleration, float Speed);
 };

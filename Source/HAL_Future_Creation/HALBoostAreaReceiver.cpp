@@ -1,6 +1,7 @@
 #include "HALBoostAreaReceiver.h"
 #include "HALAbilitySystemComponent.h"
 #include "HALGameplayTags.h"
+#include "HALPickupEffects.h"
 #include "HALHealthAttributeSet.h"
 #include "HALMovementAttributeSet.h"
 #include "TestVehiclePawn.h"
@@ -35,12 +36,13 @@ void UHALBoostAreaReceiver::Unbind()
 		ASC->GetGameplayAttributeValueChangeDelegate(UHALHealthAttributeSet::GetCurrentHPAttribute()).Remove(HealthChangedHandle);
 		ASC->RemoveActiveGameplayEffect(EffectHandle);
 	}
-	ASC = nullptr; EffectHandle = {}; HealthChangedHandle.Reset();
+	ASC = nullptr; HeldSeconds = 0.f; EffectHandle = {}; HealthChangedHandle.Reset();
 }
-bool UHALBoostAreaReceiver::RegisterArea(AActor* Source, const FHALBoostAreaRecipe& Recipe)
+bool UHALBoostAreaReceiver::RegisterArea(AActor* Source, const FHALBoostAreaRecipe& Recipe, float DurationSeconds)
 {
+	if (!FMath::IsFinite(DurationSeconds) || DurationSeconds < .01f || DurationSeconds > 120.f) { return false; }
 	if (!CanReceive() || !IsValid(Source) || Source->IsActorBeingDestroyed() || Source->GetWorld() != GetWorld() || !Recipe.IsValid()) { return false; }
-	Sources.Add(Source, Recipe); Source->OnEndPlay.AddUniqueDynamic(this, &ThisClass::SourceEnded);
+	Sources.Add(Source, FSource{Recipe, DurationSeconds}); Source->OnEndPlay.AddUniqueDynamic(this, &ThisClass::SourceEnded);
 	Rebuild(); return true;
 }
 void UHALBoostAreaReceiver::UnregisterArea(AActor* Source)
@@ -48,22 +50,41 @@ void UHALBoostAreaReceiver::UnregisterArea(AActor* Source)
 	if (!GetOwner()->HasAuthority() || !Source || !Sources.Remove(Source)) { return; }
 	Source->OnEndPlay.RemoveDynamic(this, &ThisClass::SourceEnded); Rebuild();
 }
+float UHALBoostAreaReceiver::GetHeldBoostSeconds() const
+{
+	return ASC && ASC->GetActiveGameplayEffect(EffectHandle) ? HeldSeconds : 0.f;
+}
 void UHALBoostAreaReceiver::Rebuild()
 {
+	float Longest = 0.f;
 	FHALBoostAreaRecipe Selected; Selected.AccelerationMultiplier = Selected.SpeedLimitMultiplier = 1;
 	for (auto It = Sources.CreateIterator(); It; ++It)
 	{
 		if (!It.Key().IsValid() || It.Key()->IsActorBeingDestroyed()) { It.RemoveCurrent(); continue; }
-		Selected.AccelerationMultiplier = FMath::Max(Selected.AccelerationMultiplier, It.Value().AccelerationMultiplier);
-		Selected.SpeedLimitMultiplier = FMath::Max(Selected.SpeedLimitMultiplier, It.Value().SpeedLimitMultiplier);
+		Longest = FMath::Max(Longest, It.Value().DurationSeconds);
+		Selected.AccelerationMultiplier = FMath::Max(Selected.AccelerationMultiplier, It.Value().Recipe.AccelerationMultiplier);
+		Selected.SpeedLimitMultiplier = FMath::Max(Selected.SpeedLimitMultiplier, It.Value().Recipe.SpeedLimitMultiplier);
 	}
 	if (!CanReceive() || Sources.IsEmpty())
 	{
+		// Only a live vehicle leaving its last field starts the countdown. Death/unbind never grant a new buff.
+		const float Remaining = GetHeldBoostSeconds();
 		if (ASC) { ASC->RemoveActiveGameplayEffect(EffectHandle); }
-		EffectHandle = {}; return;
+		EffectHandle = {}; HeldSeconds = 0.f;
+		if (Remaining > 0.f && CanReceive())
+		{
+			UHALPickupBoostEffect::ApplyBoost(*ASC, this, Remaining,
+				AppliedRecipe.AccelerationMultiplier, AppliedRecipe.SpeedLimitMultiplier);
+		}
+		return;
 	}
+	// Keep the timer full without reapplying a replicated GE on every 20 ms area sample.
+	HeldSeconds = Longest;
 	if (ASC->GetActiveGameplayEffect(EffectHandle) && AppliedRecipe == Selected) { return; }
-	// Only remove the handle created here. Item boosts and other Avatars retain their own effects.
+	// Replace only the timed pickup layer. Skill boosts use a different GE definition.
+	FGameplayEffectQuery Pickup;
+	Pickup.EffectDefinition = UHALPickupBoostEffect::StaticClass();
+	ASC->RemoveActiveEffects(Pickup);
 	ASC->RemoveActiveGameplayEffect(EffectHandle); EffectHandle = {};
 	auto Context = ASC->MakeEffectContext(); Context.AddSourceObject(this);
 	const auto Spec = ASC->MakeOutgoingSpec(UHALBoostAreaEffect::StaticClass(), 1.f, Context);

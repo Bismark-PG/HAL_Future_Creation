@@ -8,6 +8,7 @@
 #include "HALPickupPad.h"
 #include "HALImpactReceiverComponent.h"
 #include "HALPickupEffects.h"
+#include "HALBoostAreaReceiver.h"
 #include "HALPickupProjectionComponent.h"
 #include "HALVehicleStatusFXComponent.h"
 #include "TestVehiclePawn.h"
@@ -248,6 +249,16 @@ bool AHALVehiclePickup::TryCollect(ATestVehiclePawn* Vehicle)
 		// Zero points with a full gauge is "nothing to add"; zero with no gauge or a stopped clock is still a refusal.
 		bTaken = Accepted > 0 || (View.FullRechargeSeconds > 0 && View.Energy >= HALUltimate::Capacity);
 	}
+	else if (Settings.Kind == EHALVehiclePickupKind::Boost)
+	{
+		if (!ASC->GetSet<UHALMovementAttributeSet>()) { return false; }
+		const auto* Area = Vehicle->FindComponentByClass<UHALBoostAreaReceiver>();
+		const float Held = Area ? Area->GetHeldBoostSeconds() : 0.f;
+		// Inside a field the shared boost is already full. Consume the pickup without stacking another modifier.
+		Accepted = Held > 0.f ? Held : Settings.DurationSeconds;
+		bTaken = Held > 0.f || UHALPickupBoostEffect::ApplyBoost(*ASC, this, Accepted,
+			Settings.AccelerationMultiplier, Settings.SpeedLimitMultiplier);
+	}
 	else
 	{
 		TSubclassOf<UGameplayEffect> Effect;
@@ -260,9 +271,6 @@ bool AHALVehiclePickup::TryCollect(ATestVehiclePawn* Vehicle)
 			if (const auto* Receiver = Vehicle->FindComponentByClass<UHALImpactReceiverComponent>();
 				!Receiver || Receiver->GetConfiguration().Version != EHALImpactVersion::TieredV1) { return false; }
 			Effect = UHALPickupImpactImmunityEffect::StaticClass(); break;
-		case EHALVehiclePickupKind::Boost:
-			if (!ASC->GetSet<UHALMovementAttributeSet>()) { return false; }
-			Effect = UHALPickupBoostEffect::StaticClass(); break;
 		default: return false;
 		}
 		auto Context = ASC->MakeEffectContext(); Context.AddSourceObject(this);
@@ -280,11 +288,6 @@ bool AHALVehiclePickup::TryCollect(ATestVehiclePawn* Vehicle)
 		else
 		{
 			Spec.Data->SetDuration(Settings.DurationSeconds, true);
-			if (Settings.Kind == EHALVehiclePickupKind::Boost)
-			{
-				Spec.Data->SetSetByCallerMagnitude(HALGameplayTags::Data_Pickup_Acceleration, Settings.AccelerationMultiplier - 1.f);
-				Spec.Data->SetSetByCallerMagnitude(HALGameplayTags::Data_Pickup_Speed, Settings.SpeedLimitMultiplier - 1.f);
-			}
 			if (ASC->ApplyGameplayEffectSpecToSelf(*Spec.Data).IsValid()) { Accepted = Settings.DurationSeconds; bTaken = Accepted > 0; }
 		}
 	}

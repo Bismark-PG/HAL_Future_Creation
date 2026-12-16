@@ -19,7 +19,8 @@ public:
 	void Bind(UHALAbilitySystemComponent* InASC);
 	void Unbind();
 	void ClearForOwnerExit();
-	bool RegisterArea(AActor* Source, const FHALBoostAreaRecipe& Recipe);
+	bool RegisterArea(AActor* Source, const FHALBoostAreaRecipe& Recipe, float DurationSeconds);
+	float GetHeldBoostSeconds() const;
 	void UnregisterArea(AActor* Source);
 	int32 GetAreaCount() const { return Sources.Num(); }
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
@@ -29,7 +30,13 @@ private:
 	void HealthChanged(const FOnAttributeChangeData& Data);
 	UFUNCTION() void SourceEnded(AActor* Actor, EEndPlayReason::Type Reason);
 	UPROPERTY(Transient) TObjectPtr<UHALAbilitySystemComponent> ASC;
-	TMap<TWeakObjectPtr<AActor>, FHALBoostAreaRecipe> Sources;
+	struct FSource
+	{
+		FHALBoostAreaRecipe Recipe;
+		float DurationSeconds;
+	};
+	TMap<TWeakObjectPtr<AActor>, FSource> Sources;
+	float HeldSeconds = 0.f;
 	FHALBoostAreaRecipe AppliedRecipe;
 	FActiveGameplayEffectHandle EffectHandle;
 	FDelegateHandle HealthChangedHandle;
