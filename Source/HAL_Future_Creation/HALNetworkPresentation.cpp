@@ -1070,7 +1070,7 @@ bool UHALNetworkGameInstance::RequestFinishTravelPresentation()
 	// Preserve the cloud progress screen's existing match-preload and finish-hold behavior.
 	if (bMatchResourcesActive)
 	{
-		EndTravelPresentation();
+		EndTravelPresentation(true);
 		return true;
 	}
 	if (UHALTravelLoadingWidget* TravelWidget=Cast<UHALTravelLoadingWidget>(TravelLoadingWidget))
@@ -1078,16 +1078,16 @@ bool UHALNetworkGameInstance::RequestFinishTravelPresentation()
 		TWeakObjectPtr<UHALNetworkGameInstance> WeakThis(this);
 		TravelWidget->BeginFinishHold([WeakThis]()
 		{
-			if (WeakThis.IsValid()) { WeakThis->EndTravelPresentation(); }
+			if (WeakThis.IsValid()) { WeakThis->EndTravelPresentation(true); }
 		});
 		return !TravelOverlay;
 	}
-	EndTravelPresentation();
+	EndTravelPresentation(true);
 	return true;
 }
 
 void UHALNetworkGameInstance::TravelLoadingFinished()
-{ if (bTravelFinishRequested) { EndTravelPresentation(); } }
+{ if (bTravelFinishRequested) { EndTravelPresentation(true); } }
 
 double UHALNetworkGameInstance::GetContinuousLoadingPhase() const
 { return ContinuousLoadingSlate?FMath::Fmod(ContinuousLoadingSlate->Phase+ContinuousLoadingSlate->Elapsed(),ContinuousLoadingSlate->Period):0.; }
@@ -1188,10 +1188,10 @@ bool UHALNetworkGameInstance::FinishContinuousLoadingPresentation()
 	}
 	Text->AdvanceExternalLoadingPlayback(FMath::Max(0.,ContinuousLoadingSlate->StopElapsed.Load()-ContinuousLoadingSyncTime)+.00001);
 	Screen->RequestLoadingFinish();
-	EndTravelPresentation(); return true;
+	EndTravelPresentation(true); return true;
 }
 
-void UHALNetworkGameInstance::EndTravelPresentation()
+void UHALNetworkGameInstance::EndTravelPresentation(bool bNotifyCompletion)
 {
 	if (ContinuousLoadingSlate && CVarHALLoadingFrameTimes.GetValueOnGameThread()) { UE_LOG(LogTemp,Display,TEXT("Loading finish: stopping movie before UMG cleanup.")); }
 	FCoreDelegates::OnSamplingInput.Remove(LoadingBeginFrameHandle); LoadingBeginFrameHandle.Reset();
@@ -1214,6 +1214,7 @@ void UHALNetworkGameInstance::EndTravelPresentation()
 	{
 		TravelWidget->CancelPresentation();
 	}
+	const bool bHadOverlay=IsTravelLoadingVisible();
 	if (TravelOverlay && GetGameViewportClient()) { GetGameViewportClient()->RemoveViewportWidgetContent(TravelOverlay.ToSharedRef()); }
 	TravelOverlay.Reset();
 	TravelLoadingWidget=nullptr;
@@ -1231,6 +1232,10 @@ void UHALNetworkGameInstance::EndTravelPresentation()
 	if (MatchSceneDraw) { LastLoadingFrameTiming.bSceneRenderedBeforeExit=MatchSceneDraw->bReady; }
 	LoadingFrameCapture.Reset();
 	MatchSceneDraw.Reset();
+	if (bNotifyCompletion && bHadOverlay && !IsTravelLoadingVisible())
+	{
+		OnTravelPresentationEnded.Broadcast();
+	}
 }
 
 void UHALNetworkGameInstance::AddMatchResourcePath(const FSoftObjectPath& Path)

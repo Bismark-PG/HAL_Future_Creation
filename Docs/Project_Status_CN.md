@@ -12,6 +12,10 @@
 - 比赛音库和球型配置核对通过，重新生成音库后四条新版母带保持不变。
 - 练习场拾取、发射、连续反弹及本机 Host 和 Client 击车反馈通过。四人混战听感待实机复核。
 
+**2026-12-16　选车入场动画所需的加载状态查询与结束通知已在 C++ 实现。** 蓝图可通过 `UHALNetworkGameInstance::IsTravelLoadingVisible()` 查询加载遮罩是否存在。正常结束时，移除已有遮罩并清理内部状态后才广播 `OnTravelPresentationEnded`，此时查询返回 false。替换遮罩、断线强制清理或重复清理不会触发通知。
+- UE 5.8.3 Editor 编译通过，加载相关的 5 项既有自动化测试全部通过。
+- 待在 `WBP_GF_VehicleSelection` 接入通知，实测通知次数和首次入房、练习返回时的入场动画，确认普通视图更新不会重播。
+
 **2026-12-16　[正式选车目录与入房预选](Networking/RoomView_Vehicle_Skill_Card_CN.md#维护选车目录和旋转预览)。** 开发房和展览房共用的 `DA_VehicleCatalog_Default` 现有 Car03 至 Car12 共十辆，Car01、Car02 仅保留测试资源。新玩家预选目录首车 Car03，仍需本人确认才能进入练习。取消确认或赛后返房沿用上次车型。
 - 车辆目录、十辆正式车技能绑定和两辆测试车资源加载检查通过。
 - UE 5.8.3 Editor 编译和 GameFlow 72 项回归通过，出现图形资源预留预算警告。

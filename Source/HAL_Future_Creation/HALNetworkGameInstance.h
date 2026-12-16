@@ -19,6 +19,8 @@ class UHALPracticeRoomWidget;
 struct FHALLANRoom;
 struct FHALLANJoinAttempt;
 
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FHALTravelPresentationEnded);
+
 /** Measured presentation intervals for one MAP page, including loading-thread frames. */
 struct FHALLoadingFrameTiming
 {
@@ -60,6 +62,14 @@ public:
 	const FString& GetLastHostAddress() const { return LastHostAddress; }
 	void CancelConnection();
 	void BeginTravelPresentation(bool bMatchTravel=false);
+
+	UFUNCTION(BlueprintPure, Category = "Network Menu")
+	bool IsTravelLoadingVisible() const { return TravelOverlay.IsValid(); }
+
+	/** Fires after normal overlay removal, never on replacement or cancellation. */
+	UPROPERTY(BlueprintAssignable, Category = "Network Menu")
+	FHALTravelPresentationEnded OnTravelPresentationEnded;
+
 	/** Development preview uses the same cached presentation and round barrier as real travel. Zero cancels. */
 	void PreviewLoading(float Seconds);
 
@@ -136,7 +146,7 @@ private:
 	void TravelLoadingFinished();
 	void PauseTravelLoadingPlayback();
 	void ResumeTravelLoadingPlayback();
-	void EndTravelPresentation();
+	void EndTravelPresentation(bool bNotifyCompletion=false);
 	void CaptureTravelRoster();
 	/** Builds immutable Slate content on the game thread before MoviePlayer's loading thread starts. */
 	void PrepareTravelLoadingMovie();
