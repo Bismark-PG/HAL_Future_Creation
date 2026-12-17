@@ -48,7 +48,7 @@ public:
 	UPROPERTY(EditAnywhere, Category="Title Demo|Vehicle") bool bHideForwardArrow = true;
 
 	UPROPERTY(EditAnywhere, Category="Title Demo|AI") bool bEnableAI = true;
-	UPROPERTY(EditAnywhere, Category="Title Demo|AI", meta=(ClampMin="0.02", ClampMax="0.2", Units="s")) float AIUpdateInterval = 0.05f;
+	UPROPERTY(EditAnywhere, Category="Title Demo|AI", meta=(ClampMin="0.02", ClampMax="0.5", Units="s")) float AIUpdateInterval = 0.12f;
 	UPROPERTY(EditAnywhere, Category="Title Demo|AI", meta=(ClampMin="0.2", ClampMax="1.0")) float BaseThrottle = 0.85f;
 	/** Heading error that produces full steering. */
 	UPROPERTY(EditAnywhere, Category="Title Demo|AI", meta=(ClampMin="10", ClampMax="120", Units="Degrees")) float SteeringFullAngleDeg = 45.f;
@@ -73,8 +73,8 @@ public:
 
 	UPROPERTY(EditAnywhere, Category="Title Demo|Special Balls") bool bEnableDemoSpecialBallSpawns = true;
 	UPROPERTY(EditAnywhere, Category="Title Demo|Special Balls", meta=(ClampMin="1.0", ClampMax="60.0", Units="s")) float SpecialBallInitialDelay = 6.0f;
-	UPROPERTY(EditAnywhere, Category="Title Demo|Special Balls", meta=(ClampMin="3.0", ClampMax="120.0", Units="s")) float SpecialBallSpawnInterval = 16.0f;
-	UPROPERTY(EditAnywhere, Category="Title Demo|Special Balls", meta=(ClampMin="1", ClampMax="8")) int32 MaxActiveDemoSpecialBalls = 2;
+	UPROPERTY(EditAnywhere, Category="Title Demo|Special Balls", meta=(ClampMin="3.0", ClampMax="120.0", Units="s")) float SpecialBallSpawnInterval = 22.0f;
+	UPROPERTY(EditAnywhere, Category="Title Demo|Special Balls", meta=(ClampMin="1", ClampMax="8")) int32 MaxActiveDemoSpecialBalls = 1;
 
 	UPROPERTY(EditAnywhere, Category="Title Demo|Hazard Escape", meta=(ClampMin="0.1", ClampMax="5.0", Units="s")) float HazardReverseSeconds = 0.85f;
 	UPROPERTY(EditAnywhere, Category="Title Demo|Hazard Escape", meta=(ClampMin="0.2", ClampMax="10.0", Units="s")) float HazardFleeSeconds = 1.8f;
@@ -93,8 +93,8 @@ public:
 	UPROPERTY(EditAnywhere, Category="Title Demo|Skills", meta=(ClampMin="1", ClampMax="180", Units="Degrees")) float SkillAimHalfAngleDeg = 65.f;
 	UPROPERTY(EditAnywhere, Category="Title Demo|Skills", meta=(ClampMin="0", ClampMax="60", Units="s")) float InitialSkillDelayMin = 1.5f;
 	UPROPERTY(EditAnywhere, Category="Title Demo|Skills", meta=(ClampMin="0", ClampMax="60", Units="s")) float InitialSkillDelayMax = 4.5f;
-	UPROPERTY(EditAnywhere, Category="Title Demo|Skills", meta=(ClampMin="0", ClampMax="60", Units="s")) float PostSkillDelayMin = 3.f;
-	UPROPERTY(EditAnywhere, Category="Title Demo|Skills", meta=(ClampMin="0", ClampMax="60", Units="s")) float PostSkillDelayMax = 6.f;
+	UPROPERTY(EditAnywhere, Category="Title Demo|Skills", meta=(ClampMin="0", ClampMax="60", Units="s")) float PostSkillDelayMin = 5.f;
+	UPROPERTY(EditAnywhere, Category="Title Demo|Skills", meta=(ClampMin="0", ClampMax="60", Units="s")) float PostSkillDelayMax = 9.f;
 	UPROPERTY(EditAnywhere, Category="Title Demo|Skills", meta=(ClampMin="0", ClampMax="10", Units="s")) float BatarangDetonateDelay = 0.6f;
 
 	UPROPERTY(EditAnywhere, Category="Title Demo|Recovery", meta=(ClampMin="0.05", ClampMax="1", Units="s")) float AutoRecoveryTapInterval = 0.18f;
@@ -117,8 +117,23 @@ public:
 	/** 0 = snap. */
 	UPROPERTY(EditAnywhere, Category="Title Demo|Camera", meta=(ClampMin="0", ClampMax="30")) float CameraFollowSpeed = 4.f;
 
+	/** Freeze physics, AI, balls and ticks while the Entry UI is still in Attract or Connecting state. */
+	UPROPERTY(EditAnywhere, Category="Title Demo|Performance") bool bStartSleepingUntilMenu = true;
+	UPROPERTY(EditAnywhere, Category="Title Demo|Performance", meta=(ClampMin="0.2", ClampMax="5.0", Units="s")) float WorldActorCacheInterval = 1.0f;
+	UPROPERTY(EditAnywhere, Category="Title Demo|Performance", meta=(ClampMin="0.1", ClampMax="2.0", Units="s")) float BallCacheInterval = 0.45f;
+	UPROPERTY(EditAnywhere, Category="Title Demo|Performance", meta=(ClampMin="0.0", ClampMax="2.0", Units="s")) float ReturnWarmupDelaySeconds = 0.35f;
+	UPROPERTY(EditAnywhere, Category="Title Demo|Performance", meta=(ClampMin="0.0", ClampMax="0.5", Units="s")) float StaggerWakeIntervalSeconds = 0.06f;
+
+	static void SetWorldTitleDemoActive(UWorld* World, bool bActive, float WarmupDelaySeconds = 0.f);
+	void SetDemoActive(bool bActive, float DelaySeconds = 0.f);
+	bool IsDemoActive() const { return bDemoActive; }
+
 private:
 	void SpawnDemoController();
+	void ApplyDemoSleepState();
+	void ApplyDemoWakeState();
+	static void SetTitleWorldBallsActive(UWorld* World, bool bActive);
+	void RefreshActorCaches(double Now);
 	void UpdateAI();
 	void ResetToSpawn();
 	void KeepHealthFull();
@@ -187,4 +202,18 @@ private:
 	float HazardEscapeSteer = 1.f;
 	TWeakObjectPtr<AHALElectricWallGimmick> AvoidingElectricHazard;
 	int8 AvoidingElectricSide = 0;
+
+	int32 DemoSlot = 0;
+	bool bDemoActive = true;
+	bool bDemoStateExternallyControlled = false;
+	bool bWakesTitleBalls = false;
+	FTimerHandle DemoWakeTimer;
+	FTimerHandle StandaloneFallbackTimer;
+	TArray<TWeakObjectPtr<UActorComponent>> PausedTickComponents;
+	TArray<TWeakObjectPtr<ATestVehiclePawn>> CachedRivals;
+	TArray<TWeakObjectPtr<AHALElectricWallGimmick>> CachedElectricHazards;
+	TArray<TWeakObjectPtr<AActor>> CachedStaticGimmicks;
+	TArray<TWeakObjectPtr<ABasicBallActor>> CachedBalls;
+	double NextWorldCacheRefreshAt = -1.;
+	double NextBallCacheRefreshAt = -1.;
 };

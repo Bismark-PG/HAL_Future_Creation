@@ -188,7 +188,14 @@ EHALRoomResult AHALPracticeRoomGameMode::HandleRoomAction(AHALPlayerController* 
 	if (Result != EHALRoomResult::Accepted) { return Result; }
 	if (Action == EHALRoomAction::ConfirmVehicle)
 	{ return SpawnSelectedVehicle(PC,PC->GetPlayerState<AHALPlayerState>()->GetRoomData().SelectionRevision); }
-	if (Action == EHALRoomAction::CancelConfirmation) { RemovePracticeAvatar(PC); }
+	if (Action == EHALRoomAction::CancelConfirmation)
+	{
+		RemovePracticeAvatar(PC);
+		if (auto* GI = GetGameInstance<UHALNetworkGameInstance>(); GI && PC->IsLocalController())
+		{
+			GI->ShowPracticeRoom(PC);
+		}
+	}
 	if (Action == EHALRoomAction::Start && RoomConfig && RoomConfig->bEnableRoundTravel && !StartRoundTravel(false))
 	{
 		if (auto* GI=GetGameInstance<UHALNetworkGameInstance>()) { GI->ReturnToEntry(FText::FromString(TEXT("Could not prepare the match. Please recreate the room."))); }

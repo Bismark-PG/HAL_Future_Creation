@@ -31,6 +31,7 @@
 #include "ArcadeVehicleMovementComponent.h"
 #include "VehicleRecoveryComponent.h"
 #include "HALVehiclePresentationComponent.h"
+#include "Components/ActorComponent.h"
 #include "Components/ArrowComponent.h"
 #include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -261,11 +262,28 @@ void AHALTitleDemoVehicle::BeginPlay()
 	const double Now = GetWorld()->GetTimeSeconds();
 	NextSkillTime = Now + FMath::FRandRange(InitialSkillDelayMin, FMath::Max(InitialSkillDelayMin, InitialSkillDelayMax));
 	BehaviorExpiresAt = Now + FMath::FRandRange(1.5f, 4.5f);
-	if (bEnableAI)
+	bWakesTitleBalls = (DemoSlot == 0);
+	if (bStartSleepingUntilMenu && !GetWorld()->GetGameState<AHALMatchGameState>())
 	{
+		ApplyDemoSleepState();
+		if (bWakesTitleBalls)
+		{
+			SetTitleWorldBallsActive(GetWorld(), false);
+		}
 		GetWorldTimerManager().SetTimer(
-			AITimer, this, &ThisClass::UpdateAI, AIUpdateInterval, true,
-			FMath::FRandRange(0.01f, AIUpdateInterval));
+			StandaloneFallbackTimer,
+			FTimerDelegate::CreateWeakLambda(this, [this]()
+			{
+				if (!bDemoStateExternallyControlled && !bDemoActive)
+				{
+					SetDemoActive(true, 0.f);
+				}
+			}),
+			0.6f, false);
+	}
+	else
+	{
+		ApplyDemoWakeState();
 	}
 }
 
@@ -289,14 +307,9 @@ void AHALTitleDemoVehicle::SpawnDemoController()
 	{
 		if (*It != DemoController && IsValid(*It)) { ++Slot; }
 	}
+	DemoSlot = Slot;
 	DemoController->AssignDemoPlayerId(Slot);
 	DemoController->Possess(this);
-	if (Slot == 0 && bEnableDemoSpecialBallSpawns && !World->GetGameState<AHALMatchGameState>())
-	{
-		GetWorldTimerManager().SetTimer(
-			SpecialBallTimer, this, &ThisClass::TrySpawnDemoSpecialBall,
-			FMath::Max(1.f, SpecialBallSpawnInterval), true, FMath::Max(1.f, SpecialBallInitialDelay));
-	}
 	UE_CLOG(CVarHALTitleDemoLog.GetValueOnGameThread() > 0, LogTemp, Log,
 		TEXT("TitleDemo %s possessed by %s (PlayerId=%d)"),
 		*GetNameSafe(this), *GetNameSafe(DemoController), Slot);
@@ -306,12 +319,268 @@ void AHALTitleDemoVehicle::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	GetWorldTimerManager().ClearTimer(AITimer);
 	GetWorldTimerManager().ClearTimer(SpecialBallTimer);
+	GetWorldTimerManager().ClearTimer(DemoWakeTimer);
+	GetWorldTimerManager().ClearTimer(StandaloneFallbackTimer);
 	AHALTitleDemoController* Old = DemoController;
 	DemoController = nullptr;
 	Super::EndPlay(EndPlayReason);
 	if (IsValid(Old) && (EndPlayReason == EEndPlayReason::Destroyed || EndPlayReason == EEndPlayReason::RemovedFromWorld))
 	{
 		Old->Destroy();
+	}
+}
+
+void AHALTitleDemoVehicle::SetWorldTitleDemoActive(UWorld* World, bool bActive, float WarmupDelaySeconds)
+{
+	if (!World || World->bIsTearingDown || World->GetGameState<AHALMatchGameState>())
+	{
+		return;
+	}
+	TArray<AHALTitleDemoVehicle*> Cars;
+	for (TActorIterator<AHALTitleDemoVehicle> It(World); It; ++It)
+	{
+		AHALTitleDemoVehicle* Car = *It;
+		if (IsValid(Car) && !Car->IsActorBeingDestroyed())
+		{
+			Cars.Add(Car);
+		}
+	}
+	if (!bActive)
+	{
+		for (AHALTitleDemoVehicle* Car : Cars)
+		{
+			Car->bDemoStateExternallyControlled = true;
+			Car->SetDemoActive(false, 0.f);
+		}
+		SetTitleWorldBallsActive(World, false);
+		return;
+	}
+	if (Cars.IsEmpty())
+	{
+		SetTitleWorldBallsActive(World, true);
+		return;
+	}
+	for (int32 Index = 0; Index < Cars.Num(); ++Index)
+	{
+		AHALTitleDemoVehicle* Car = Cars[Index];
+		Car->bDemoStateExternallyControlled = true;
+		Car->bWakesTitleBalls = (Index == 0);
+		const float Delay = WarmupDelaySeconds > 0.f
+			? (WarmupDelaySeconds + float(Index) * Car->StaggerWakeIntervalSeconds)
+			: (float(Index) * Car->StaggerWakeIntervalSeconds * 0.5f);
+		Car->SetDemoActive(true, Delay);
+	}
+}
+
+void AHALTitleDemoVehicle::SetTitleWorldBallsActive(UWorld* World, bool bActive)
+{
+	if (!World || World->bIsTearingDown || World->GetGameState<AHALMatchGameState>())
+	{
+		return;
+	}
+	for (TActorIterator<ABasicBallActor> It(World); It; ++It)
+	{
+		ABasicBallActor* Ball = *It;
+		if (!IsValid(Ball) || Ball->IsActorBeingDestroyed())
+		{
+			continue;
+		}
+		USphereComponent* Root = Ball->GetPhysicsRoot();
+		if (!bActive)
+		{
+			if (Root)
+			{
+				if (Root->IsSimulatingPhysics())
+				{
+					Root->SetPhysicsLinearVelocity(FVector::ZeroVector);
+					Root->SetPhysicsAngularVelocityInDegrees(FVector::ZeroVector);
+					Root->PutRigidBodyToSleep();
+				}
+				Root->SetSimulatePhysics(false);
+			}
+			Ball->SetActorTickEnabled(false);
+			Ball->SetActorHiddenInGame(true);
+		}
+		else
+		{
+			Ball->SetActorHiddenInGame(false);
+			Ball->SetActorTickEnabled(true);
+			if (Root && Ball->GetBallState() != EBasicBallState::Controlled)
+			{
+				Root->SetSimulatePhysics(true);
+				Root->WakeRigidBody();
+			}
+		}
+	}
+}
+
+void AHALTitleDemoVehicle::SetDemoActive(bool bActive, float DelaySeconds)
+{
+	GetWorldTimerManager().ClearTimer(DemoWakeTimer);
+	GetWorldTimerManager().ClearTimer(StandaloneFallbackTimer);
+	if (!bActive)
+	{
+		ApplyDemoSleepState();
+		return;
+	}
+	if (bDemoActive)
+	{
+		if (bWakesTitleBalls)
+		{
+			SetTitleWorldBallsActive(GetWorld(), true);
+		}
+		if (bEnableAI && HasAuthority() && IsConfigurationValid() && !GetWorldTimerManager().IsTimerActive(AITimer))
+		{
+			GetWorldTimerManager().SetTimer(
+				AITimer, this, &ThisClass::UpdateAI, FMath::Max(0.02f, AIUpdateInterval), true,
+				FMath::FRandRange(0.02f, FMath::Max(0.02f, AIUpdateInterval)));
+		}
+		return;
+	}
+	if (DelaySeconds > KINDA_SMALL_NUMBER && GetWorld() && !GetWorld()->bIsTearingDown)
+	{
+		GetWorldTimerManager().SetTimer(DemoWakeTimer, this, &ThisClass::ApplyDemoWakeState, DelaySeconds, false);
+		return;
+	}
+	ApplyDemoWakeState();
+}
+
+void AHALTitleDemoVehicle::ApplyDemoSleepState()
+{
+	bDemoActive = false;
+	GetWorldTimerManager().ClearTimer(AITimer);
+	GetWorldTimerManager().ClearTimer(SpecialBallTimer);
+	ApplyVehicleInputCommand(FVehicleInputCmd{});
+	if (BallControl && BallControl->GetHeldBall())
+	{
+		BallControl->ReleaseForRecovery();
+	}
+	if (CollisionRoot)
+	{
+		if (CollisionRoot->IsSimulatingPhysics())
+		{
+			CollisionRoot->SetPhysicsLinearVelocity(FVector::ZeroVector);
+			CollisionRoot->SetPhysicsAngularVelocityInDegrees(FVector::ZeroVector);
+			CollisionRoot->PutRigidBodyToSleep();
+		}
+		CollisionRoot->SetSimulatePhysics(false);
+	}
+	SetActorTickEnabled(false);
+	for (UActorComponent* Comp : GetComponents())
+	{
+		if (IsValid(Comp) && Comp->IsComponentTickEnabled())
+		{
+			PausedTickComponents.AddUnique(Comp);
+			Comp->SetComponentTickEnabled(false);
+		}
+	}
+	SetActorHiddenInGame(true);
+}
+
+void AHALTitleDemoVehicle::ApplyDemoWakeState()
+{
+	UWorld* World = GetWorld();
+	if (IsActorBeingDestroyed() || !World || World->bIsTearingDown)
+	{
+		return;
+	}
+	bDemoActive = true;
+	if (bWakesTitleBalls)
+	{
+		SetTitleWorldBallsActive(World, true);
+	}
+	SetActorHiddenInGame(false);
+	for (TWeakObjectPtr<UActorComponent>& WeakComp : PausedTickComponents)
+	{
+		if (UActorComponent* Comp = WeakComp.Get(); IsValid(Comp))
+		{
+			Comp->SetComponentTickEnabled(true);
+		}
+	}
+	PausedTickComponents.Reset();
+	if (CollisionRoot)
+	{
+		CollisionRoot->SetSimulatePhysics(true);
+		CollisionRoot->WakeRigidBody();
+	}
+	SetActorTickEnabled(IsValid(FollowCameraActor));
+	NextWorldCacheRefreshAt = -1.;
+	NextBallCacheRefreshAt = -1.;
+	StuckSince = -1.;
+	CrowdedSince = -1.;
+	const double Now = World->GetTimeSeconds();
+	NextSkillTime = Now + FMath::FRandRange(InitialSkillDelayMin, FMath::Max(InitialSkillDelayMin, InitialSkillDelayMax));
+	if (bEnableAI && HasAuthority() && IsConfigurationValid())
+	{
+		const float Interval = FMath::Max(0.02f, AIUpdateInterval);
+		GetWorldTimerManager().SetTimer(
+			AITimer, this, &ThisClass::UpdateAI, Interval, true,
+			FMath::FRandRange(0.02f, Interval));
+	}
+	if (DemoSlot == 0 && bEnableDemoSpecialBallSpawns && !World->GetGameState<AHALMatchGameState>())
+	{
+		GetWorldTimerManager().SetTimer(
+			SpecialBallTimer, this, &ThisClass::TrySpawnDemoSpecialBall,
+			FMath::Max(1.f, SpecialBallSpawnInterval), true, FMath::Max(1.f, SpecialBallInitialDelay));
+	}
+}
+
+void AHALTitleDemoVehicle::RefreshActorCaches(double Now)
+{
+	UWorld* World = GetWorld();
+	if (!World) { return; }
+
+	if (NextWorldCacheRefreshAt < 0. || Now >= NextWorldCacheRefreshAt)
+	{
+		NextWorldCacheRefreshAt = Now + FMath::Max(0.2f, WorldActorCacheInterval);
+		CachedRivals.Reset();
+		for (TActorIterator<ATestVehiclePawn> It(World); It; ++It)
+		{
+			if (*It != this && IsValid(*It) && !(*It)->IsActorBeingDestroyed())
+			{
+				CachedRivals.Add(*It);
+			}
+		}
+
+		CachedElectricHazards.Reset();
+		for (TActorIterator<AHALElectricWallGimmick> It(World); It; ++It)
+		{
+			if (IsValid(*It) && !(*It)->IsActorBeingDestroyed())
+			{
+				CachedElectricHazards.Add(*It);
+			}
+		}
+
+		CachedStaticGimmicks.Reset();
+		const float MaxDistSq = FMath::Square(GimmickSearchRadius);
+		auto CollectStatic = [&](AActor* Actor)
+		{
+			if (!IsValid(Actor) || Actor->IsActorBeingDestroyed()) { return; }
+			if (FVector::DistSquared2D(ResolvedArenaCenter, Actor->GetActorLocation()) <= MaxDistSq)
+			{
+				CachedStaticGimmicks.Add(Actor);
+			}
+		};
+		for (TActorIterator<AHALEnergyPulse> It(World); It; ++It) { CollectStatic(*It); }
+		for (TActorIterator<ASpringPunchGimmick> It(World); It; ++It) { CollectStatic(*It); }
+		for (TActorIterator<AHALBlackHole> It(World); It; ++It) { CollectStatic(*It); }
+		for (TActorIterator<AHALArenaPortal> It(World); It; ++It) { CollectStatic(*It); }
+		for (TActorIterator<AHALExpandingHealingArea> It(World); It; ++It) { CollectStatic(*It); }
+		for (TActorIterator<AHALExpandingSlipperyArea> It(World); It; ++It) { CollectStatic(*It); }
+		for (TActorIterator<AHALExpandingEnergyArea> It(World); It; ++It) { CollectStatic(*It); }
+	}
+
+	if (NextBallCacheRefreshAt < 0. || Now >= NextBallCacheRefreshAt)
+	{
+		NextBallCacheRefreshAt = Now + FMath::Max(0.1f, BallCacheInterval);
+		CachedBalls.Reset();
+		for (TActorIterator<ABasicBallActor> It(World); It; ++It)
+		{
+			if (IsValid(*It) && !(*It)->IsActorBeingDestroyed())
+			{
+				CachedBalls.Add(*It);
+			}
+		}
 	}
 }
 
@@ -408,9 +677,9 @@ ATestVehiclePawn* AHALTitleDemoVehicle::FindNearestRival() const
 	const FVector MyLoc = GetActorLocation();
 	ATestVehiclePawn* Best = nullptr;
 	float BestDistSq = MAX_flt;
-	for (TActorIterator<ATestVehiclePawn> It(GetWorld()); It; ++It)
+	for (const TWeakObjectPtr<ATestVehiclePawn>& Entry : CachedRivals)
 	{
-		ATestVehiclePawn* Candidate = *It;
+		ATestVehiclePawn* Candidate = Entry.Get();
 		if (Candidate == this || !IsValid(Candidate) || Candidate->IsActorBeingDestroyed() || !Candidate->IsConfigurationValid())
 		{
 			continue;
@@ -428,9 +697,9 @@ ATestVehiclePawn* AHALTitleDemoVehicle::FindNearestRival() const
 ATestVehiclePawn* AHALTitleDemoVehicle::PickRandomRival(const ATestVehiclePawn* Exclude) const
 {
 	TArray<ATestVehiclePawn*> Candidates;
-	for (TActorIterator<ATestVehiclePawn> It(GetWorld()); It; ++It)
+	for (const TWeakObjectPtr<ATestVehiclePawn>& Entry : CachedRivals)
 	{
-		ATestVehiclePawn* Candidate = *It;
+		ATestVehiclePawn* Candidate = Entry.Get();
 		if (Candidate == this || !IsValid(Candidate) || Candidate->IsActorBeingDestroyed() || !Candidate->IsConfigurationValid())
 		{
 			continue;
@@ -450,9 +719,9 @@ ABasicBallActor* AHALTitleDemoVehicle::FindNearestFreeBall() const
 	const FVector MyLoc = GetActorLocation();
 	ABasicBallActor* Best = nullptr;
 	float BestDistSq = MAX_flt;
-	for (TActorIterator<ABasicBallActor> It(GetWorld()); It; ++It)
+	for (const TWeakObjectPtr<ABasicBallActor>& Entry : CachedBalls)
 	{
-		ABasicBallActor* Ball = *It;
+		ABasicBallActor* Ball = Entry.Get();
 		if (!IsValid(Ball) || Ball->IsActorBeingDestroyed() || !Ball->IsConfigurationValid()
 			|| Ball->GetBallState() != EBasicBallState::Free)
 		{
@@ -475,9 +744,9 @@ ABasicBallActor* AHALTitleDemoVehicle::FindNearestFreeSpecialBall() const
 	const FVector MyLoc = GetActorLocation();
 	ABasicBallActor* Best = nullptr;
 	float BestDistSq = MAX_flt;
-	for (TActorIterator<AHALSpecialBall> It(GetWorld()); It; ++It)
+	for (const TWeakObjectPtr<ABasicBallActor>& Entry : CachedBalls)
 	{
-		AHALSpecialBall* Ball = *It;
+		AHALSpecialBall* Ball = Cast<AHALSpecialBall>(Entry.Get());
 		if (!IsValid(Ball) || Ball->IsActorBeingDestroyed() || !Ball->IsConfigurationValid()
 			|| Ball->GetBallState() != EBasicBallState::Free)
 		{
@@ -500,9 +769,9 @@ ATestVehiclePawn* AHALTitleDemoVehicle::FindBallHolder() const
 	const FVector MyLoc = GetActorLocation();
 	ATestVehiclePawn* BestHolder = nullptr;
 	float BestDistSq = MAX_flt;
-	for (TActorIterator<ABasicBallActor> It(GetWorld()); It; ++It)
+	for (const TWeakObjectPtr<ABasicBallActor>& Entry : CachedBalls)
 	{
-		const ABasicBallActor* Ball = *It;
+		const ABasicBallActor* Ball = Entry.Get();
 		if (!IsValid(Ball) || Ball->IsActorBeingDestroyed() || Ball->GetBallState() != EBasicBallState::Controlled)
 		{
 			continue;
@@ -524,30 +793,29 @@ ATestVehiclePawn* AHALTitleDemoVehicle::FindBallHolder() const
 
 AActor* AHALTitleDemoVehicle::PickRandomGimmick(double Now) const
 {
-	UWorld* World = GetWorld();
-	if (!World) { return nullptr; }
 	const float MaxDistSq = FMath::Square(GimmickSearchRadius);
 	TArray<AActor*> Pool;
+	Pool.Reserve(CachedStaticGimmicks.Num() + CachedElectricHazards.Num());
 
-	auto CollectIfValid = [&](AActor* Actor)
+	for (const TWeakObjectPtr<AActor>& Entry : CachedStaticGimmicks)
 	{
-		if (!IsValid(Actor) || Actor->IsActorBeingDestroyed()) { return; }
-		if (FVector::DistSquared2D(ResolvedArenaCenter, Actor->GetActorLocation()) > MaxDistSq) { return; }
-		Pool.Add(Actor);
-	};
-
-	for (TActorIterator<AHALEnergyPulse> It(World); It; ++It) { CollectIfValid(*It); }
-	for (TActorIterator<ASpringPunchGimmick> It(World); It; ++It) { CollectIfValid(*It); }
-	for (TActorIterator<AHALBlackHole> It(World); It; ++It) { CollectIfValid(*It); }
-	for (TActorIterator<AHALArenaPortal> It(World); It; ++It) { CollectIfValid(*It); }
-	for (TActorIterator<AHALExpandingHealingArea> It(World); It; ++It) { CollectIfValid(*It); }
-	for (TActorIterator<AHALExpandingSlipperyArea> It(World); It; ++It) { CollectIfValid(*It); }
-	for (TActorIterator<AHALExpandingEnergyArea> It(World); It; ++It) { CollectIfValid(*It); }
+		AActor* Actor = Entry.Get();
+		if (IsValid(Actor) && !Actor->IsActorBeingDestroyed())
+		{
+			Pool.Add(Actor);
+		}
+	}
 	if (Now >= AvoidElectricUntil)
 	{
-		for (TActorIterator<AHALElectricWallGimmick> It(World); It; ++It)
+		for (const TWeakObjectPtr<AHALElectricWallGimmick>& Entry : CachedElectricHazards)
 		{
-			if ((*It)->GetEnergizedSurface() != nullptr) { CollectIfValid(*It); }
+			AHALElectricWallGimmick* Electric = Entry.Get();
+			if (IsValid(Electric) && !Electric->IsActorBeingDestroyed()
+				&& Electric->GetEnergizedSurface() != nullptr
+				&& FVector::DistSquared2D(ResolvedArenaCenter, Electric->GetActorLocation()) <= MaxDistSq)
+			{
+				Pool.Add(Electric);
+			}
 		}
 	}
 
@@ -562,16 +830,15 @@ AActor* AHALTitleDemoVehicle::PickRandomGimmick(double Now) const
 
 AHALElectricWallGimmick* AHALTitleDemoVehicle::FindNearestActiveElectricHazard(float MaxRadius, FVector* OutClosestPoint) const
 {
-	UWorld* World = GetWorld();
-	if (!World || MaxRadius <= 0.f) { return nullptr; }
+	if (MaxRadius <= 0.f) { return nullptr; }
 	const FVector MyLoc = GetActorLocation();
 	AHALElectricWallGimmick* Best = nullptr;
 	float BestSurfDist = MaxRadius;
 	FVector BestClosest = MyLoc;
 	FElectricHazardCapsule2D Cap;
-	for (TActorIterator<AHALElectricWallGimmick> It(World); It; ++It)
+	for (const TWeakObjectPtr<AHALElectricWallGimmick>& Entry : CachedElectricHazards)
 	{
-		AHALElectricWallGimmick* Hazard = *It;
+		AHALElectricWallGimmick* Hazard = Entry.Get();
 		if (!ExtractElectricHazardCapsule2D(Hazard, Cap))
 		{
 			continue;
@@ -594,12 +861,10 @@ AHALElectricWallGimmick* AHALTitleDemoVehicle::FindNearestActiveElectricHazard(f
 
 bool AHALTitleDemoVehicle::IsPointNearElectricHazard(const FVector& Point, float ExtraMargin) const
 {
-	UWorld* World = GetWorld();
-	if (!World) { return false; }
 	FElectricHazardCapsule2D Cap;
-	for (TActorIterator<AHALElectricWallGimmick> It(World); It; ++It)
+	for (const TWeakObjectPtr<AHALElectricWallGimmick>& Entry : CachedElectricHazards)
 	{
-		if (!ExtractElectricHazardCapsule2D(*It, Cap)) { continue; }
+		if (!ExtractElectricHazardCapsule2D(Entry.Get(), Cap)) { continue; }
 		const FVector Closest = ClosestPointOnSegment2D(Point, Cap.SegA, Cap.SegB);
 		if (FVector::Dist2D(Point, Closest) <= Cap.Radius + ExtraMargin)
 		{
@@ -611,8 +876,7 @@ bool AHALTitleDemoVehicle::IsPointNearElectricHazard(const FVector& Point, float
 
 bool AHALTitleDemoVehicle::AdjustGoalAroundElectricHazards(const FVector& MyLoc, const FVector& MyFwd, const AActor* AllowedGimmick, FVector& InOutGoal)
 {
-	UWorld* World = GetWorld();
-	if (!World || ElectricAvoidMargin <= 0.f)
+	if (ElectricAvoidMargin <= 0.f)
 	{
 		AvoidingElectricHazard.Reset();
 		AvoidingElectricSide = 0;
@@ -627,9 +891,9 @@ bool AHALTitleDemoVehicle::AdjustGoalAroundElectricHazards(const FVector& MyLoc,
 
 	FElectricHazardCapsule2D Cap;
 	const bool bHasGoalSpan = FVector::DistSquared2D(MyLoc, InOutGoal) > FMath::Square(60.f);
-	for (TActorIterator<AHALElectricWallGimmick> It(World); It; ++It)
+	for (const TWeakObjectPtr<AHALElectricWallGimmick>& Entry : CachedElectricHazards)
 	{
-		AHALElectricWallGimmick* Hazard = *It;
+		AHALElectricWallGimmick* Hazard = Entry.Get();
 		if (Hazard == AllowedGimmick || !ExtractElectricHazardCapsule2D(Hazard, Cap))
 		{
 			continue;
@@ -732,8 +996,7 @@ bool AHALTitleDemoVehicle::AdjustGoalAroundElectricHazards(const FVector& MyLoc,
 
 float AHALTitleDemoVehicle::ComputeElectricAvoidSteer(const FVector& MyLoc, const FVector& MyFwd, const AActor* AllowedGimmick) const
 {
-	UWorld* World = GetWorld();
-	if (!World || ElectricAvoidSteerWeight <= 0.f || ElectricAvoidMargin <= 0.f || MyFwd.IsNearlyZero())
+	if (ElectricAvoidSteerWeight <= 0.f || ElectricAvoidMargin <= 0.f || MyFwd.IsNearlyZero())
 	{
 		return 0.f;
 	}
@@ -741,9 +1004,9 @@ float AHALTitleDemoVehicle::ComputeElectricAvoidSteer(const FVector& MyLoc, cons
 	FVector Push2D = FVector::ZeroVector;
 	FElectricHazardCapsule2D Cap;
 	const FVector Vel2D = GetVelocity().GetSafeNormal2D();
-	for (TActorIterator<AHALElectricWallGimmick> It(World); It; ++It)
+	for (const TWeakObjectPtr<AHALElectricWallGimmick>& Entry : CachedElectricHazards)
 	{
-		AHALElectricWallGimmick* Hazard = *It;
+		AHALElectricWallGimmick* Hazard = Entry.Get();
 		if (Hazard == AllowedGimmick || !ExtractElectricHazardCapsule2D(Hazard, Cap))
 		{
 			continue;
@@ -821,9 +1084,9 @@ float AHALTitleDemoVehicle::ComputeSeparationSteer(const FVector& MyLoc, const F
 {
 	if (SeparationRadius <= 0.f || SeparationWeight <= 0.f || MyFwd.IsNearlyZero()) { return 0.f; }
 	FVector Push2D = FVector::ZeroVector;
-	for (TActorIterator<ATestVehiclePawn> It(GetWorld()); It; ++It)
+	for (const TWeakObjectPtr<ATestVehiclePawn>& Entry : CachedRivals)
 	{
-		const ATestVehiclePawn* Other = *It;
+		const ATestVehiclePawn* Other = Entry.Get();
 		if (Other == this || Other == AllowedTarget || !IsValid(Other) || Other->IsActorBeingDestroyed())
 		{
 			continue;
@@ -918,7 +1181,7 @@ bool AHALTitleDemoVehicle::CanUseSkillNow() const
 void AHALTitleDemoVehicle::TrySpawnDemoSpecialBall()
 {
 	UWorld* World = GetWorld();
-	if (!HasAuthority() || !World || World->bIsTearingDown || World->GetGameState<AHALMatchGameState>())
+	if (!bDemoActive || !HasAuthority() || !World || World->bIsTearingDown || World->GetGameState<AHALMatchGameState>())
 	{
 		return;
 	}
@@ -1189,7 +1452,7 @@ void AHALTitleDemoVehicle::UpdateBatarangFollowUp(double Now)
 
 void AHALTitleDemoVehicle::UpdateAI()
 {
-	if (!HasAuthority() || !IsConfigurationValid() || !IsValid(DemoController) || DemoController->GetPawn() != this)
+	if (!bDemoActive || !HasAuthority() || !IsConfigurationValid() || !IsValid(DemoController) || DemoController->GetPawn() != this)
 	{
 		return;
 	}
@@ -1199,6 +1462,7 @@ void AHALTitleDemoVehicle::UpdateAI()
 		ResolveArenaCenter();
 	}
 	KeepHealthFull();
+	RefreshActorCaches(Now);
 
 	FVehicleInputCmd Cmd;
 
@@ -1289,10 +1553,11 @@ void AHALTitleDemoVehicle::UpdateAI()
 		// Anti-clumping: if crowded with 2+ rivals without a ball for too long, peel out to free roam.
 		int32 NearbyCars = 0;
 		const float CrowdDistSq = FMath::Square(CrowdRadius);
-		for (TActorIterator<ATestVehiclePawn> It(GetWorld()); It; ++It)
+		for (const TWeakObjectPtr<ATestVehiclePawn>& Entry : CachedRivals)
 		{
-			if (*It != this && IsValid(*It) && !(*It)->IsActorBeingDestroyed()
-				&& FVector::DistSquared2D(Loc, (*It)->GetActorLocation()) <= CrowdDistSq)
+			const ATestVehiclePawn* Other = Entry.Get();
+			if (Other != this && IsValid(Other) && !Other->IsActorBeingDestroyed()
+				&& FVector::DistSquared2D(Loc, Other->GetActorLocation()) <= CrowdDistSq)
 			{
 				++NearbyCars;
 			}

@@ -80,6 +80,7 @@ public:
 	bool RoomOwnsMatchHUD(const APlayerController* LocalController) const;
 	void ReturnToEntry(const FText& Reason);
 	void BeginReturnToEntryPresentation();
+	void BeginReturnToPracticePresentation();
 	void ShowLocalPracticeTransition();
 	void HideTravelWidgets(const FString& DestinationURL,bool bSeamless);
 	/** Local presentation barrier. Inactive outside an actual practice-to-match travel. */

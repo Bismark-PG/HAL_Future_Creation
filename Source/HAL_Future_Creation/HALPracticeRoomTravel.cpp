@@ -58,7 +58,7 @@ bool AHALPracticeRoomGameMode::StartRoundTravel(bool ToPractice,const FString& R
 	}
 	if (!T.IsValid() || !FPackageName::DoesPackageExist(T.Destination)) { return false; }
 	bTravelDeparting=true; GetWorldTimerManager().ClearTimer(RoundBarrierTimer); StopMatchRules();
-	if (ToPractice) { Room->CloseForReturn(); }
+	if (ToPractice) { GI->BeginReturnToPracticePresentation(); Room->CloseForReturn(); }
 	GI->StoreRoundTravel(T);
 	for (auto It=GetWorld()->GetPlayerControllerIterator(); It; ++It)
 	{

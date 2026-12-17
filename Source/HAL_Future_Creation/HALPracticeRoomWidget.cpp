@@ -60,7 +60,10 @@ namespace
 bool UHALPracticeRoomWidget::MenuVisible() const
 {
 	const auto* PC = GetOwningPlayer<AHALPlayerController>(); const auto* R = Room(this);
-	return !PC || PC->WantsRoomMenu() || !R || (R->GetData().Phase != EHALRoomPhase::Open && R->GetData().Phase != EHALRoomPhase::Playing);
+	const auto* PS = PC ? PC->GetPlayerState<AHALPlayerState>() : nullptr;
+	return !PC || PC->WantsRoomMenu() || !R
+		|| (R->GetData().Phase == EHALRoomPhase::Open && (!PS || PS->GetRoomData().Phase != EHALRoomPlayerPhase::Ready))
+		|| (R->GetData().Phase != EHALRoomPhase::Open && R->GetData().Phase != EHALRoomPhase::Playing);
 }
 bool UHALPracticeRoomWidget::CanSelect() const
 {

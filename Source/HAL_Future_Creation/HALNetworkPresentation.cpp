@@ -708,9 +708,12 @@ void UHALNetworkGameInstance::HideTravelWidgets(const FString& DestinationURL,bo
 	if (bMatchTravel) { SelectedClass=MatchTravelLoadingClass; }
 	else if (bSeamless && !PracticeMapPath.IsEmpty() && Target==PracticeMapPath) { SelectedClass=RoomToPracticeLoadingClass; }
 	else if (!EntryMapPath.IsEmpty() && Target==EntryMapPath) { SelectedClass=RoomToEntryLoadingClass; }
-	if (SelectedClass==RoomToPracticeLoadingClass || SelectedClass==MatchTravelLoadingClass) { CaptureTravelRoster(); }
+	const bool bKeepExistingOverlay = !bMatchTravel && SelectedClass && TravelOverlay && TravelLoadingWidget
+		&& TravelLoadingWidget->GetClass() == SelectedClass;
+	if (!bKeepExistingOverlay && (SelectedClass==RoomToPracticeLoadingClass || SelectedClass==MatchTravelLoadingClass)) { CaptureTravelRoster(); }
 	ResetMatchResources();
-	EndTravelPresentation(); ReplaceVisibleWidget(nullptr); BeginTravelPresentationWithClass(SelectedClass,true);
+	if (bKeepExistingOverlay) { ReplaceVisibleWidget(nullptr); }
+	else { EndTravelPresentation(); ReplaceVisibleWidget(nullptr); BeginTravelPresentationWithClass(SelectedClass, true); }
 	// Prepare the first UI draw before this round's high-priority match request is queued.
 	if (bMatchTravel) { BeginMatchResources(DestinationURL); }
 }
@@ -1044,6 +1047,15 @@ void UHALNetworkGameInstance::BeginReturnToEntryPresentation()
 	if (!bHasReturnLoading) { return; }
 	bReturnToEntryLoadingPending = true;
 	EndTravelPresentation(); ReplaceVisibleWidget(nullptr); BeginTravelPresentationWithClass(RoomToEntryLoadingClass,false);
+}
+void UHALNetworkGameInstance::BeginReturnToPracticePresentation()
+{
+	if (!FApp::CanEverRender() || bReturningToEntry || bReturnToEntryLoadingPending || bMatchResourcesActive || !GetWorld()) { return; }
+	const bool bHasPracticeLoading = RoomToPracticeLoadingClass && !RoomToPracticeLoadingClass->HasAnyClassFlags(CLASS_Abstract|CLASS_Deprecated|CLASS_NewerVersionExists);
+	if (!bHasPracticeLoading) { return; }
+	if (TravelOverlay && TravelLoadingWidget && TravelLoadingWidget->GetClass() == RoomToPracticeLoadingClass) { return; }
+	CaptureTravelRoster();
+	EndTravelPresentation(); ReplaceVisibleWidget(nullptr); BeginTravelPresentationWithClass(RoomToPracticeLoadingClass,false);
 }
 void UHALNetworkGameInstance::ShowLocalPracticeTransition()
 {

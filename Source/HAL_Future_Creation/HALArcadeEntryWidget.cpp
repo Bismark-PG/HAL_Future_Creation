@@ -4,6 +4,7 @@
 #include "HALFrontEndConfig.h"
 #include "HALNetworkGameInstance.h"
 #include "HALMenuFeedback.h"
+#include "HALTitleDemoVehicle.h"
 #include "Components/Button.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
@@ -25,8 +26,14 @@ FHALEntryView UHALArcadeEntryWidget::GetEntryView() const
 void UHALArcadeEntryWidget::PublishEntryView()
 {
 	const auto View=GetEntryView();
-	if (!bHasPublishedView || !FHALEntryView::StaticStruct()->CompareScriptStruct(&View,&PublishedView,0))
-	{ PublishedView=View; bHasPublishedView=true; ReceiveEntryView(View); }
+	const bool bViewChanged=!bHasPublishedView || !FHALEntryView::StaticStruct()->CompareScriptStruct(&View,&PublishedView,0);
+	if (bViewChanged)
+	{
+		PublishedView=View; bHasPublishedView=true; ReceiveEntryView(View);
+		const bool bDemoShouldRun=!View.bAttract && !View.bConnecting;
+		const float WarmupDelay=(bDemoShouldRun && View.bSkipAttractTransition)?0.35f:0.f;
+		AHALTitleDemoVehicle::SetWorldTitleDemoActive(GetWorld(),bDemoShouldRun,WarmupDelay);
+	}
 }
 void UHALArcadeEntryWidget::OpenConnections()
 {
@@ -105,6 +112,10 @@ void UHALArcadeEntryWidget::NativeConstruct()
 }
 void UHALArcadeEntryWidget::NativeDestruct()
 {
+	if (GetWorld() && !GetWorld()->bIsTearingDown)
+	{
+		AHALTitleDemoVehicle::SetWorldTitleDemoActive(GetWorld(),false,0.f);
+	}
 	if (ManualIPButton) { ManualIPButton->OnClicked.RemoveDynamic(this,&ThisClass::OpenManualAddress); }
 	if (GetWorld()) { GetWorld()->GetTimerManager().ClearTimer(RefreshTimer); }
 	if (RoomBrowser) { RoomBrowser->RemoveFromParent(); RoomBrowser=nullptr; SetIsEnabled(true); }
