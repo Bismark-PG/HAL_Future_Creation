@@ -187,7 +187,7 @@ namespace
 			if(!First&&Armed&&((Host&&Name==TEXT("HAL_Shift_ArmedC"))||(!Host&&Name==TEXT("HAL_Shift_FirstH"))))
 			{
 				const auto* Health = P->FindComponentByClass<UVehicleHealthComponent>();
-				Test->TestEqual(TEXT("Owner receives Car07's 80 HP ceiling"),Health->GetMaxHP(),80.f);
+				Test->TestEqual(TEXT("Owner receives Car07's 100 HP ceiling"),Health->GetMaxHP(),100.f);
 				Test->TestEqual(TEXT("Owner sees a two-charge cap"),C->GetChargeView().MaximumCharges,2);
 				Test->TestEqual(TEXT("Each owner starts with two independent charges"),C->GetChargeView().Charges,2);
 				Test->TestTrue(TEXT("Production vehicle retains its CCD requirement"),CastChecked<UPrimitiveComponent>(P->GetRootComponent())->GetBodyInstance()->bUseCCD);

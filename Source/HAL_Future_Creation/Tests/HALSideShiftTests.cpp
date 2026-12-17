@@ -178,8 +178,8 @@ bool FHALSideShiftGASTest::RunTest(const FString&)
 	PS->ChangeVehicleAvatar(P,1); P->DispatchBeginPlay(); FHALSideShiftTestAccess::Pose(P);
 	auto* ASC=CastChecked<UHALAbilitySystemComponent>(P->GetAbilitySystemComponent()); auto* C=P->FindComponentByClass<UHALSideShiftComponent>();
 	const auto* Health = P->FindComponentByClass<UVehicleHealthComponent>();
-	TestEqual(TEXT("Car07 spawns at 80 HP"), Health->GetCurrentHP(), 80.f);
-	TestEqual(TEXT("Car07 has an 80 HP ceiling"), Health->GetMaxHP(), 80.f);
+	TestEqual(TEXT("Car07 has a 100 HP ceiling"), Health->GetMaxHP(), 100.f);
+	TestEqual(TEXT("Car07 spawns at full HP"), Health->GetCurrentHP(), Health->GetMaxHP());
 	TestEqual(TEXT("Car07 can store two charges"),C->GetChargeView().MaximumCharges,2);
 	TestEqual(TEXT("Full energy grants two charges"),C->GetChargeView().Charges,2);
 	TestTrue(TEXT("Normal recharge restores one charge in 3.57 seconds"), FMath::IsNearlyEqual(C->GetChargeView().RechargeSeconds, 3.57f, .01f));

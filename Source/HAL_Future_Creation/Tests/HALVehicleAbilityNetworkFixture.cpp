@@ -77,6 +77,8 @@ namespace
 					if (!Property->GetObjectPropertyValue_InContainer(Ability))
 					{
 						auto* Config = NewObject<UHALBattleTopConfig>(Ability);
+						// This process-wide native CDO is outside the GC scan in cooked builds.
+						Config->AddToRoot();
 						Config->SpinRate = FHALVehicleAbilityTestAccess::BattleTopNetworkSpinRate;
 						Config->SteeringMultiplier = FHALVehicleAbilityTestAccess::BattleTopNetworkSteeringMultiplier;
 						if (FParse::Param(FCommandLine::Get(), TEXT("HALBattleTopFXFixture")))

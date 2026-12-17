@@ -101,6 +101,8 @@ void UHALHealingAreaReceiver::HealthChanged(const FOnAttributeChangeData& Data)
 		|| Data.NewValue <= Data.OldValue || !Data.GEModData
 		|| Data.GEModData->EffectSpec.GetContext().GetSourceObject() != this
 		|| !Data.GEModData->EffectSpec.Def || !Data.GEModData->EffectSpec.Def->IsA<UHALHealingAreaEffect>()) { return; }
+	// The PlayerState's normal update interval can combine two healing pulses on the client.
+	ASC->ForceReplication();
 	HALSound::Broadcast(GetOwner(),EHALMatchSound::HealingReceived,GetOwner()->GetActorLocation(),1.f,Cast<APawn>(GetOwner()));
 #if !UE_BUILD_SHIPPING
 	AHALExpandingHealingArea* DebugArea = nullptr;
