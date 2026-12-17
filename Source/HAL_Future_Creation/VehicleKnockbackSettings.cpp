@@ -25,16 +25,16 @@ bool UVehicleKnockbackSettings::InitializeRules()
 	if (bRulesInitialized) { return bRulesValid; }
 	bRulesInitialized = true;
 	bRulesValid = false;
-	CachedDefinition = CombatRules.LoadSynchronous();
+	const UCombatRulesDefinition* Definition = CombatRules.LoadSynchronous();
 	FString Error;
-	if (ConfigurationSource != EVehicleConfigurationSource::Definition || !CachedDefinition || !CachedDefinition->Validate(Error))
+	if (ConfigurationSource != EVehicleConfigurationSource::Definition || !Definition || !Definition->Validate(Error))
 	{
 		UE_LOG(LogTemp, Error, TEXT("Invalid CombatRules %s: %s. Gameplay blocked; no default fallback."), *CombatRules.ToString(), *Error);
 		return false;
 	}
-	CachedRules = CachedDefinition->BallImpacts;
-	CachedCollisionRules = CachedDefinition->CollisionImpacts;
-	CachedPushRules = CachedDefinition->ImpactPushPresets;
+	CachedRules = Definition->BallImpacts;
+	CachedCollisionRules = Definition->CollisionImpacts;
+	CachedPushRules = Definition->ImpactPushPresets;
 	bRulesValid = true;
 	return true;
 }
@@ -89,7 +89,6 @@ void UVehicleKnockbackSettings::PostEditChangeProperty(FPropertyChangedEvent& Ev
 {
 	bRulesInitialized = false;
 	bRulesValid = false;
-	CachedDefinition = nullptr;
 	Super::PostEditChangeProperty(Event);
 }
 

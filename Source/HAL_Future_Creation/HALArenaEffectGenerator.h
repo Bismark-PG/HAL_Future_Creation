@@ -63,6 +63,14 @@ struct HAL_FUTURE_CREATION_API FHALArenaGeneratorConfig
 	UPROPERTY(EditAnywhere, Category="Pillar", meta=(ClampMin="1", ClampMax="2000", Units="cm")) FVector PillarHalfExtent = FVector(40,40,100);
 	/** The Box is the pillar's only collider; visual meshes never block vehicles or balls. */
 	UPROPERTY(EditAnywhere, Category="Pillar") bool bSolidPillar = true;
+	/** Minimum upward speed on the single rise pulse. Does not add to a faster ascent. */
+	UPROPERTY(EditAnywhere, Category="Pillar|Rise", meta=(ClampMin="0", ClampMax="1500", Units="cm/s")) float RiseUpSpeed = 400.f;
+	/** Help slow occupants clear the pillar. Faster traffic keeps its horizontal velocity. */
+	UPROPERTY(EditAnywhere, Category="Pillar|Rise", meta=(ClampMin="0", ClampMax="2000", Units="cm/s")) float RiseOutSpeed = 500.f;
+	/** Extra space required around the scaled box before restoring collision. Never increases the launch area. */
+	UPROPERTY(EditAnywhere, Category="Pillar|Rise", meta=(ClampMin="0", ClampMax="200", Units="cm")) float RiseClearance = 20.f;
+	/** Uninterrupted clear time after detecting an occupant. Does not delay the next draw. */
+	UPROPERTY(EditAnywhere, Category="Pillar|Rise", meta=(ClampMin="0", ClampMax="2", Units="s")) float RiseClearSeconds = .15f;
 	/** Local Z offset of the text / forecast panel above the Box. Positive raises it; Actor scale applies. */
 	UPROPERTY(EditAnywhere, Category="Presentation", meta=(ClampMin="-10000", ClampMax="10000", Units="cm")) float TextHeightOffset = 0.f;
 	/** Hint colour of a Traps pillar: ground warning ring, locked forecast highlight and Hint/Delay text. Presentation only. */
@@ -125,6 +133,10 @@ struct HAL_FUTURE_CREATION_API FHALArenaGeneratorState
 	UPROPERTY(BlueprintReadOnly) FVector EffectCenter = FVector::ZeroVector;
 	UPROPERTY(BlueprintReadOnly) float WarningRadius = 0;
 	UPROPERTY(BlueprintReadOnly) TObjectPtr<AActor> ActiveEffect;
+	/** Permission from authority. A local clock reaching the end of Finished is insufficient. */
+	UPROPERTY(BlueprintReadOnly) bool bPillarSolid = false;
+	/** Negative follows the stage clock, zero holds below an occupant, positive resumes up to this server time. */
+	UPROPERTY() double RiseClearAt = -1.;
 };
 
 /** Server-owned looping arena pillar. A BP child only supplies effect classes and presentation. */
@@ -184,7 +196,10 @@ private:
 	void UpdateMeshMotion();
 	void ClearMeshMotion();
 	float MeshMotionAlpha() const;
+	bool FindOccupants(float ExtraSpace, TArray<AActor*>* OutActors = nullptr) const;
+	void LaunchOnRise();
 	void UpdatePillarCollision();
+	bool bRetractable = false;
 	FVector2D ForecastPanelSize() const;
 	void RefreshForecast();
 	void UpdateForecast();

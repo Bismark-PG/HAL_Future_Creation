@@ -248,46 +248,41 @@ void AHALArenaPortal::MulticastBlocked_Implementation(bool bFront)
 void AHALArenaPortal::PlaceBodies(const TArray<FHALPortalBodyPose>& Poses, bool bBlocked)
 {
 	// A blocked driver can keep applying throttle. Normal movement replication handles that local correction.
-	if (bBlocked) { ApplyBodyPoses(Poses,false); }
+	if (bBlocked) { for (const auto& Pose : Poses) { Pose.Apply(false); } }
 	else { MulticastTransit(Poses); }
 }
 
 void AHALArenaPortal::MulticastTransit_Implementation(const TArray<FHALPortalBodyPose>& Poses)
 {
-	ApplyBodyPoses(Poses,true);
+	for (const auto& Pose : Poses) { Pose.Apply(true); }
 }
 
-void AHALArenaPortal::ApplyBodyPoses(const TArray<FHALPortalBodyPose>& Poses, bool bCrossed)
+void FHALPortalBodyPose::Apply(bool bCrossed) const
 {
-	for (const auto& Pose : Poses)
+	auto* Body = IsValid(Actor) ? Cast<UPrimitiveComponent>(Actor->GetRootComponent()) : nullptr;
+	if (!Body) { return; }
+	UWorld* World = Actor->GetWorld();
+	if (!Actor->HasAuthority())
 	{
-		AActor* Actor = Pose.Actor;
-		auto* Body = IsValid(Actor) ? Cast<UPrimitiveComponent>(Actor->GetRootComponent()) : nullptr;
-		if (!Body) { continue; }
-		if (!HasAuthority())
-		{
-			if (auto* Scene = GetWorld()->GetPhysicsScene())
-				if (auto* Replication = Scene->GetPhysicsReplication()) { Replication->RemoveReplicatedTarget(Body); }
-		}
-		const FVector Before = Body->GetComponentLocation();
-		Body->SetWorldLocationAndRotation(Pose.Position,Pose.Rotation,false,nullptr,ETeleportType::TeleportPhysics);
-		if (Body->IsSimulatingPhysics())
-		{
-			Body->SetPhysicsLinearVelocity(Pose.Velocity);
-			Body->SetPhysicsAngularVelocityInRadians(Pose.AngularVelocity);
-		}
-		if (bCrossed)
-		{
-			if (auto* Car=Cast<ATestVehiclePawn>(Actor); Car && (HasAuthority() || Car->IsLocallyControlled()))
-				for (TActorIterator<AHALElectricWallGimmick> It(GetWorld()); It; ++It) { It->RestartPortalSweep(*Car,Before,Pose.Position); }
-			if (HasAuthority())
-				for (TActorIterator<AHALWaterCannon> It(GetWorld()); It; ++It) { It->RestartPortalSweep(*Actor); }
-			if (auto* FX = Actor->FindComponentByClass<UHALBallComicFXComponent>()) { FX->BreakPortalTrail(); }
-			if (auto* Display = Actor->FindComponentByClass<UHALBallPresentationComponent>()) { Display->ResetPortalDisplay(Pose.LastEntryFlightSegment, Pose.EntryCaptureSequence); }
-			if (auto* Camera = Actor->FindComponentByClass<UHALDynamicCameraComponent>()) { Camera->ResetCamera(); }
-		}
-		if (HasAuthority() && bCrossed) { Actor->ForceNetUpdate(); }
+		if (auto* Scene = World->GetPhysicsScene())
+			if (auto* Replication = Scene->GetPhysicsReplication()) { Replication->RemoveReplicatedTarget(Body); }
 	}
+	const FVector Before = Body->GetComponentLocation();
+	Body->SetWorldLocationAndRotation(Position,Rotation,false,nullptr,ETeleportType::TeleportPhysics);
+	if (Body->IsSimulatingPhysics())
+	{
+		Body->SetPhysicsLinearVelocity(Velocity);
+		Body->SetPhysicsAngularVelocityInRadians(AngularVelocity);
+	}
+	if (!bCrossed) { return; }
+	if (auto* Car=Cast<ATestVehiclePawn>(Actor); Car && (Actor->HasAuthority() || Car->IsLocallyControlled()))
+		for (TActorIterator<AHALElectricWallGimmick> It(World); It; ++It) { It->RestartPortalSweep(*Car,Before,Position); }
+	if (Actor->HasAuthority())
+		for (TActorIterator<AHALWaterCannon> It(World); It; ++It) { It->RestartPortalSweep(*Actor); }
+	if (auto* FX = Actor->FindComponentByClass<UHALBallComicFXComponent>()) { FX->BreakPortalTrail(); }
+	if (auto* Display = Actor->FindComponentByClass<UHALBallPresentationComponent>()) { Display->ResetPortalDisplay(LastEntryFlightSegment, EntryCaptureSequence); }
+	if (auto* Camera = Actor->FindComponentByClass<UHALDynamicCameraComponent>()) { Camera->ResetCamera(); }
+	if (Actor->HasAuthority()) { Actor->ForceNetUpdate(); }
 }
 
 void UHALPortalWorld::AddGate(AHALArenaPortal& Gate)

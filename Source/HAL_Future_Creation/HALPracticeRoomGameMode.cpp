@@ -229,6 +229,8 @@ EHALRoomResult AHALPracticeRoomGameMode::ReturnActiveRoundToRoom()
 }
 void AHALPracticeRoomGameMode::ReturnRoomToEntry(AHALPlayerController* Host)
 {
+	// Shutdown also logs the host out. A dying world cannot open the return UI or schedule travel.
+	if (!GetWorld() || GetWorld()->bIsTearingDown) { return; }
 	auto* S = GetGameState<AHALMatchGameState>();
 	if (!HasAuthority() || bReturningToEntry || !S || !S->GetRoom()->IsEnabled()
 		|| !Host || S->GetRoom()->GetData().Host != Host->GetPlayerState<AHALPlayerState>()) { return; }

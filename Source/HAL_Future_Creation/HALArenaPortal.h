@@ -31,6 +31,8 @@ struct FHALPortalBodyPose
 	UPROPERTY() FVector_NetQuantize10 AngularVelocity;
 	UPROPERTY() uint32 LastEntryFlightSegment = 0;
 	UPROPERTY() uint32 EntryCaptureSequence = 0;
+	/** Apply a confirmed discontinuity on this peer, discarding stale targets and swept segments. */
+	void Apply(bool bCrossed) const;
 };
 
 /** Only worlds with a placed pair sample rigid bodies. Scripted movers query their own swept steps. */
@@ -89,7 +91,6 @@ private:
 	UFUNCTION(NetMulticast, Reliable) void MulticastPass(FVector_NetQuantize10 EntryPoint, FVector_NetQuantize10 ExitPoint);
 	UFUNCTION(NetMulticast, Unreliable) void MulticastBlocked(bool bFront);
 	UFUNCTION(NetMulticast, Reliable) void MulticastTransit(const TArray<FHALPortalBodyPose>& Poses);
-	void ApplyBodyPoses(const TArray<FHALPortalBodyPose>& Poses, bool bCrossed);
 	void ConfigurePresentation();
 	void PulseMembrane(const FVector& WorldPoint, float LocalTime);
 	UPROPERTY() TObjectPtr<UStaticMesh> MembraneShape;

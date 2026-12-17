@@ -3,6 +3,8 @@
 #include "../HALArcadeEntryWidget.h"
 #include "../HALLANRoomBrowserWidget.h"
 #include "../HALPracticeRoomWidget.h"
+#include "../HALDrivingModeSelectWidget.h"
+#include "../HALMenuButtonWidget.h"
 #include "../HALNetworkGameInstance.h"
 #include "../HALPlayerController.h"
 #include "../HALPlayerState.h"
@@ -22,6 +24,13 @@
 struct FHALFrontEndTestAccess
 {
 	static bool Empty(UHALArcadeEntryWidget* W) { return W->RoomBrowser && W->RoomBrowser->Page == UHALLANRoomBrowserWidget::EPage::Empty; }
+	static bool OpenManualFromResults(UHALArcadeEntryWidget* W)
+	{
+		if (!W->RoomBrowser || W->RoomBrowser->Page!=UHALLANRoomBrowserWidget::EPage::Results) { return false; }
+		// A live room may have focus on a shared LAN. Never send Enter to a discovered host.
+		W->RoomBrowser->Manual();
+		return true;
+	}
 	static bool Address(UHALArcadeEntryWidget* W,const TCHAR* Value)
 	{
 		if (!W->RoomBrowser || !W->RoomBrowser->Address) { return false; }
@@ -66,27 +75,62 @@ namespace
 			{ Key(PC,EKeys::Enter); Test->TestFalse(TEXT("Real Slate Enter opens connections"),Entry->IsAttractPage()); Screenshot(TEXT("GF5_Connections.png")); Step=2; Next=Now+.6; return false; }
 			if (Step==2 && Entry)
 			{ Key(PC,EKeys::Down); Key(PC,EKeys::Enter); Step=13; return false; }
-			if (Step==13 && Entry && FHALFrontEndTestAccess::Empty(Entry))
-			{ Key(PC,EKeys::Down); Key(PC,EKeys::Enter); if (!Test->TestTrue(TEXT("Empty search offers manual address"),FHALFrontEndTestAccess::Address(Entry,TEXT("not-an-address")))) { return true; } Key(PC,EKeys::Enter); if (!Test->TestTrue(TEXT("Focused address submits checked join"),GI->GetConnectionMessage().ToString().Contains(TEXT("IPv4")))) { return true; } Test->TestFalse(TEXT("Invalid join keeps entry usable"),GI->IsConnecting()); Screenshot(TEXT("GF5_InvalidAddress.png")); Step=11; Next=Now+.6; return false; }
+			if (Step==13 && Entry)
+			{
+				if (FHALFrontEndTestAccess::Empty(Entry)) { Key(PC,EKeys::Down); Key(PC,EKeys::Enter); }
+				else if (!FHALFrontEndTestAccess::OpenManualFromResults(Entry)) { return false; }
+				if (!Test->TestTrue(TEXT("Search offers manual address"),FHALFrontEndTestAccess::Address(Entry,TEXT("not-an-address")))) { return true; }
+				Key(PC,EKeys::Enter);
+				if (!Test->TestTrue(TEXT("Focused address submits checked join"),GI->GetConnectionMessage().ToString().Contains(TEXT("IPv4")))) { return true; }
+				Test->TestFalse(TEXT("Invalid join keeps entry usable"),GI->IsConnecting());
+				Screenshot(TEXT("GF5_InvalidAddress.png")); Step=11; Next=Now+.6; return false;
+			}
 			if (Step==11 && Entry)
 			{ FHALFrontEndTestAccess::Address(Entry,TEXT("127.0.0.1")); Key(PC,EKeys::Enter); if (!Test->TestTrue(TEXT("Valid join enters pending connection"),GI->IsConnecting())) { return true; } Step=12; Next=Now+.6; return false; }
 			if (Step==12 && Entry)
 			{ Key(PC,EKeys::Gamepad_FaceButton_Right); Step=3; Next=Now+.8; return false; }
-			if (Step==3 && Entry)
+			// Cancelling a join can rebuild the entire entry world. Wait for the new layout and focus.
+			if (Step==3 && Entry && !GI->IsTravelLoadingVisible() && Entry->HasUserFocusedDescendants(PC)
+				&& Entry->GetCachedGeometry().GetLocalSize().X>0)
 			{ if (!Test->TestFalse(TEXT("Cancel clears pending join before hosting"),GI->IsConnecting())) { return true; } Key(PC,EKeys::Gamepad_FaceButton_Bottom); if (!Test->TestTrue(TEXT("Focused Create Room starts actual Host after cancelled join"),GI->IsConnecting())) { return true; } Step=4; Next=Now+.6; return false; }
 			auto* P=Cast<AHALPlayerController>(PC); auto* PS=P?P->GetPlayerState<AHALPlayerState>():nullptr;
 			auto* S=W->GetGameState<AHALMatchGameState>(); const auto* R=S?S->GetRoom():nullptr;
 			Widgets.Reset(); UWidgetBlueprintLibrary::GetAllWidgetsOfClass(W,Widgets,UHALPracticeRoomWidget::StaticClass(),true);
 			auto* Room=Widgets.IsEmpty()?nullptr:Cast<UHALPracticeRoomWidget>(Widgets[0]);
 			if (!P || !PS || !R || !Room) { return false; }
-			if (Step==4 && R->GetData().Phase==EHALRoomPhase::Open)
+			if (Step==4 && R->GetData().Phase==EHALRoomPhase::Open && !GI->IsTravelLoadingVisible())
 			{ Screenshot(TEXT("GF5_Selection.png")); Key(PC,EKeys::Right); Step=5; Next=Now+.6; return false; }
-			if (Step==5 && !PS->GetRoomData().VehicleId.IsNone() && !P->IsRoomRequestPending())
-			{ Test->TestTrue(TEXT("Selection screen owns cursor"),P->bShowMouseCursor); Key(PC,EKeys::Down); Key(PC,EKeys::Down); Key(PC,EKeys::Enter); Step=6; Next=Now+.6; return false; }
+			if (Step==5 && Room->GetRoomView().bCanConfirm)
+			{
+				Test->TestTrue(TEXT("Selection screen owns cursor"),P->bShowMouseCursor);
+				if (!Room->GetWidgetFromName(TEXT("VehicleSelectionWidget"))) { Key(PC,EKeys::Down); Key(PC,EKeys::Down); }
+				Key(PC,EKeys::Enter); Step=14; Next=Now+.6; return false;
+			}
+			if (Step==14)
+			{
+				// The authored room asks for a second, distinct press before spawning the vehicle.
+				Widgets.Reset();
+				UWidgetBlueprintLibrary::GetAllWidgetsOfClass(W,Widgets,UHALDrivingModeSelectWidget::StaticClass(),false);
+				for (auto* Dialog : Widgets)
+				{
+					if (Dialog->GetOwningPlayer()!=PC || !Dialog->IsVisible()) { continue; }
+					if (!Test->TestTrue(TEXT("Driving mode selection has focus"),Dialog->HasUserFocus(PC))) { return true; }
+					Screenshot(TEXT("GF5_DrivingMode.png"));
+					Key(PC,EKeys::Enter);
+					break;
+				}
+				Step=6; Next=Now+.6; return false;
+			}
 			if (Step==6 && PS->GetRoomData().Phase==EHALRoomPlayerPhase::Ready && !P->bShowMouseCursor)
 			{ auto* Vehicle=Cast<ATestVehiclePawn>(P->GetPawn()); if (!Vehicle) { Test->AddError(TEXT("Confirm did not spawn a driving vehicle")); return true; } Test->TestTrue(TEXT("Menu transition cleared vehicle input"),Vehicle->GetCurrentInputCommand().Throttle==0); Screenshot(TEXT("GF5_PracticeHUD.png")); P->ToggleRoomMenu(); Step=7; Next=Now+.6; return false; }
-			if (Step==7 && P->bShowMouseCursor)
-			{ Key(PC,EKeys::Down); Key(PC,EKeys::Enter); Step=8; Next=Now+.2; return false; }
+			if (Step==7 && P->bShowMouseCursor && Room->GetRoomView().bCanStart)
+			{
+				auto* Menu=Cast<UUserWidget>(Room->GetWidgetFromName(TEXT("PracticeMenuWidget")));
+				auto* Start=Menu ? Cast<UHALMenuButtonWidget>(Menu->GetWidgetFromName(TEXT("BTN_StartMatch"))) : nullptr;
+				Key(PC,Start ? EKeys::Up : EKeys::Down);
+				if (Start && !Test->TestTrue(TEXT("Menu navigation reaches Start"),Start->GetFocusTarget() && Start->GetFocusTarget()->HasUserFocus(PC))) { return true; }
+				Key(PC,EKeys::Enter); Step=8; Next=Now+.2; return false;
+			}
 			if (Step==8)
 			{
 				if (R->GetData().Phase==EHALRoomPhase::Countdown && !CountdownShot) { Screenshot(TEXT("GF5_Countdown.png")); CountdownShot=true; }

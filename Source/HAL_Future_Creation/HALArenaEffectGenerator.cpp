@@ -2,6 +2,11 @@
 #include "HALMatchAudio.h"
 
 #include "HALBlackHole.h"
+#include "BasicBallActor.h"
+#include "HALImpactReceiverComponent.h"
+#include "TestVehiclePawn.h"
+#include "VehicleNetPhysicsData.h"
+#include "Engine/OverlapResult.h"
 #include "HALElectricSphereGimmick.h"
 #include "HALExpandingSlipperyArea.h"
 #include "HALExpandingHealingArea.h"
@@ -128,6 +133,8 @@ bool FHALArenaGeneratorConfig::Validate(FString& Error) const
 		|| !FMath::IsFinite(MeshRotationDegrees) || FMath::Abs(MeshRotationDegrees) > 7200)
 	{ Error = TEXT("Invalid mesh sink depth or rotation."); return false; }
 	const auto Range = [](float V, float Min, float Max) { return FMath::IsFinite(V) && V >= Min && V <= Max; };
+	if (!Range(RiseUpSpeed,0,1500) || !Range(RiseOutSpeed,0,2000) || !Range(RiseClearance,0,200) || !Range(RiseClearSeconds,0,2))
+	{ Error = TEXT("Invalid pillar rise speed or clearance."); return false; }
 	if (!Range(ForecastIconSize,10,2000) || !Range(ForecastSideScale,.1f,1) || !Range(ForecastSpacing,10,4000) || !Range(ForecastRollSpeed,.5f,30))
 	{ Error = TEXT("Invalid forecast icon size, side scale, spacing or roll speed."); return false; }
 	for (int32 Slot = 0; Slot < 3; ++Slot)
@@ -220,8 +227,10 @@ void AHALArenaEffectGenerator::OnConstruction(const FTransform& Transform)
 void AHALArenaEffectGenerator::RefreshGeometry()
 {
 	const FVector Extent = Settings.PillarHalfExtent.ContainsNaN() ? FVector(40,40,100) : Settings.PillarHalfExtent.ComponentMax(FVector(1));
+	// Construction and RepNotify may run in either order. Never install a live collider here.
+	PillarBody->SetCollisionEnabled(Settings.bSolidPillar && !GetWorld()->IsGameWorld()
+		? ECollisionEnabled::QueryAndPhysics : ECollisionEnabled::NoCollision);
 	PillarBody->SetBoxExtent(Extent); PillarBody->SetRelativeLocation(FVector(0,0,Extent.Z));
-	PillarBody->SetCollisionEnabled(Settings.bSolidPillar ? ECollisionEnabled::QueryAndPhysics : ECollisionEnabled::NoCollision);
 	UE::Geometry::FDynamicMesh3 Mesh;
 	for (int32 Index=0;Index<8;++Index) { Mesh.AppendVertex(FVector3d((Index&1)?Extent.X:-Extent.X,(Index&2)?Extent.Y:-Extent.Y,(Index&4)?Extent.Z:-Extent.Z)); }
 	for (const auto& Triangle : TArray<UE::Geometry::FIndex3i>{{0,2,1},{1,2,3},{4,5,6},{5,7,6},{0,1,4},{1,5,4},{2,6,3},{3,6,7},{0,4,2},{2,4,6},{1,3,5},{3,7,5}})
@@ -388,7 +397,12 @@ void AHALArenaEffectGenerator::EffectEnded(AActor* Actor, EEndPlayReason::Type R
 {
 	if (!HasAuthority() || bEnding || State.ActiveEffect != Actor) { return; }
 	State.ActiveEffect = nullptr;
-	if (Reason == EEndPlayReason::Destroyed) { EnterStage(EHALArenaGeneratorStage::Finished,Settings.FinishSeconds * WaitMultiplier); }
+	if (Reason == EEndPlayReason::Destroyed)
+	{
+		// Exactly one authority event. Neither a Fever retime nor a late replica can replay the lift.
+		if (State.Stage == EHALArenaGeneratorStage::Active && bRetractable && Settings.bSolidPillar && CanRun()) { LaunchOnRise(); }
+		EnterStage(EHALArenaGeneratorStage::Finished,Settings.FinishSeconds * WaitMultiplier);
+	}
 	else { EnterStage(EHALArenaGeneratorStage::Waiting); }
 }
 void AHALArenaEffectGenerator::RemoveEffect()
@@ -554,6 +568,65 @@ void AHALArenaEffectGenerator::UpdateForecast()
 	ForecastMID->SetVectorParameterValue(TEXT("LockColor"),Settings.HintColor());
 }
 
+bool AHALArenaEffectGenerator::FindOccupants(float ExtraSpace, TArray<AActor*>* OutActors) const
+{
+	TArray<FOverlapResult> Hits;
+	const FCollisionQueryParams Query(SCENE_QUERY_STAT(HALPillarClearance),false,this);
+	GetWorld()->OverlapMultiByObjectType(Hits,PillarBody->GetComponentLocation(),PillarBody->GetComponentQuat(),
+		FCollisionObjectQueryParams::AllDynamicObjects,FCollisionShape::MakeBox(PillarBody->GetScaledBoxExtent()+FVector(ExtraSpace)),Query);
+	for (const auto& Hit : Hits)
+	{
+		AActor* Actor = Hit.GetActor();
+		if (!IsValid(Actor) || Hit.GetComponent()!=Actor->GetRootComponent()
+			|| (!Actor->IsA<ATestVehiclePawn>() && !Actor->IsA<ABasicBallActor>())) { continue; }
+		if (!OutActors) { return true; }
+		OutActors->AddUnique(Actor);
+	}
+	return OutActors && !OutActors->IsEmpty();
+}
+
+void AHALArenaEffectGenerator::LaunchOnRise()
+{
+	TArray<AActor*> Occupants;
+	if (!FindOccupants(0.f,&Occupants)) { return; }
+	const auto Outward = [this](UPrimitiveComponent& Body)
+	{
+		const FVector Velocity = Body.GetPhysicsLinearVelocity();
+		if (Velocity.SizeSquared2D() >= FMath::Square(Settings.RiseOutSpeed)) { return FVector::ZeroVector; }
+		FVector Direction = (Body.GetComponentLocation()-PillarBody->GetComponentLocation()).GetSafeNormal2D();
+		if (Direction.IsNearlyZero()) { Direction = Body.GetForwardVector().GetSafeNormal2D(); }
+		if (Direction.IsNearlyZero()) { Direction = FVector::ForwardVector; }
+		// Keep a moving car on its path instead of reversing it as it crosses the centre.
+		if (Velocity.Size2D() > Settings.RiseOutSpeed*.5f && FVector::DotProduct(Velocity,Direction)<0.)
+		{ Direction = Velocity.GetSafeNormal2D(); }
+		return Direction * Settings.RiseOutSpeed;
+	};
+
+	// Visit balls first so a ball dropped in the second pass never receives an extra impulse.
+	for (AActor* Actor : Occupants)
+	{
+		auto* Ball = Cast<ABasicBallActor>(Actor);
+		if (!Ball || Ball->GetBallState()!=EBasicBallState::Free) { continue; }
+		auto* Body = Cast<UPrimitiveComponent>(Ball->GetRootComponent());
+		if (!Body || !Body->IsSimulatingPhysics()) { continue; }
+		FVehicleImpactAction Lift;
+		Lift.DeltaVelocity = Outward(*Body);
+		Lift.bLimitOutwardSpeed = true;
+		Lift.bMinimumUpwardSpeed = Settings.RiseUpSpeed>0.f;
+		Lift.MinimumUpwardSpeed = Settings.RiseUpSpeed;
+		Body->AddImpulse(Lift.ResolveLinearDelta(Body->GetPhysicsLinearVelocity()),NAME_None,true);
+		Ball->ForceNetUpdate();
+	}
+	for (AActor* Actor : Occupants)
+	{
+		auto* Car = Cast<ATestVehiclePawn>(Actor);
+		auto* Body = IsValid(Car) ? Cast<UPrimitiveComponent>(Car->GetRootComponent()) : nullptr;
+		if (!Body || !Body->IsSimulatingPhysics()) { continue; }
+		if (auto* Receiver = Car->FindComponentByClass<UHALImpactReceiverComponent>())
+		{ Receiver->TryPillarLift(Outward(*Body),Settings.RiseUpSpeed); }
+	}
+}
+
 void AHALArenaEffectGenerator::UpdatePillarCollision()
 {
 	// Only PillarBody blocks gameplay. Authored meshes and animation copies are visual only.
@@ -566,16 +639,45 @@ void AHALArenaEffectGenerator::UpdatePillarCollision()
 		if (Mesh->GetCollisionEnabled()!=ECollisionEnabled::NoCollision) { Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision); }
 		if (Mesh->GetGenerateOverlapEvents()) { Mesh->SetGenerateOverlapEvents(false); }
 	}
-	const bool bCanSink = bTwoMeshes || MeshMotionSources.Num()==2;
-	const bool bUnderground = bCanSink && Settings.bAnimateMeshes && Settings.MeshSinkDepth>0 && (State.Stage==EHALArenaGeneratorStage::Active
-		|| (State.Stage==EHALArenaGeneratorStage::Finished && GetStageRemainingSeconds()>0));
-	const auto Mode=Settings.bSolidPillar && !bUnderground ? ECollisionEnabled::QueryAndPhysics : ECollisionEnabled::NoCollision;
+	bRetractable = (bTwoMeshes || MeshMotionSources.Num()==2) && Settings.bAnimateMeshes && Settings.MeshSinkDepth>0;
+	const bool bSunk = bRetractable && State.Stage==EHALArenaGeneratorStage::Active;
+	const bool bRising = bRetractable && State.Stage==EHALArenaGeneratorStage::Finished && GetStageRemainingSeconds()>0;
+	bool bSolid = !bEnding && Settings.bSolidPillar && !bSunk && !bRising;
+	if (HasAuthority())
+	{
+		// Only guard an OFF -> ON transition. A normal contact must never open an already solid pillar.
+		double ClearAt=State.RiseClearAt;
+		if (bSunk || !Settings.bSolidPillar) { ClearAt=-1.; }
+		else if (!PillarBody->IsCollisionEnabled())
+		{
+			if (FindOccupants(Settings.RiseClearance)) { ClearAt=0.; }
+			else if (ClearAt>=0.)
+			{
+				const double Now=ServerNow();
+				if (ClearAt==0.) { ClearAt=Now+Settings.RiseClearSeconds; }
+				if (Now>=ClearAt) { ClearAt=-1.; }
+			}
+			bSolid &= ClearAt<0.;
+		}
+		if (State.bPillarSolid!=bSolid || State.RiseClearAt!=ClearAt)
+		{
+			State.bPillarSolid=bSolid;
+			State.RiseClearAt=ClearAt;
+			ForceNetUpdate();
+		}
+	}
+	else
+	{
+		// A predicted body may still be inside when the server's clear notification arrives.
+		bSolid = bSolid && State.bPillarSolid && (PillarBody->IsCollisionEnabled() || !FindOccupants(Settings.RiseClearance));
+	}
+	const auto Mode=bSolid ? ECollisionEnabled::QueryAndPhysics : ECollisionEnabled::NoCollision;
 	if (PillarBody->GetCollisionEnabled()!=Mode) { PillarBody->SetCollisionEnabled(Mode); }
 }
 
 void AHALArenaEffectGenerator::ClearPillarCollision()
 {
-	PillarBody->SetCollisionEnabled(Settings.bSolidPillar?ECollisionEnabled::QueryAndPhysics:ECollisionEnabled::NoCollision);
+	PillarBody->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 }
 
 void AHALArenaEffectGenerator::InitializeMeshMotion()
@@ -620,6 +722,10 @@ float AHALArenaEffectGenerator::MeshMotionAlpha() const
 	const double Age = FMath::Max(0.,ServerNow()-State.StartedAt);
 	double Progress = 0;
 	if (State.Stage == EHALArenaGeneratorStage::Active) { return 1.f; }
+	// Stay below a protected or trapped occupant even if the next forecast has already begun.
+	if (State.RiseClearAt==0.) { return 1.f; }
+	if (Settings.bSolidPillar && !PillarBody->IsCollisionEnabled() && State.Stage != EHALArenaGeneratorStage::Finished
+		&& State.RiseClearAt<0.) { return 1.f; }
 	if (State.Stage == EHALArenaGeneratorStage::Finished)
 	{ Progress = State.Duration > 0 ? 1.-FMath::Clamp(Age/State.Duration,0.,1.) : 0; }
 	else if (State.Stage == EHALArenaGeneratorStage::Revealing || State.Stage == EHALArenaGeneratorStage::Hint || State.Stage == EHALArenaGeneratorStage::Delay)
@@ -628,6 +734,11 @@ float AHALArenaEffectGenerator::MeshMotionAlpha() const
 		const double Previous = State.Stage == EHALArenaGeneratorStage::Delay ? double(Settings.RevealSeconds)+Settings.HintSeconds
 			: State.Stage == EHALArenaGeneratorStage::Hint ? Settings.RevealSeconds : 0;
 		Progress = Duration > 0 ? FMath::Clamp((Previous+Age)/Duration,0.,1.) : 1;
+	}
+	// The clearance window doubles as the remaining visual rise. Never outrun the normal stage clock.
+	if (State.RiseClearAt>0. && Settings.RiseClearSeconds>0.f)
+	{
+		Progress=FMath::Max(Progress,FMath::Clamp((State.RiseClearAt-ServerNow())/Settings.RiseClearSeconds,0.,1.));
 	}
 	return float(Progress*Progress*(3.-2.*Progress));
 }
@@ -648,7 +759,7 @@ void AHALArenaEffectGenerator::RefreshMeshMotion()
 	if (!MeshMotionRoot) { InitializeMeshMotion(); }
 	if (!MeshMotionRoot) { return; }
 	UpdateMeshMotion();
-	const bool bMoving = State.Stage == EHALArenaGeneratorStage::Revealing || State.Stage == EHALArenaGeneratorStage::Hint
+	const bool bMoving = State.RiseClearAt>0. || State.Stage == EHALArenaGeneratorStage::Revealing || State.Stage == EHALArenaGeneratorStage::Hint
 		|| State.Stage == EHALArenaGeneratorStage::Delay || State.Stage == EHALArenaGeneratorStage::Finished;
 	if (bMoving && !GetWorldTimerManager().IsTimerActive(MeshMotionTimer))
 	{

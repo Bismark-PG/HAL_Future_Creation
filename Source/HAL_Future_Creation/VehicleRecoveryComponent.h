@@ -2,10 +2,12 @@
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
+#include "Engine/NetSerialization.h"
 #include "VehicleRecoveryTypes.h"
 #include "VehicleRecoveryComponent.generated.h"
 
 struct FHALCombatHitRequest;
+struct FHALMatchBallArena;
 class UHALRecoveryPromptWidget;
 
 /** Authority game-time permission clock. Physics receives discrete, replayable phase actions. */
@@ -35,6 +37,13 @@ private:
 	friend struct FHALPursuitTestAccess;
 #endif
 	void UpdateRecovery();
+	void ConfigureFloorRescue(const FHALMatchBallArena& Arena);
+	void CheckUnderFloor();
+	bool FindRescuePoint(const UPrimitiveComponent& Body, const FRotator& Yaw, FVector& Point) const;
+	UFUNCTION(NetMulticast, Reliable) void MulticastFloorRescue(FVector_NetQuantize10 Position, float Yaw);
+	FVector FloorCenter = FVector::ZeroVector;
+	float ArenaRadius = 0.f, FallDepth = 0.f, FallGraceSeconds = 0.f;
+	double BelowFloorSince = -1., NextRescueSearch = 0.;
 	void EvaluateRecovery(bool bPressed);
 	UFUNCTION(Server, Reliable) void ServerPressRecovery(uint32 PressId);
 	UFUNCTION() void OnRep_Status();

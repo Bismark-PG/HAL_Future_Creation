@@ -58,8 +58,7 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Stability", meta = (ClampMin = "0.0", Units = "cm"))
 	float GroundProbeExtraDistance = 20.0f;
 private:
-	UPROPERTY(Transient)
-	TObjectPtr<UCombatRulesDefinition> CachedDefinition;
+	// The settings CDO can be outside GC in a cooked game. Keep only the validated values.
 	FVehicleKnockbackConfig CachedRules;
 	FHALCollisionImpactRules CachedCollisionRules;
 	FHALImpactPushRules CachedPushRules;

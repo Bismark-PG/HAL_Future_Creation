@@ -1,6 +1,8 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
 #include "../HALArenaEffectGenerator.h"
+#include "../BasicBallActor.h"
+#include "Components/SphereComponent.h"
 #include "../HALBlackHole.h"
 #include "../HALExpandingSlipperyArea.h"
 #include "../HALExpandingHealingArea.h"
@@ -129,6 +131,10 @@ bool FHALArenaGeneratorConfigTest::RunTest(const FString& Parameters)
 	C={}; C.RevealSeconds=std::numeric_limits<float>::quiet_NaN(); TestFalse(TEXT("Reject nonfinite phase"),C.Validate(Error));
 	C={}; C.BlackHoleClass=nullptr; TestFalse(TEXT("Missing effect does not silently shrink the pool"),C.Validate(Error));
 	C={}; C.PillarHalfExtent.Z=0; TestFalse(TEXT("Reject empty pillar"),C.Validate(Error));
+	C={}; C.RiseUpSpeed=-1; TestFalse(TEXT("Reject downward rise"),C.Validate(Error));
+	C={}; C.RiseOutSpeed=std::numeric_limits<float>::infinity(); TestFalse(TEXT("Reject unbounded push"),C.Validate(Error));
+	C={}; C.RiseClearance=-1; TestFalse(TEXT("Reject negative clearance"),C.Validate(Error));
+	C={}; C.RiseClearSeconds=-1; TestFalse(TEXT("Reject negative hold"),C.Validate(Error));
 	C={}; C.SlipperyAreaOffset.X=std::numeric_limits<double>::quiet_NaN(); TestFalse(TEXT("Reject nonfinite per-effect offset"),C.Validate(Error));
 	C={}; C.EffectOffset.Z=9000; C.ElectricFieldOffset.Z=2000; TestFalse(TEXT("Validate combined offsets as well as individual fields"),C.Validate(Error));
 	C={}; C.MeshSinkDepth=-1; TestFalse(TEXT("Reject negative mesh sink depth"),C.Validate(Error));
@@ -332,6 +338,67 @@ bool FHALArenaGeneratorTimerTest::RunTest(const FString& Parameters)
 	C.RollSeconds=C.RevealSeconds=C.HintSeconds=C.SpawnDelaySeconds=C.FinishSeconds=.15f;
 	auto* G=F->Spawn(C); if(!TestNotNull(TEXT("Timer generator"),G)) { return false; }
 	FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<FGeneratorTimerProbe>(F,*this,G)); return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALArenaGeneratorOccupiedTest,"HAL.FutureCreation.ArenaGenerator.OccupiedRiseAndReentry",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FHALArenaGeneratorOccupiedTest::RunTest(const FString& Parameters)
+{
+	using Access = FHALArenaGeneratorTestAccess;
+	using Stage = EHALArenaGeneratorStage;
+	FGeneratorWorld Fixture;
+	auto* World=Fixture.World;
+	auto* BallClass=LoadClass<ABasicBallActor>(nullptr,TEXT("/Game/Blueprints/Balls/BP_BasicBall.BP_BasicBall_C"));
+	if (!TestNotNull(TEXT("Configured ball class"),BallClass)) { return false; }
+	for (auto Pool : {EHALArenaEffectPool::Traps,EHALArenaEffectPool::PositiveAreas})
+	{
+		FHALArenaGeneratorConfig Config; Config.EffectPool=Pool;
+		auto* G=Fixture.Spawn(Config);
+		if (!TestNotNull(TEXT("Pillar created"),G)) { return false; }
+		G->SetActorScale3D(FVector(1.5));
+		for (int32 I=0; I<2; ++I)
+		{
+			auto* Source=NewObject<UStaticMeshComponent>(G); G->AddInstanceComponent(Source);
+			Source->SetupAttachment(G->GetRootComponent());
+			Source->SetStaticMesh(LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Cube.Cube")));
+			Source->SetCollisionEnabled(ECollisionEnabled::NoCollision); Source->RegisterComponent();
+		}
+		Access::MotionStage(G,Stage::Active,0);
+		const FVector Center=Access::Body(G)->GetComponentLocation();
+		FActorSpawnParameters P; P.SpawnCollisionHandlingOverride=ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		auto* First=World->SpawnActor<ABasicBallActor>(BallClass,Center,FRotator::ZeroRotator,P);
+		auto* Second=World->SpawnActor<ABasicBallActor>(BallClass,Center+FVector(0,50,0),FRotator::ZeroRotator,P);
+		const auto Open=[&](){return !G->GetGeneratorState().bPillarSolid && !Access::Body(G)->IsCollisionEnabled();};
+		Access::MotionStage(G,Stage::Finished,.4,.5);
+		auto* Motion=Access::MotionRoot(G);
+		if (!TestNotNull(TEXT("Moving mesh root"),Motion)) { return false; }
+		TestTrue(TEXT("Occupied rise never renders the pillar through the body"),
+			FMath::IsNearlyEqual(G->GetActorLocation().Z-Motion->GetComponentLocation().Z,600.,.1));
+		Access::MotionStage(G,Stage::Finished,0,0);
+		TestTrue(TEXT("Even a zero-duration rise cannot close through occupants"),Open());
+		First->SetActorLocation(Center+FVector(700,0,0),false,nullptr,ETeleportType::TeleportPhysics);
+		World->TimeSeconds+=.6; Access::MotionStage(G,Stage::Rolling,0);
+		TestTrue(TEXT("Next draw still waits for the second ball"),Open());
+		Second->SetActorLocation(Center-FVector(700,0,0),false,nullptr,ETeleportType::TeleportPhysics);
+		Access::MotionStage(G,Stage::Rolling,0);
+		World->TimeSeconds+=.1; Access::MotionStage(G,Stage::Rolling,.1);
+		TestTrue(TEXT("Briefly clear still leaves the path open"),Open());
+		const double Depth=G->GetActorLocation().Z-Motion->GetComponentLocation().Z;
+		TestTrue(TEXT("Visuals rise gradually during clearance"),Depth>0. && Depth<600.);
+		const float Contact=First->GetPhysicsRoot()->GetScaledSphereRadius()+Config.PillarHalfExtent.X*1.5f;
+		First->SetActorLocation(Center+FVector(Contact+10.,0,0),false,nullptr,ETeleportType::TeleportPhysics);
+		World->TimeSeconds+=.2; Access::MotionStage(G,Stage::Rolling,.3);
+		TestTrue(TEXT("Scaled box margin detects late reentry"),Open());
+		First->SetActorLocation(Center+FVector(700,0,0),false,nullptr,ETeleportType::TeleportPhysics);
+		Access::MotionStage(G,Stage::Rolling,.3);
+		World->TimeSeconds+=.16; Access::MotionStage(G,Stage::Rolling,.46);
+		TestTrue(TEXT("Continuous clearance re-arms without restarting the cycle"),G->GetGeneratorState().bPillarSolid && Access::Body(G)->IsCollisionEnabled());
+		First->SetActorLocation(Center+FVector(Contact+10.,0,0),false,nullptr,ETeleportType::TeleportPhysics);
+		Access::MotionStage(G,Stage::Rolling,.5);
+		TestTrue(TEXT("Ordinary approach to solid pillar never opens it"),Access::Body(G)->IsCollisionEnabled());
+		First->Destroy(); Second->Destroy(); G->Destroy();
+	}
+	return true;
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALArenaGeneratorMeshMotionTest,"HAL.FutureCreation.ArenaGenerator.TwoMeshVisualMotion",

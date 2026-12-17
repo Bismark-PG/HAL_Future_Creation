@@ -40,6 +40,13 @@ bool FHALMatchBallArena::IsValid() const
 		&& FMath::IsWithinInclusive(ReturnWarningSeconds, .25f, 5.f);
 }
 
+const FHALMatchBallArena* UHALMatchBallSettings::FindArena(const UWorld& World) const
+{
+	const FString Map = UWorld::RemovePIEPrefix(World.GetOutermost()->GetName());
+	return Arenas.FindByPredicate([&Map](const FHALMatchBallArena& Entry)
+	{ return Entry.MatchMap.ToSoftObjectPath().GetLongPackageName() == Map; });
+}
+
 UHALMatchBallLifecycle::UHALMatchBallLifecycle()
 {
 	PrimaryComponentTick.bCanEverTick = false;
@@ -67,12 +74,10 @@ void UHALMatchBallLifecycle::BeginPlay()
 	if (!GetOwner()->HasAuthority()) { OnRep_ReturnCue(); return; }
 	const auto* Mode = GetWorld()->GetAuthGameMode<AHALPracticeRoomGameMode>();
 	bPracticeWorld = Mode && !Mode->IsRoundWorld();
-	const FString Map = UWorld::RemovePIEPrefix(GetWorld()->GetOutermost()->GetName());
-	const auto* Settings = GetDefault<UHALMatchBallSettings>()->Arenas.FindByPredicate(
-		[&Map](const FHALMatchBallArena& Entry) { return Entry.MatchMap.ToSoftObjectPath().GetLongPackageName() == Map; });
+	const auto* Settings = GetDefault<UHALMatchBallSettings>()->FindArena(*GetWorld());
 	if (!Settings)
 	{
-		if (Mode && !bPracticeWorld) { UE_LOG(LogHALMatchBall, Warning, TEXT("Competition map %s has no Match Ball arena settings."), *Map); }
+		if (Mode && !bPracticeWorld) { UE_LOG(LogHALMatchBall, Warning, TEXT("Competition map %s has no Match Ball arena settings."), *GetWorld()->GetMapName()); }
 		return;
 	}
 	PrepareArena(*Settings);

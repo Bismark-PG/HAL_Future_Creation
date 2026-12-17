@@ -11,6 +11,11 @@
 #include "HALImpactReceiverComponent.h"
 #include "HALImpactSourceComponent.h"
 #include "HALMatchGameState.h"
+#include "HALMatchBallLifecycle.h"
+#include "HALArenaEffectGenerator.h"
+#include "HALArenaPortal.h"
+#include "Components/BoxComponent.h"
+#include "EngineUtils.h"
 #include "HALVehicleTestGameMode.h"
 #include "VehicleHealthComponent.h"
 #include "Components/PrimitiveComponent.h"
@@ -34,10 +39,14 @@ void UVehicleRecoveryComponent::BeginPlay()
 {
 	Super::BeginPlay();
 	auto* Shared = GetWorld()->GetSubsystem<UVehicleStabilitySubsystem>();
-	if (!Shared || !Shared->InitializeRules()) { return; }
-	Rules = Shared->GetRecoveryRules();
-	bRulesReady = Rules.bEnabled;
-	if (!bRulesReady || !GetOwner()->HasAuthority()) { return; }
+	if (Shared && Shared->InitializeRules())
+	{
+		Rules = Shared->GetRecoveryRules();
+		bRulesReady = Rules.bEnabled;
+	}
+	if (!GetOwner()->HasAuthority()) { return; }
+	if (const auto* Arena = GetDefault<UHALMatchBallSettings>()->FindArena(*GetWorld())) { ConfigureFloorRescue(*Arena); }
+	if (!bRulesReady && FallDepth<=0.f) { return; }
 	LastPhysicsTime = LastUpdateTime = GetWorld()->GetTimeSeconds();
 	GetWorld()->GetTimerManager().SetTimer(Timer,this,&ThisClass::UpdateRecovery,.05f,true);
 }
@@ -194,8 +203,9 @@ void UVehicleRecoveryComponent::CancelForOwnerExit()
 
 void UVehicleRecoveryComponent::ResumeForOwner()
 {
-	if (!HasBegunPlay() || !GetOwner()->HasAuthority() || !Rules.bEnabled) { return; }
+	if (!HasBegunPlay() || !GetOwner()->HasAuthority() || (!bRulesReady && FallDepth<=0.f)) { return; }
 	bOwnerExiting = false;
+	BelowFloorSince = -1.;
 	LastUpdateTime = LastPhysicsTime = GetWorld()->GetTimeSeconds();
 	Clock.ResetAttempt();
 	Status.AcknowledgedPress = LocalPressId = 0;
@@ -204,8 +214,104 @@ void UVehicleRecoveryComponent::ResumeForOwner()
 
 void UVehicleRecoveryComponent::UpdateRecovery()
 {
+	if (FallDepth>0.f) { CheckUnderFloor(); }
+	if (!bRulesReady) { return; }
 	EvaluateRecovery(false);
 	RefreshLocalPrompt();
+}
+
+void UVehicleRecoveryComponent::ConfigureFloorRescue(const FHALMatchBallArena& Arena)
+{
+	if (Arena.FloorCenter.ContainsNaN() || !FMath::IsFinite(Arena.PlayableRadius) || Arena.PlayableRadius<100.f
+		|| !FMath::IsWithinInclusive(Arena.VehicleFallDepth,0.f,5000.f)
+		|| !FMath::IsWithinInclusive(Arena.VehicleFallGraceSeconds,0.f,5.f)) { return; }
+	FloorCenter = Arena.FloorCenter;
+	ArenaRadius = Arena.PlayableRadius;
+	FallDepth = Arena.VehicleFallDepth;
+	FallGraceSeconds = Arena.VehicleFallGraceSeconds;
+}
+
+void UVehicleRecoveryComponent::CheckUnderFloor()
+{
+	auto* Pawn = Cast<APawn>(GetOwner());
+	auto* Body = Pawn ? Cast<UPrimitiveComponent>(Pawn->GetRootComponent()) : nullptr;
+	if (!Body || Body->Bounds.Origin.Z >= FloorCenter.Z-FallDepth || bOwnerExiting || !Pawn->HasAuthority()
+		|| !Body->IsSimulatingPhysics() || !Pawn->GetController() || Pawn->GetController()->GetPawn()!=Pawn
+		|| !HALGameFlow::Permissions(GetWorld(),Pawn).bDrive)
+	{ BelowFloorSince=-1.; return; }
+	const auto* Health = Pawn->FindComponentByClass<UVehicleHealthComponent>();
+	if (!Health || !Health->IsHealthReady() || Health->GetCurrentHP()<=0.f) { BelowFloorSince=-1.; return; }
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (BelowFloorSince<0.) { BelowFloorSince=Now; }
+	if (Now-BelowFloorSince<FallGraceSeconds || Now<NextRescueSearch) { return; }
+	const FRotator Upright(0,Body->GetComponentRotation().Yaw,0);
+	FVector Point;
+	if (!FindRescuePoint(*Body,Upright,Point)) { NextRescueSearch=Now+.25; return; }
+
+	if (CVarHALRecoveryLog.GetValueOnGameThread()>0)
+	{
+		UE_LOG(LogTemp,Log,TEXT("Vehicle floor rescue: Pawn=%s From=%s To=%s Below=%.2f"),
+			*GetNameSafe(Pawn),*Body->GetComponentLocation().ToCompactString(),*Point.ToCompactString(),Now-BelowFloorSince);
+	}
+	BelowFloorSince=-1.;
+	if (IsExecuting()) { Finish(TEXT("FloorRescue")); }
+	if (auto* Control=Pawn->FindComponentByClass<UBallControlComponent>()) { Control->ReleaseForRecovery(); }
+	MulticastFloorRescue(Point,Upright.Yaw);
+}
+
+bool UVehicleRecoveryComponent::FindRescuePoint(const UPrimitiveComponent& Body, const FRotator& Yaw, FVector& Point) const
+{
+	// Account for offset pivots, scaled vehicles and the upright pose after rescue.
+	const auto Bounds = Body.CalcBounds(FTransform(Yaw,FVector::ZeroVector,Body.GetComponentScale()));
+	const FVector Extent = Bounds.BoxExtent + FVector(12.,12.,4.);
+	const double Radius = Extent.Size2D();
+	if (Radius+1.>=ArenaRadius || Extent.ContainsNaN()) { return false; }
+	const FCollisionQueryParams Query(SCENE_QUERY_STAT(HALVehicleFloorRescue),false,GetOwner());
+	TArray<FBox> Pillars;
+	for (TActorIterator<AHALArenaEffectGenerator> It(GetWorld()); It; ++It)
+	{
+		// Even a temporarily submerged generator is an unsafe landing point.
+		if (const auto* Box=It->FindComponentByClass<UBoxComponent>()) { Pillars.Add(Box->Bounds.GetBox()); }
+	}
+	const auto TryPoint = [&](FVector XY)
+	{
+		XY.Z=FloorCenter.Z;
+		if (FVector::DistSquared2D(XY,FloorCenter)>FMath::Square(ArenaRadius-Radius)) { return false; }
+		FHitResult Floor;
+		const FVector Probe(0,0,100);
+		if (!GetWorld()->LineTraceSingleByObjectType(Floor,XY+Probe,XY-Probe,FCollisionObjectQueryParams(ECC_WorldStatic),Query)
+			|| Floor.bStartPenetrating || Floor.ImpactNormal.Z<.9 || FMath::Abs(Floor.ImpactPoint.Z-FloorCenter.Z)>30.) { return false; }
+		const FVector Center = Floor.ImpactPoint + FVector(0,0,Extent.Z+8.);
+		const FBox Space(Center-Extent,Center+Extent);
+		if (Pillars.ContainsByPredicate([&Space](const FBox& Box){ return Box.Intersect(Space); })) { return false; }
+		if (GetWorld()->OverlapBlockingTestByChannel(Center,FQuat::Identity,Body.GetCollisionObjectType(),
+			FCollisionShape::MakeBox(Extent),Query)) { return false; }
+		Point = Center-Bounds.Origin;
+		return true;
+	};
+	const FVector Nearby = FloorCenter+(Body.Bounds.Origin-FloorCenter).GetClampedToMaxSize2D(ArenaRadius-Radius-1.);
+	if (TryPoint(Nearby)) { return true; }
+	const double Step = FMath::Max(300.,Radius*1.5);
+	for (int32 Ring=1; Ring<=3; ++Ring)
+	{
+		for (int32 I=0; I<8*Ring; ++I)
+		{
+			const double Angle = I*UE_TWO_PI/(8*Ring);
+			if (TryPoint(Nearby+FVector(FMath::Cos(Angle),FMath::Sin(Angle),0)*(Ring*Step))) { return true; }
+		}
+	}
+	return TryPoint(FloorCenter);
+}
+
+void UVehicleRecoveryComponent::MulticastFloorRescue_Implementation(FVector_NetQuantize10 Position, float Yaw)
+{
+	FHALPortalBodyPose Pose;
+	Pose.Actor = GetOwner();
+	Pose.Position = Position;
+	Pose.Rotation = FRotator(0,Yaw,0);
+	Pose.Velocity = FVector::ZeroVector;
+	Pose.AngularVelocity = FVector::ZeroVector;
+	Pose.Apply(true);
 }
 
 void UVehicleRecoveryComponent::EvaluateRecovery(bool bPressed)

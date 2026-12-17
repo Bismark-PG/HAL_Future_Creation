@@ -315,7 +315,7 @@ bool FHALMatchToRoomPlayerCardsTest::RunTest(const FString&)
 	};
 
 	auto* LoadingClass = LoadClass<UHALTravelLoadingWidget>(nullptr,
-		TEXT("/Game/UI/GameFlow/Screens/WBP_Loading_MatchToRoom.WBP_Loading_MatchToRoom_C"));
+		TEXT("/Game/UI/GameFlow/Screens/PreMatchFlow/WBP_Loading_MatchToRoom.WBP_Loading_MatchToRoom_C"));
 	if (!TestNotNull(TEXT("Return overlay Blueprint"), LoadingClass)) { return false; }
 	auto* Loading = CreateWidget<UHALTravelLoadingWidget>(GI, LoadingClass);
 	if (!TestNotNull(TEXT("Return overlay instance"), Loading)) { return false; }

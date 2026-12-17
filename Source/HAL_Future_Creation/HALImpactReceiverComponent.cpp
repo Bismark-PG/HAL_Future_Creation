@@ -11,6 +11,7 @@
 #include "HALGameplayTags.h"
 #include "CombatResolver.h"
 #include "VehicleKnockbackSettings.h"
+#include "VehicleHealthComponent.h"
 #include "ArcadeVehicleMovementComponent.h"
 #include "BallControlComponent.h"
 #include "BasicBallActor.h"
@@ -240,6 +241,35 @@ void UHALImpactReceiverComponent::HandleContact(UPrimitiveComponent* Body, AActo
 	Request.Hit.SourceMass = OtherBody->IsSimulatingPhysics() ? OtherBody->GetMass() : 0;
 	FCombatResolver::ResolveCombatHit(Action, Request);
 	Action.Close();
+}
+
+bool UHALImpactReceiverComponent::TryPillarLift(const FVector& OutwardVelocity, float UpSpeed)
+{
+	AActor* Vehicle = GetOwner();
+	if (!Vehicle->HasAuthority() || Vehicle->IsActorBeingDestroyed() || UHALBattleTopComponent::IsActiveOn(Vehicle)) { return false; }
+	const auto* ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Vehicle);
+	if (ASC && ASC->HasMatchingGameplayTag(HALGameplayTags::State_Combat_ImpactImmune)) { return false; }
+	const auto* Health = Vehicle->FindComponentByClass<UVehicleHealthComponent>();
+	if (Health && Health->IsHealthReady() && Health->GetCurrentHP() <= 0.f) { return false; }
+	auto* Movement = Vehicle->FindComponentByClass<UArcadeVehicleMovementComponent>();
+	if (!Movement) { return false; }
+	const auto Sample = Movement->GetStabilityObservation();
+	if (!Sample.bValid || (!Sample.bGrounded && !Sample.bNearGround)) { return false; }
+
+	FVehicleImpactAction Lift;
+	Lift.EventSequence = ++NextEvent;
+	if (!NextEvent) { Lift.EventSequence = ++NextEvent; }
+	Lift.DeltaVelocity = OutwardVelocity;
+	Lift.bLimitOutwardSpeed = true;
+	Lift.bMinimumUpwardSpeed = UpSpeed > 0.f;
+	Lift.MinimumUpwardSpeed = UpSpeed;
+	if ((!Lift.bMinimumUpwardSpeed && OutwardVelocity.IsNearlyZero()) || !Movement->QueueImpact(Lift)) { return false; }
+	if (auto* Hook = Vehicle->FindComponentByClass<UHALHookComponent>()) { Hook->NotifyExternalLaunch(); }
+	if (auto* Control = Vehicle->FindComponentByClass<UBallControlComponent>())
+	{
+		Control->ReleaseFromImpact(OutwardVelocity.IsNearlyZero() ? Vehicle->GetActorForwardVector() : OutwardVelocity.GetSafeNormal2D());
+	}
+	return true;
 }
 
 void UHALImpactReceiverComponent::Resolve(const FHALCombatHitRequest& Request, FHALCombatHitResult& Result)

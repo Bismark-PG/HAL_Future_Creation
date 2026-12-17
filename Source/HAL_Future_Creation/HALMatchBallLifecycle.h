@@ -35,6 +35,10 @@ struct HAL_FUTURE_CREATION_API FHALMatchBallArena
 	/** Brief excursions across the perimeter can return naturally. No ceiling limits legal flights. */
 	UPROPERTY(EditAnywhere, Category="Recovery", meta=(ClampMin="0", ClampMax="5", Units="s")) float OutsideGraceSeconds = .35f;
 	UPROPERTY(EditAnywhere, Category="Recovery", meta=(ClampMin="0.25", ClampMax="5", Units="s")) float ReturnWarningSeconds = 1.f;
+	/** Distance below the floor for a vehicle's physics centre. Zero disables vehicle rescue on this map. */
+	UPROPERTY(EditAnywhere, Category="Vehicle Rescue", meta=(ClampMin="0", ClampMax="5000", Units="cm")) float VehicleFallDepth = 200.f;
+	/** Only a sustained fall can relocate the vehicle, regardless of self-righting availability. */
+	UPROPERTY(EditAnywhere, Category="Vehicle Rescue", meta=(ClampMin="0", ClampMax="5", Units="s")) float VehicleFallGraceSeconds = .3f;
 
 	bool Contains(const FVector& Position) const;
 	bool IsValid() const;
@@ -47,6 +51,7 @@ class HAL_FUTURE_CREATION_API UHALMatchBallSettings : public UDeveloperSettings
 public:
 	/** Register maps that keep a primary ball in play. Practice uses the open room; matches use the playing phase. */
 	UPROPERTY(Config, EditAnywhere, Category="Match Ball") TArray<FHALMatchBallArena> Arenas;
+	const FHALMatchBallArena* FindArena(const UWorld& World) const;
 	/** Ground cue material. A vector parameter named Color, when present, receives the cyan cue tint. */
 	UPROPERTY(Config, EditAnywhere, Category="Presentation") TSoftObjectPtr<UMaterialInterface> ReturnRingMaterial;
 	/** Nominal size of the offscreen primary-ball arrow, as a fraction of the local view's shorter edge. */

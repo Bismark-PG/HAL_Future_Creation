@@ -28,6 +28,8 @@
 #include "Engine/World.h"
 #include "Engine/Level.h"
 #include "GameplayEffect.h"
+#include "UObject/GarbageCollection.h"
+#include "UObject/StrongObjectPtr.h"
 #include "UObject/UnrealType.h"
 #include <limits>
 
@@ -112,6 +114,32 @@ namespace
 		Snapshot.FixedDamage = Damage;
 		Action.Begin(*Source, Snapshot);
 	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALImpactRulesLifetimeTest, "HAL.FutureCreation.Impact.RulesSurviveDefinitionCollection",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FHALImpactRulesLifetimeTest::RunTest(const FString&)
+{
+	TStrongObjectPtr<UVehicleKnockbackSettings> Settings(NewObject<UVehicleKnockbackSettings>());
+	TWeakObjectPtr<UCombatRulesDefinition> Source = NewObject<UCombatRulesDefinition>();
+	Source->bReadyForUse = true;
+	Source->BallImpacts.MediumImpactSpeedThreshold = 1100.f;
+	Source->CollisionImpacts.MediumThreshold = 135.f;
+	Source->ImpactPushPresets.LongMultiplier = 1.75f;
+	Settings->ConfigurationSource = EVehicleConfigurationSource::Definition;
+	Settings->CombatRules = Source.Get();
+	if (!TestTrue(TEXT("Initialize from a transient combat definition"), Settings->InitializeRules())) { return false; }
+
+	CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+	TestFalse(TEXT("Shared settings do not pin a dynamically loaded asset"), Source.IsValid());
+	TestTrue(TEXT("Repeated initialization uses the snapshot"), Settings->InitializeRules());
+	FVehicleKnockbackConfig Ball;
+	FHALCollisionImpactRules Collision;
+	FHALImpactPushRules Push;
+	TestTrue(TEXT("Ball response survives GC"), Settings->GetRuntimeRules(Ball) && Ball.MediumImpactSpeedThreshold == 1100.f);
+	TestTrue(TEXT("Contact calibration survives GC"), Settings->GetCollisionImpactRules(Collision) && Collision.MediumThreshold == 135.f);
+	TestTrue(TEXT("Push presets survive GC"), Settings->GetImpactPushRules(Push) && Push.LongMultiplier == 1.75f);
+	return true;
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALImpactPushConfigTest, "HAL.FutureCreation.Impact.PushPresets.DefaultsAndValidation",

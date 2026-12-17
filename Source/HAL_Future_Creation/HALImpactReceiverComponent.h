@@ -23,6 +23,8 @@ public:
 	/** Native diagnostic for replicated contact/material configuration agreement. */
 	bool HasMatchingStabilityRules() const { return bStabilityValid && LocalStabilitySignature && StabilitySignature == LocalStabilitySignature; }
 	void Resolve(const FHALCombatHitRequest& Request, FHALCombatHitResult& Result);
+	/** Non-damaging arena lift. Only a successfully queued action can break ball control. */
+	bool TryPillarLift(const FVector& OutwardVelocity, float UpSpeed);
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;

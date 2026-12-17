@@ -10,6 +10,8 @@
 #include "../HALImpactAttributeSet.h"
 #include "../HALHealthAttributeSet.h"
 #include "../HALMatchGameState.h"
+#include "../HALMatchBallLifecycle.h"
+#include "../HALImpactReceiverComponent.h"
 #include "../HALPlayerController.h"
 #include "../TestVehiclePawn.h"
 #include "Components/PrimitiveComponent.h"
@@ -32,9 +34,20 @@
 #include "HAL/PlatformTLS.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
 
 struct FHALRecoveryTestAccess
 {
+	static void Arena(UVehicleRecoveryComponent* Recovery, const FHALMatchBallArena& Arena) { Recovery->ConfigureFloorRescue(Arena); }
+	static void Fall(UVehicleRecoveryComponent* Recovery) { Recovery->CheckUnderFloor(); }
+	static void Grounded(UArcadeVehicleMovementComponent* Movement,bool bGrounded)
+	{
+		Movement->bUseNetworkPhysicsHistory.Store(false);
+		Movement->PublishedStability.bValid = true;
+		Movement->PublishedStability.bGrounded = Movement->PublishedStability.bNearGround = bGrounded;
+	}
+	static int32 LiftCount(const UArcadeVehicleMovementComponent* Movement) { return Movement->PendingImpacts.Num(); }
+	static FVehicleImpactAction LastLift(const UArcadeVehicleMovementComponent* Movement) { return Movement->PendingImpacts.Last().Action; }
 	static bool Start(UVehicleRecoveryComponent* Recovery)
 	{
 		FVehicleStabilityObservation Sample; Sample.GroundNormal = FVector::UpVector; Sample.Forward = FVector::ForwardVector;
@@ -337,6 +350,82 @@ bool FHALRecoveryGameplayTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Incoming physical source interrupts on effective Medium"),!Recovery->IsExecuting() && Recovery->GetStatus().LastOutcome==TEXT("Interrupted"));
 	Recovery->CancelForOwnerExit(); TestFalse(TEXT("Owner exit cannot leave execution active"),Recovery->IsExecuting());
 	World->DestroyWorld(false); GEngine->DestroyWorldContext(World); return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALPillarRecoveryTest,"HAL.FutureCreation.Recovery.PillarLiftImmunityAndFloorRescue",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FHALPillarRecoveryTest::RunTest(const FString& Parameters)
+{
+	using Access=FHALRecoveryTestAccess;
+	FScopedHALStabilityTestRules Shared(true);
+	const auto Options = UWorld::InitializationValues().AllowAudioPlayback(false).RequiresHitProxies(false).CreatePhysicsScene(true)
+		.CreateNavigation(false).CreateAISystem(false).CreateFXSystem(false).ShouldSimulatePhysics(false).SetTransactional(false);
+	auto* World=UWorld::CreateWorld(EWorldType::Game,false,NAME_None,nullptr,true,ERHIFeatureLevel::Num,&Options);
+	GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
+	ON_SCOPE_EXIT { World->DestroyWorld(false); GEngine->DestroyWorldContext(World); };
+	auto* Match=World->SpawnActor<AHALMatchGameState>(); World->SetGameState(Match); Match->SetMatchPhase(EHALMatchPhase::Playing);
+	auto* PC=World->SpawnActor<AHALPlayerController>(); PC->SetAsLocalPlayerController();
+	auto* Player=World->SpawnActor<AHALPlayerState>(); Player->SetOwner(PC); PC->SetPlayerState(Player);
+	Player->PreInitializeComponents(); Player->InitializeComponents(); Player->PostInitializeComponents(); Player->DispatchBeginPlay();
+	FActorSpawnParameters Spawn; Spawn.SpawnCollisionHandlingOverride=ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	auto* Class=LoadClass<ATestVehiclePawn>(nullptr,TEXT("/Game/Blueprints/Vehicles/BP_RoundedVehiclePawn.BP_RoundedVehiclePawn_C"));
+	auto* Pawn=World->SpawnActor<ATestVehiclePawn>(Class,FVector(0,0,1000),FRotator(0,35,0),Spawn);
+	if (!TestNotNull(TEXT("Player vehicle"),Pawn)) { return false; }
+	Pawn->PreInitializeComponents(); Pawn->InitializeComponents(); Pawn->PostInitializeComponents(); PC->Possess(Pawn); Pawn->DispatchBeginPlay();
+	auto* ASC=Player->GetHALAbilitySystemComponent();
+	auto* Recovery=Pawn->FindComponentByClass<UVehicleRecoveryComponent>();
+	auto* Receiver=Pawn->FindComponentByClass<UHALImpactReceiverComponent>();
+	auto* Movement=Pawn->FindComponentByClass<UArcadeVehicleMovementComponent>();
+	auto* Body=CastChecked<UPrimitiveComponent>(Pawn->GetRootComponent());
+	auto* Balls=Pawn->FindComponentByClass<UBallControlComponent>();
+	auto* Ball=World->SpawnActor<ABasicBallActor>(); Ball->DispatchBeginPlay();
+	ASC->SetNumericAttributeBase(UHALHealthAttributeSet::GetCurrentHPAttribute(),61.f);
+	Access::Prepare(Movement,Body);
+	TestTrue(TEXT("Ball controlled at rise"),Access::Acquire(Balls,Ball));
+	const FVector Push(500,0,0);
+	Access::Grounded(Movement,false);
+	TestFalse(TEXT("No second launch while airborne"),Receiver->TryPillarLift(Push,400));
+	Access::Grounded(Movement,true);
+	ASC->AddLooseGameplayTag(HALGameplayTags::State_Combat_ImpactImmune);
+	TestFalse(TEXT("Immune car ignores the complete rise impulse"),Receiver->TryPillarLift(Push,400));
+	TestTrue(TEXT("Immunity preserves ball and leaves no replay action"),Balls->GetHeldBall()==Ball && !Access::LiftCount(Movement));
+	ASC->RemoveLooseGameplayTag(HALGameplayTags::State_Combat_ImpactImmune);
+	TestTrue(TEXT("Unprotected vehicle receives one queued lift"),Receiver->TryPillarLift(Push,400) && Access::LiftCount(Movement)==1);
+	if (Access::LiftCount(Movement))
+	{
+		const auto Lift=Access::LastLift(Movement);
+		TestTrue(TEXT("Lift sets no spin and adds only missing speed"),!Lift.bSetPlanarAngularVelocity
+			&& Lift.ResolveLinearDelta(FVector(300,-10,200)).Equals(FVector(200,0,200))
+			&& Lift.ResolveLinearDelta(FVector(900,50,700)).IsNearlyZero());
+	}
+	TestTrue(TEXT("Drop with lock and no attack"),!Balls->GetHeldBall() && Ball->GetBallState()==EBasicBallState::Free && !Ball->CanBeControlledBy(Pawn));
+	FHALMatchBallArena Arena; Arena.FloorCenter=FVector(0,0,1600); Arena.PlayableRadius=2000;
+	Access::Arena(Recovery,Arena);
+	const FVector Start=Pawn->GetActorLocation();
+	World->TimeSeconds=10.; Access::Fall(Recovery);
+	World->TimeSeconds+=.2; Access::Fall(Recovery);
+	TestTrue(TEXT("Short excursion is not rescued"),Pawn->GetActorLocation().Equals(Start));
+	World->TimeSeconds+=.2; Access::Fall(Recovery);
+	TestTrue(TEXT("No teleport into a void"),Pawn->GetActorLocation().Equals(Start));
+	const auto AddBox=[World](FVector Location,FVector HalfSize)
+	{
+		auto* Owner=World->SpawnActor<AActor>();
+		auto* Box=NewObject<UBoxComponent>(Owner); Owner->AddInstanceComponent(Box); Owner->SetRootComponent(Box);
+		Box->SetBoxExtent(HalfSize); Box->SetCollisionProfileName(TEXT("BlockAll")); Box->SetWorldLocation(Location);
+		Box->RegisterComponent();
+	};
+	AddBox(FVector(0,0,1590),FVector(2000,2000,10));
+	AddBox(FVector(0,0,1750),FVector(135,135,150));
+	World->TimeSeconds+=.3;
+	ASC->AddLooseGameplayTag(HALGameplayTags::State_Combat_ImpactImmune);
+	Body->SetPhysicsLinearVelocity(FVector(100,50,-500)); Body->SetPhysicsAngularVelocityInRadians(FVector(1,1,2));
+	Access::Fall(Recovery);
+	TestTrue(TEXT("Immunity does not prevent rescue beside the obstruction"),Pawn->GetActorLocation().Z>1600 && Pawn->GetActorLocation().Size2D()>135.);
+	TestTrue(TEXT("Rescue preserves yaw and clears both velocities"),FMath::IsNearlyEqual(Pawn->GetActorRotation().Yaw,35.,.1)
+		&& Body->GetPhysicsLinearVelocity().IsNearlyZero() && Body->GetPhysicsAngularVelocityInRadians().IsNearlyZero());
+	TestTrue(TEXT("HP, protection and manual recovery remain intact"),ASC->GetNumericAttribute(UHALHealthAttributeSet::GetCurrentHPAttribute())==61.f
+		&& ASC->HasMatchingGameplayTag(HALGameplayTags::State_Combat_ImpactImmune) && Recovery->GetStatus().Sequence==0);
+	return true;
 }
 
 namespace HALRecoverySolverTest
