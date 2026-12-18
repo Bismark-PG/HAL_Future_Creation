@@ -181,7 +181,7 @@ void UHALArcadeEntryWidget::UpdateMainMenu()
 	MenuButtonColumn->SetIsEnabled(bMenuEnabled);
 	if (auto* Content = GetWidgetFromName(TEXT("MainMenuContent")))
 	{
-		Content->SetVisibility(PublishedView.bConnecting ? ESlateVisibility::Collapsed : ESlateVisibility::SelfHitTestInvisible);
+		Content->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
 	}
 	if (RoomBrowser) { SetMenuFocusTarget(nullptr); }
 	else if (PublishedView.bConnecting) { SetMenuFocusTarget(GetWidgetFromName(TEXT("CancelButton"))); }
