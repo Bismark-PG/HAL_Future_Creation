@@ -111,15 +111,14 @@ public:
 		if (Step == 0)
 		{
 			if (!Test.TestEqual(TEXT("Formal title widget"), Entry->GetClass()->GetName(), FString(TEXT("WBP_GF_Entry_C")))) { return true; }
-			if (Entry->IsAttractPage() && !Click(*Entry, TEXT("StartButton"))) { return true; }
 			Step = 1; Next = Now + 1; return false;
 		}
 		if (Step == 1)
 		{
-			if (!Test.TestFalse(TEXT("Title Start opened main menu"), Entry->IsAttractPage())) { return true; }
+			if (!Test.TestFalse(TEXT("Direct main menu entry"), Entry->IsAttractPage())) { return true; }
 			if (Role != TEXT("Host"))
 			{
-				if (!Click(*Entry, TEXT("ManualIPButton"))) { return true; }
+				if (!Click(*Entry, TEXT("MainDirectJoinButton"))) { return true; }
 				auto* Manual = Visible<UHALLANRoomBrowserWidget>(W);
 				if (!Test.TestTrue(TEXT("Title offers manual IPv4 before any search"), Manual && Manual->Page == EPage::Manual && Manual->Address)) { return true; }
 				if (Role == TEXT("Retry"))
@@ -131,7 +130,7 @@ public:
 				}
 				Key(*Manual, EKeys::Escape);
 			}
-			if (!Click(*Entry, Role == TEXT("Host") ? TEXT("HostButton") : TEXT("JoinButton"))) { return true; }
+			if (!Click(*Entry, Role == TEXT("Host") ? TEXT("MainHostButton") : TEXT("MainSearchButton"))) { return true; }
 			Step = Role == TEXT("Host") ? 9 : 2;
 			return false;
 		}
@@ -154,7 +153,7 @@ public:
 		if (Step == 3)
 		{
 			if (!Test.TestTrue(TEXT("Cancelled search stays on title"), !Browser && !GI->IsConnecting())) { return true; }
-			if (!Click(*Entry, TEXT("JoinButton"))) { return true; }
+			if (!Click(*Entry, TEXT("MainSearchButton"))) { return true; }
 			Step = 4; return false;
 		}
 		if (!Browser || Browser->Page == EPage::Searching) { return false; }

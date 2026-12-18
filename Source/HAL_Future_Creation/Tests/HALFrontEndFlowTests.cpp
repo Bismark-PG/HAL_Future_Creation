@@ -67,14 +67,61 @@ namespace
 			TArray<UUserWidget*> Widgets; UWidgetBlueprintLibrary::GetAllWidgetsOfClass(W,Widgets,UHALArcadeEntryWidget::StaticClass(),true);
 			auto* Entry=Widgets.IsEmpty()?nullptr:Cast<UHALArcadeEntryWidget>(Widgets[0]);
 			if (Entry && Step<4) { UE_LOG(LogTemp,Verbose,TEXT("GF5 UI step=%d attract=%d"),Step,Entry->IsAttractPage()); }
-			if (Step==9 && Entry)
+			if (Step==9 && Entry && !GI->IsTravelLoadingVisible() && Entry->HasUserFocusedDescendants(PC))
 			{ Test->TestFalse(TEXT("Return exposes recovery actions, not attract page"),Entry->IsAttractPage()); Test->TestFalse(TEXT("Return clears pending connection"),GI->IsConnecting()); Screenshot(TEXT("GF5_ReturnEntry.png")); Step=10; Next=Now+.6; return false; }
 			if (Step==0 && Entry)
-			{ if (!Test->TestTrue(TEXT("Native attract page without BP rewrite"),Entry->IsAttractPage())) { return true; } Screenshot(TEXT("GF5_Attract.png")); Step=1; Next=Now+.6; return false; }
+			{
+				Test->TestFalse(TEXT("Boot directly into main menu"), Entry->IsAttractPage());
+				auto* Host = Entry->GetWidgetFromName(TEXT("MainHostButton"));
+				auto* Quit = Entry->GetWidgetFromName(TEXT("MainQuitButton"));
+				if (!Test->TestTrue(TEXT("Host initially focused"), Host && Host->HasUserFocus(PC)) || !Test->TestNotNull(TEXT("Quit"), Quit)) { return true; }
+				Key(PC, EKeys::Up);
+				Test->TestTrue(TEXT("Up wraps to Quit"), Quit->HasUserFocus(PC));
+				Key(PC, EKeys::Down);
+				Test->TestTrue(TEXT("Down wraps to Host"), Host->HasUserFocus(PC));
+				Key(PC, EKeys::W);
+				Test->TestTrue(TEXT("W wraps to Quit"), Quit->HasUserFocus(PC));
+				Key(PC, EKeys::S);
+				Test->TestTrue(TEXT("S wraps to Host"), Host->HasUserFocus(PC));
+				Key(PC, EKeys::Escape);
+				const auto User = PC->GetLocalPlayer()->GetSlateUser();
+				const FKeyEvent Accept(EKeys::Enter, FModifierKeysState(), User->GetUserIndex(), false, 0, 0);
+				FSlateApplication::Get().ProcessKeyDownEvent(Accept);
+				Test->TestFalse(TEXT("Press alone does not host"), GI->IsConnecting());
+				Key(PC, EKeys::S);
+				FSlateApplication::Get().ProcessKeyUpEvent(Accept);
+				Test->TestFalse(TEXT("Focus change cancels held accept"), GI->IsConnecting());
+				Key(PC, EKeys::W);
+				Step=1; Next=Now+.6; return false;
+			}
 			if (Step==1 && Entry)
-			{ Key(PC,EKeys::Enter); Test->TestFalse(TEXT("Real Slate Enter opens connections"),Entry->IsAttractPage()); Screenshot(TEXT("GF5_Connections.png")); Step=2; Next=Now+.6; return false; }
+			{ Test->TestFalse(TEXT("Back stays on main menu"),Entry->IsAttractPage()); Screenshot(TEXT("GF5_Connections.png")); Step=2; Next=Now+.6; return false; }
 			if (Step==2 && Entry)
-			{ Key(PC,EKeys::Down); Key(PC,EKeys::Enter); Step=13; return false; }
+			{
+				Key(PC, EKeys::Down);
+				Key(PC, EKeys::Gamepad_DPad_Down);
+				auto* Direct = Entry->GetWidgetFromName(TEXT("MainDirectJoinButton"));
+				if (!Test->TestTrue(TEXT("D-pad reaches Direct"), Direct && Direct->HasUserFocus(PC))) { return true; }
+				Key(PC, EKeys::Gamepad_FaceButton_Bottom);
+				Step=14; Next=Now+.3; return false;
+			}
+			if (Step==14 && Entry)
+			{
+				if (!Test->TestTrue(TEXT("Direct opens address input"), FHALFrontEndTestAccess::Address(Entry, TEXT("")))) { return true; }
+				Key(PC, EKeys::Escape);
+				Test->TestTrue(TEXT("Manual restores Direct"), Entry->GetWidgetFromName(TEXT("MainDirectJoinButton"))->HasUserFocus(PC));
+				Key(PC, EKeys::Up);
+				Key(PC, EKeys::Enter);
+				Step=15; Next=Now+.3; return false;
+			}
+			if (Step==15 && Entry)
+			{
+				Key(PC, EKeys::Gamepad_FaceButton_Right);
+				auto* Search = Entry->GetWidgetFromName(TEXT("MainSearchButton"));
+				if (!Test->TestTrue(TEXT("Browser restores Search"), Search && Search->HasUserFocus(PC))) { return true; }
+				Key(PC, EKeys::Enter);
+				Step=13; return false;
+			}
 			if (Step==13 && Entry)
 			{
 				if (FHALFrontEndTestAccess::Empty(Entry)) { Key(PC,EKeys::Down); Key(PC,EKeys::Enter); }
