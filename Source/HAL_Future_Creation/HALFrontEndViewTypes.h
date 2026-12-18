@@ -14,10 +14,9 @@ USTRUCT(BlueprintType)
 struct HAL_FUTURE_CREATION_API FHALEntryView
 {
 	GENERATED_BODY()
-	UPROPERTY(BlueprintReadOnly, Category="UI") bool bAttract=true;
+	/** Still read by the saved entry graph until its Start branch is removed. */
+	UPROPERTY(BlueprintReadOnly, Category="UI") bool bAttract=false;
 	UPROPERTY(BlueprintReadOnly, Category="UI") bool bConnecting=false;
-	/** True when Entry opens directly on the connection menu (returning from a room/session), so BP can cut to MenuCam without flashing TitleCam. */
-	UPROPERTY(BlueprintReadOnly, Category="UI") bool bSkipAttractTransition=false;
 	UPROPERTY(BlueprintReadOnly, Category="UI") FText Message;
 	UPROPERTY(BlueprintReadOnly, Category="UI") FString LastHostAddress;
 };

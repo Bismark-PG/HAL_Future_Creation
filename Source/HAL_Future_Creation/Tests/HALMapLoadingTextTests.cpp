@@ -1153,7 +1153,7 @@ namespace
 				for (auto* Widget:Widgets)
 				{
 					if (Widget->GetGameInstance()!=GI) { continue; }
-					auto* Entry=CastChecked<UHALArcadeEntryWidget>(Widget); Entry->OpenConnections();
+					auto* Entry=CastChecked<UHALArcadeEntryWidget>(Widget);
 					bRequested=Entry->HostRoom();
 					if (!Test->TestTrue(TEXT("The saved main menu Create Room action is accepted"),bRequested)) { return true; }
 					return false;

@@ -82,7 +82,7 @@ bool UHALNetworkGameInstance::HostMatch()
 		return false;
 	}
 	SetConnectionMessage(TEXT("Opening Listen Server..."));
-	bConnecting=true; bHasPassedInitialAttract=true; BeginTravelPresentationWithClass(EntryToRoomLoadingClass,true);
+	bConnecting=true; BeginTravelPresentationWithClass(EntryToRoomLoadingClass,true);
 	// Allow the local feedback to be presented before the blocking map open.
 	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this,[this](float)
 	{ if (bConnecting) { GEngine->CancelPending(GetWorld()); UGameplayStatics::OpenLevel(this,FName(*MatchMapPath),true,TEXT("listen")); } return false; }),.1f);
@@ -131,7 +131,7 @@ bool UHALNetworkGameInstance::JoinFromRoomBrowser(const FHALLANRoom& Target, con
 	if (!EnsureLoadingPresentationReady()) { return false; }
 
 	SetConnectionMessage(FString::Printf(TEXT("Connecting to %s:%d..."), *Address.ToString(), Port));
-	LastHostAddress=Address.ToString(); bConnecting=true; bHasPassedInitialAttract=true;
+	LastHostAddress=Address.ToString(); bConnecting=true;
 	const float Timeout=GetFrontEndConfig()->ConnectionTimeoutSeconds;
 	const double Deadline=FPlatformTime::Seconds()+(FMath::IsFinite(Timeout)?FMath::Clamp(Timeout,5.f,120.f):30.f);
 	ConnectionTicker=FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this,[this,Deadline](float)
@@ -217,7 +217,7 @@ void UHALNetworkGameInstance::ShowPracticeRoom(APlayerController* PC)
 {
 	if (bReturningToEntry || bReturnToEntryLoadingPending || !GetWorld() || GetWorld()->bIsTearingDown || !PC || PC->IsActorBeingDestroyed() || !PC->IsLocalController() || !PC->GetLocalPlayer()) { return; }
 	if (!EnsureLoadingPresentationReady()) { return; }
-	bPracticeRoomActive = true; bHasPassedInitialAttract = true;
+	bPracticeRoomActive = true;
 	BrowserJoinAttempt.Reset();
 	if (const auto* State=PC->GetWorld()->GetGameState<AHALMatchGameState>(); State && State->GetRoom()->GetData().Phase==EHALRoomPhase::Open)
 	{ PracticeMapPath=UWorld::RemovePIEPrefix(PC->GetWorld()->GetOutermost()->GetName()); }
@@ -242,7 +242,7 @@ bool UHALNetworkGameInstance::RoomOwnsMatchHUD(const APlayerController* PC) cons
 void UHALNetworkGameInstance::ReturnToEntry(const FText& Reason)
 {
 	if (bReturningToEntry || !GetWorld()) { return; }
-	SetConnectionMessage(Reason.ToString()); bReturningToEntry = true; bReturnToEntryLoadingPending = false; bHasPassedInitialAttract = true;
+	SetConnectionMessage(Reason.ToString()); bReturningToEntry = true; bReturnToEntryLoadingPending = false;
 	ResetMatchResources();
 	const bool bHasReturnLoading = RoomToEntryLoadingClass && !RoomToEntryLoadingClass->HasAnyClassFlags(CLASS_Abstract|CLASS_Deprecated|CLASS_NewerVersionExists);
 	const bool bAlreadyShowingReturnLoading = bHasReturnLoading && TravelOverlay && TravelLoadingWidget && TravelLoadingWidget->GetClass() == RoomToEntryLoadingClass;

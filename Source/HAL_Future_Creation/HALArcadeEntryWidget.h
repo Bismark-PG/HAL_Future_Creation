@@ -23,7 +23,6 @@ public:
 	virtual FReply NativeOnPreviewKeyDown(const FGeometry& Geometry, const FKeyEvent& Event) override;
 	virtual FReply NativeOnMouseMove(const FGeometry& Geometry, const FPointerEvent& Event) override;
 	virtual void BackMenu() override;
-	bool IsAttractPage() const { return bAttract; }
 	UFUNCTION(BlueprintPure, Category="UI|Entry") FHALEntryView GetEntryView() const;
 	UFUNCTION(BlueprintCallable, Category="UI|Entry") void OpenConnections();
 	UFUNCTION(BlueprintCallable, Category="UI|Entry") bool HostRoom();
@@ -40,7 +39,7 @@ private:
 	bool MountRoomBrowser();
 	void PublishEntryView();
 	void RefreshEntry();
-	bool bAttract=false,bLastBusy=false,bSkipAttractTransition=true;
+	bool bLastBusy=false;
 	bool bHasPublishedView=false;
 	UPROPERTY(Transient) FHALEntryView PublishedView;
 	UPROPERTY(Transient) TObjectPtr<UHALLANRoomBrowserWidget> RoomBrowser;

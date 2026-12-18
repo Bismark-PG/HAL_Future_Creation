@@ -22,7 +22,7 @@
 
 FHALEntryView UHALArcadeEntryWidget::GetEntryView() const
 {
-	FHALEntryView View; View.bAttract=bAttract; View.bSkipAttractTransition=bSkipAttractTransition;
+	FHALEntryView View;
 	if (const auto* GI=GetGameInstance<UHALNetworkGameInstance>())
 	{ View.bConnecting=GI->IsConnecting(); View.Message=HALMenuFeedback::Connection(GI->GetConnectionMessage()); View.LastHostAddress=GI->GetLastHostAddress(); }
 	return View;
@@ -39,8 +39,6 @@ void UHALArcadeEntryWidget::PublishEntryView()
 }
 void UHALArcadeEntryWidget::OpenConnections()
 {
-	bAttract=false; bSkipAttractTransition=true;
-	if (auto* GI=GetGameInstance<UHALNetworkGameInstance>()) { GI->MarkInitialAttractPassed(); }
 	PublishEntryView(); FocusMenu();
 }
 bool UHALArcadeEntryWidget::HostRoom()
@@ -66,7 +64,7 @@ void UHALArcadeEntryWidget::RestoreRoomBrowser(const FHALLANJoinAttempt& Attempt
 bool UHALArcadeEntryWidget::MountRoomBrowser()
 {
 	const auto* GI = GetGameInstance<UHALNetworkGameInstance>();
-	if (bAttract || RoomBrowser || !GI || GI->IsConnecting() || !GetOwningPlayer()) { return false; }
+	if (RoomBrowser || !GI || GI->IsConnecting() || !GetOwningPlayer()) { return false; }
 	RoomBrowser = CreateWidget<UHALLANRoomBrowserWidget>(GetOwningPlayer(), UHALLANRoomBrowserWidget::StaticClass());
 	if (!RoomBrowser) { return false; }
 	UpdateMainMenu();
@@ -103,7 +101,6 @@ void UHALArcadeEntryWidget::RefreshEntry()
 }
 void UHALArcadeEntryWidget::NativeConstruct()
 {
-	if (auto* GI=GetGameInstance<UHALNetworkGameInstance>()) { GI->MarkInitialAttractPassed(); }
 	Super::NativeConstruct();
 	SetupMainMenu();
 	PublishEntryView();
@@ -180,18 +177,6 @@ void UHALArcadeEntryWidget::SetupMainMenu()
 void UHALArcadeEntryWidget::UpdateMainMenu()
 {
 	if (Rows.IsEmpty()) { return; }
-	// ReceiveEntryView still drives the camera, connection message and cancel panel.
-	// RoomStatusText lives in the old panel, so only retire its siblings.
-	if (auto* Title = GetWidgetFromName(TEXT("TitlePanel"))) { Title->SetVisibility(ESlateVisibility::Collapsed); }
-	if (auto* Legacy = Cast<UPanelWidget>(GetWidgetFromName(TEXT("MainMenuPanel"))))
-	{
-		for (UWidget* Child : Legacy->GetAllChildren())
-		{
-			if (Child->GetFName() != TEXT("RoomStatusText")) { Child->SetVisibility(ESlateVisibility::Collapsed); }
-		}
-		Legacy->SetVisibility(PublishedView.Message.IsEmpty() || PublishedView.bConnecting
-			? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
-	}
 	bMenuEnabled = !RoomBrowser && !PublishedView.bConnecting && !bInactive;
 	MenuButtonColumn->SetIsEnabled(bMenuEnabled);
 	if (auto* Content = GetWidgetFromName(TEXT("MainMenuContent")))
@@ -370,8 +355,7 @@ TSharedRef<SWidget> UHALArcadeEntryWidget::RebuildWidget()
 	const auto* Config=GI?GI->GetFrontEndConfig():GetDefault<UHALFrontEndConfig>();
 	BackgroundBrush.SetResourceObject(Config->Background); LogoBrush.SetResourceObject(Config->Logo);
 	const auto Busy=[this]{ const auto* N=GetGameInstance<UHALNetworkGameInstance>(); return N && N->IsConnecting(); };
-	const auto ConnectionVisibility=[this]{ return !bAttract?EVisibility::Visible:EVisibility::Collapsed; };
-	const auto IdleVisibility=[this,Busy]{ return !bAttract && !Busy()?EVisibility::Visible:EVisibility::Collapsed; };
+	const auto IdleVisibility=[Busy]{ return !Busy()?EVisibility::Visible:EVisibility::Collapsed; };
 	auto HostAction=FSimpleDelegate::CreateWeakLambda(this,[this]{ HostRoom(); });
 	auto Host=HALArcade::Button(TEXT("CREATE ROOM"),HostAction); Host->SetVisibility(TAttribute<EVisibility>::CreateLambda(IdleVisibility)); RegisterMenuControl(Host,HostAction);
 	auto JoinAction=FSimpleDelegate::CreateWeakLambda(this,[this]{ SearchLocalRooms(); });
@@ -382,7 +366,7 @@ TSharedRef<SWidget> UHALArcadeEntryWidget::RebuildWidget()
 	auto Quit=HALArcade::Button(TEXT("QUIT"),QuitAction); Quit->SetVisibility(TAttribute<EVisibility>::CreateLambda(IdleVisibility)); RegisterMenuControl(Quit,QuitAction);
 	auto CancelAction=FSimpleDelegate::CreateUObject(this,&ThisClass::CancelConnection);
 	auto Cancel=HALArcade::Button(TEXT("CANCEL CONNECTION"),CancelAction);
-	Cancel->SetVisibility(TAttribute<EVisibility>::CreateLambda([this,Busy]{ return !bAttract && Busy()?EVisibility::Visible:EVisibility::Collapsed; })); RegisterMenuControl(Cancel,CancelAction);
+	Cancel->SetVisibility(TAttribute<EVisibility>::CreateLambda([Busy]{ return Busy()?EVisibility::Visible:EVisibility::Collapsed; })); RegisterMenuControl(Cancel,CancelAction);
 	return SNew(SOverlay)
 		+SOverlay::Slot()[SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(HALArcade::Ink())]
 		+SOverlay::Slot()[SNew(SImage).Image(&BackgroundBrush).ColorAndOpacity(FLinearColor(1,1,1,.18f)).Visibility(Config->Background?EVisibility::HitTestInvisible:EVisibility::Collapsed)]
@@ -406,7 +390,7 @@ TSharedRef<SWidget> UHALArcadeEntryWidget::RebuildWidget()
 		+SVerticalBox::Slot().AutoHeight().Padding(0,8)[Manual]
 		+SVerticalBox::Slot().AutoHeight().Padding(0,8)[Quit]
 		+SVerticalBox::Slot().AutoHeight().Padding(0,8)[Cancel]
-		+SVerticalBox::Slot().AutoHeight().Padding(0,20)[SNew(STextBlock).Visibility_Lambda(ConnectionVisibility).Text_Lambda([this]{ const auto* N=GetGameInstance<UHALNetworkGameInstance>(); return HALMenuFeedback::Connection(N?N->GetConnectionMessage():FText()); }).AutoWrapText(true).ColorAndOpacity(HALArcade::Muted()).Font(FCoreStyle::GetDefaultFontStyle("Regular",16))]
+		+SVerticalBox::Slot().AutoHeight().Padding(0,20)[SNew(STextBlock).Text_Lambda([this]{ const auto* N=GetGameInstance<UHALNetworkGameInstance>(); return HALMenuFeedback::Connection(N?N->GetConnectionMessage():FText()); }).AutoWrapText(true).ColorAndOpacity(HALArcade::Muted()).Font(FCoreStyle::GetDefaultFontStyle("Regular",16))]
 		+SVerticalBox::Slot().FillHeight(1)
 		+SVerticalBox::Slot().AutoHeight()[HALArcade::Text(TEXT("D-PAD / ARROWS : MOVE\nA / ENTER : SELECT   B / ESC : BACK"),12,HALArcade::Muted())]]]]]];
 }

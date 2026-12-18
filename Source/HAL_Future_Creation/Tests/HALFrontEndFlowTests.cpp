@@ -66,13 +66,12 @@ namespace
 			if (!PC || !PC->GetLocalPlayer()) { return false; }
 			TArray<UUserWidget*> Widgets; UWidgetBlueprintLibrary::GetAllWidgetsOfClass(W,Widgets,UHALArcadeEntryWidget::StaticClass(),true);
 			auto* Entry=Widgets.IsEmpty()?nullptr:Cast<UHALArcadeEntryWidget>(Widgets[0]);
-			if (Entry && Step<4) { UE_LOG(LogTemp,Verbose,TEXT("GF5 UI step=%d attract=%d"),Step,Entry->IsAttractPage()); }
+			auto* Host = Entry ? Entry->GetWidgetFromName(TEXT("MainHostButton")) : nullptr;
 			if (Step==9 && Entry && !GI->IsTravelLoadingVisible() && Entry->HasUserFocusedDescendants(PC))
-			{ Test->TestFalse(TEXT("Return exposes recovery actions, not attract page"),Entry->IsAttractPage()); Test->TestFalse(TEXT("Return clears pending connection"),GI->IsConnecting()); Screenshot(TEXT("GF5_ReturnEntry.png")); Step=10; Next=Now+.6; return false; }
+			{ Test->TestTrue(TEXT("Return focuses Create Room"),Host && Host->HasUserFocus(PC)); Test->TestFalse(TEXT("Return clears pending connection"),GI->IsConnecting()); Screenshot(TEXT("GF5_ReturnEntry.png")); Step=10; Next=Now+.6; return false; }
 			if (Step==0 && Entry)
 			{
-				Test->TestFalse(TEXT("Boot directly into main menu"), Entry->IsAttractPage());
-				auto* Host = Entry->GetWidgetFromName(TEXT("MainHostButton"));
+				Test->TestTrue(TEXT("Boot directly into main menu"), Host && Host->IsVisible() && Host->GetIsEnabled());
 				auto* Quit = Entry->GetWidgetFromName(TEXT("MainQuitButton"));
 				if (!Test->TestTrue(TEXT("Host initially focused"), Host && Host->HasUserFocus(PC)) || !Test->TestNotNull(TEXT("Quit"), Quit)) { return true; }
 				Key(PC, EKeys::Up);
@@ -95,7 +94,7 @@ namespace
 				Step=1; Next=Now+.6; return false;
 			}
 			if (Step==1 && Entry)
-			{ Test->TestFalse(TEXT("Back stays on main menu"),Entry->IsAttractPage()); Screenshot(TEXT("GF5_Connections.png")); Step=2; Next=Now+.6; return false; }
+			{ Test->TestTrue(TEXT("Back stays on main menu"),Host && Host->HasUserFocus(PC)); Screenshot(TEXT("GF5_Connections.png")); Step=2; Next=Now+.6; return false; }
 			if (Step==2 && Entry)
 			{
 				Key(PC, EKeys::Down);

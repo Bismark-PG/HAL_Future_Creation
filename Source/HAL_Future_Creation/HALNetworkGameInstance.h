@@ -57,8 +57,6 @@ public:
 	FText GetConnectionMessage() const { return ConnectionMessage; }
 	const UHALFrontEndConfig* GetFrontEndConfig() const;
 	bool IsConnecting() const { return bConnecting; }
-	bool HasPassedInitialAttract() const { return bHasPassedInitialAttract; }
-	void MarkInitialAttractPassed() { bHasPassedInitialAttract = true; }
 	const FString& GetLastHostAddress() const { return LastHostAddress; }
 	void CancelConnection();
 	void BeginTravelPresentation(bool bMatchTravel=false);
@@ -175,7 +173,7 @@ private:
 	UPROPERTY(Transient) TArray<TObjectPtr<UObject>> MatchResourceAssets;
 	UPROPERTY(Transient) TArray<TObjectPtr<UObject>> MatchResourceQueue;
 	UPROPERTY(Transient) TArray<TObjectPtr<class UTexture2D>> MatchResidentTextures;
-	bool bPracticeRoomActive = false, bReturningToEntry = false, bReturnToEntryLoadingPending = false, bHasPassedInitialAttract = false;
+	bool bPracticeRoomActive = false, bReturningToEntry = false, bReturnToEntryLoadingPending = false;
 	bool bConnecting=false;
 	TSharedPtr<FHALLANJoinAttempt> BrowserJoinAttempt;
 	FString LastHostAddress=TEXT("127.0.0.1");

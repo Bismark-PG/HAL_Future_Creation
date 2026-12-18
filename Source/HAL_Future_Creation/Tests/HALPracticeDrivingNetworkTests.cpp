@@ -57,7 +57,6 @@ namespace
 			{
 				auto* Entry = LocalScreen<UHALArcadeEntryWidget>(World);
 				if (!Entry) { return false; }
-				Entry->OpenConnections();
 				if (!Test.TestTrue(TEXT("Entry accepted the address or host action"),bClient ? Entry->JoinRoom(TEXT("127.0.0.1")) : Entry->HostRoom())) { return true; }
 				Step=EStep::Select; return false;
 			}

@@ -115,7 +115,8 @@ public:
 		}
 		if (Step == 1)
 		{
-			if (!Test.TestFalse(TEXT("Direct main menu entry"), Entry->IsAttractPage())) { return true; }
+			const auto* Host = Entry->GetWidgetFromName(TEXT("MainHostButton"));
+			if (!Test.TestTrue(TEXT("Direct main menu entry"), Host && Host->HasUserFocus(Entry->GetOwningPlayer()))) { return true; }
 			if (Role != TEXT("Host"))
 			{
 				if (!Click(*Entry, TEXT("MainDirectJoinButton"))) { return true; }
@@ -179,7 +180,8 @@ public:
 		if (Step == 7)
 		{
 			if (!Test.TestTrue(TEXT("Failed network travel restores the selection page"), Browser->Page == EPage::Results)) { return true; }
-			if (!Test.TestFalse(TEXT("No automatic retry"), GI->IsConnecting()) || !Test.TestFalse(TEXT("Attract page is closed"), Entry->IsAttractPage())) { return true; }
+			const auto* Column = Entry->GetWidgetFromName(TEXT("MenuButtonColumn"));
+			if (!Test.TestFalse(TEXT("No automatic retry"), GI->IsConnecting()) || !Test.TestTrue(TEXT("Restored browser blocks main menu"), Column && !Column->GetIsEnabled())) { return true; }
 			Step = 11; Next = Now + .35; return false;
 		}
 		if (Step == 11)
