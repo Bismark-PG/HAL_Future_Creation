@@ -71,7 +71,8 @@ Pause 可以继承自定义 Room WBP，也可以直接继承 `HALPracticeRoomWid
 |---|---|---|---|
 | 街机待机页 | 看标题／宣传，开始操作 | Entry；`bAttract=true` | 开始按钮调用 `Open Connections` |
 | 创建／加入页 | 创建房间、搜索局域网或输入 IPv4 加入 | Entry；`bAttract=false` | 列表显示主机名、IPv4、游戏端口和人数。玩家确认某一行后才连接，只有一间也需要确认 |
-| 连接中／连接失败 | 等待结果、取消或重试 | Entry；`bConnecting` 与 `Message` | 连接中禁用重复请求，显示取消；失败后保留可重试入口，无独立 Error Screen 配置槽 |
+| 连接中／加入失败 | 等待结果、取消或重试 | Entry 的 `ConnectingPanel` 与房间浏览器 | 连接中显示取消；加入失败时由房间浏览器说明原因，保留重试入口 |
+| 主菜单异常提示 | 了解建房失败、房主关房、意外断线或加载失败的原因 | Entry 的 `RoomStatusText` | 保持独立于连接面板，默认隐藏。加载画面结束后显示日语提示，时长由 `Main Menu → Feedback → Room Status Seconds` 控制，默认 4 秒。主动退出或取消时不提示 |
 | 房间与选车页 | 查看四席位、选择车型、确认进入练习 | Room；通常 `Phase=Open` 且 `LocalPhase=Selecting`；`PreparingAvatar` 显示车辆准备中 | 车型卡片、静态预览、确认、状态文字；按 `bCan…` 启用按钮 |
 | 练习 HUD／等待 Host | 已确认者驾驶练习，等待开赛 | Room；`Phase=Open`、`LocalPhase=Ready`，驾驶时 `bMenuVisible=false` | 本人编号／颜色、房间人数、操作提示；练习不扣血；Host 在菜单中满足条件后开始 |
 | 本地菜单 | 继续、练习时取消确认换车、Host 开始或离房 | Pause（已配置时）或 Room；`bMenuVisible=true` 且阶段允许 | 各按钮跟随能力字段；比赛继续计时，不做本地 Set Game Paused |

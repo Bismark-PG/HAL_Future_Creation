@@ -39,6 +39,14 @@ private:
 	bool MountRoomBrowser();
 	void PublishEntryView();
 	void RefreshEntry();
+	void SetupRoomStatus();
+	void HideRoomStatus();
+	// Owned by the current designer tree, like the row controls below.
+	UTextBlock* StatusLabel = nullptr;
+	double RoomStatusUntil = 0.;
+	/** Visible duration after the loading overlay has cleared, in seconds. */
+	UPROPERTY(EditDefaultsOnly, Category="Main Menu|Feedback", meta=(Units="s",ClampMin="0.5",ClampMax="15"))
+	float RoomStatusSeconds = 4.f;
 	bool bLastBusy=false;
 	bool bHasPublishedView=false;
 	UPROPERTY(Transient) FHALEntryView PublishedView;

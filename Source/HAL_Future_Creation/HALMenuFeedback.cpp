@@ -1,4 +1,24 @@
 #include "HALMenuFeedback.h"
+
+FText HALMenuFeedback::RoomStatus(EHALRoomNotice Notice)
+{
+	switch (Notice)
+	{
+	case EHALRoomNotice::HostClosed:
+		return NSLOCTEXT("HALRoomNotice", "HostClosed", "ホストがルームを閉じました。");
+	case EHALRoomNotice::Disconnected:
+		return NSLOCTEXT("HALRoomNotice", "Disconnected", "ルームとの接続が切れました。");
+	case EHALRoomNotice::CreateFailed:
+		return NSLOCTEXT("HALRoomNotice", "CreateFailed", "ルームを作成できませんでした。");
+	case EHALRoomNotice::Preparing:
+		return NSLOCTEXT("HALRoomNotice", "Preparing", "準備中です。少し待ってからお試しください。");
+	case EHALRoomNotice::LoadFailed:
+		return NSLOCTEXT("HALRoomNotice", "LoadFailed", "読み込みに失敗しました。もう一度お試しください。");
+	default:
+		return FText::GetEmpty();
+	}
+}
+
 FText HALMenuFeedback::Connection(const FText& Detail)
 {
 	const FString S=Detail.ToString();

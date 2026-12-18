@@ -369,14 +369,18 @@ void AHALPlayerController::ClientRoomSelectionView_Implementation(FVector Locati
 }
 void AHALPlayerController::ClientReturnToMainMenuWithTextReason_Implementation(const FText& Reason)
 {
-	if (auto* GI = GetGameInstance<UHALNetworkGameInstance>()) { GI->ReturnToEntry(Reason); }
+	if (auto* GI = GetGameInstance<UHALNetworkGameInstance>())
+	{
+		const bool bHostClosed = Reason.ToString() == HALMenuFeedback::HostClosedReason;
+		GI->ReturnToEntry(Reason, bHostClosed ? EHALRoomNotice::HostClosed : EHALRoomNotice::Disconnected);
+	}
 	else { Super::ClientReturnToMainMenuWithTextReason_Implementation(Reason); }
 }
 void AHALPlayerController::LeaveRoom()
 {
 	if (!IsLocalController()) { return; }
 	if (auto* Mode = GetWorld()->GetAuthGameMode<AHALPracticeRoomGameMode>()) { Mode->ReturnRoomToEntry(this); }
-	else if (auto* GI = GetGameInstance<UHALNetworkGameInstance>()) { GI->ReturnToEntry(FText::FromString(TEXT("Left the room."))); }
+	else if (auto* GI = GetGameInstance<UHALNetworkGameInstance>()) { GI->ReturnToEntry(FText::FromString(TEXT("Left the room.")), EHALRoomNotice::None); }
 }
 void AHALPlayerController::HALRoomStatus()
 {

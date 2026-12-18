@@ -4,9 +4,11 @@
 
 #include "CoreMinimal.h"
 #include "Engine/GameInstance.h"
+#include "HALMenuFeedback.h"
 #include "HALRoundTravelTypes.h"
 #include "HALTravelLoadingWidget.h"
 #include "Containers/Ticker.h"
+#include <utility>
 #include "HALNetworkGameInstance.generated.h"
 
 class UHALNetworkMenuWidget;
@@ -76,7 +78,9 @@ public:
 	void ShowPracticeRoom(APlayerController* LocalController);
 	/** True only after the visible Room/Pause has registered its own match screen. */
 	bool RoomOwnsMatchHUD(const APlayerController* LocalController) const;
-	void ReturnToEntry(const FText& Reason);
+	void ReturnToEntry(const FText& Reason, EHALRoomNotice Notice = EHALRoomNotice::LoadFailed);
+	/** Consume only after the return overlay has cleared. Normal refreshes must not replay a notice. */
+	EHALRoomNotice TakeRoomNotice() { return std::exchange(PendingRoomNotice, EHALRoomNotice::None); }
 	void BeginReturnToEntryPresentation();
 	void BeginReturnToPracticePresentation();
 	void ShowLocalPracticeTransition();
@@ -175,6 +179,7 @@ private:
 	UPROPERTY(Transient) TArray<TObjectPtr<class UTexture2D>> MatchResidentTextures;
 	bool bPracticeRoomActive = false, bReturningToEntry = false, bReturnToEntryLoadingPending = false;
 	bool bConnecting=false;
+	EHALRoomNotice PendingRoomNotice = EHALRoomNotice::None;
 	TSharedPtr<FHALLANJoinAttempt> BrowserJoinAttempt;
 	FString LastHostAddress=TEXT("127.0.0.1");
 	FString PracticeMapPath;

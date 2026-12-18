@@ -75,12 +75,18 @@ void UHALNetworkGameInstance::LoadComplete(const float LoadTime, const FString& 
 bool UHALNetworkGameInstance::HostMatch()
 {
 	if (bConnecting || bReturningToEntry || bPracticeRoomActive) { return false; }
-	if (!EnsureLoadingPresentationReady()) { return false; }
+	if (!EnsureLoadingPresentationReady())
+	{
+		PendingRoomNotice = bLoadingPresentationFailed ? EHALRoomNotice::LoadFailed : EHALRoomNotice::Preparing;
+		return false;
+	}
 	if (!GetWorld() || MatchMapPath.IsEmpty() || !FPackageName::DoesPackageExist(MatchMapPath))
 	{
+		PendingRoomNotice = EHALRoomNotice::CreateFailed;
 		SetConnectionMessage(TEXT("Match map is not configured."));
 		return false;
 	}
+	PendingRoomNotice = EHALRoomNotice::None;
 	SetConnectionMessage(TEXT("Opening Listen Server..."));
 	bConnecting=true; BeginTravelPresentationWithClass(EntryToRoomLoadingClass,true);
 	// Allow the local feedback to be presented before the blocking map open.
@@ -130,6 +136,7 @@ bool UHALNetworkGameInstance::JoinFromRoomBrowser(const FHALLANRoom& Target, con
 	}
 	if (!EnsureLoadingPresentationReady()) { return false; }
 
+	PendingRoomNotice = EHALRoomNotice::None;
 	SetConnectionMessage(FString::Printf(TEXT("Connecting to %s:%d..."), *Address.ToString(), Port));
 	LastHostAddress=Address.ToString(); bConnecting=true;
 	const float Timeout=GetFrontEndConfig()->ConnectionTimeoutSeconds;
@@ -239,9 +246,11 @@ bool UHALNetworkGameInstance::RoomOwnsMatchHUD(const APlayerController* PC) cons
 	const auto* Screen=Cast<UHALPracticeRoomWidget>(VisibleWidget);
 	return PC && Screen && Screen->GetWorld()==PC->GetWorld() && Screen->GetOwningPlayer()==PC && Screen->ManagesMatchHUD();
 }
-void UHALNetworkGameInstance::ReturnToEntry(const FText& Reason)
+void UHALNetworkGameInstance::ReturnToEntry(const FText& Reason, EHALRoomNotice Notice)
 {
 	if (bReturningToEntry || !GetWorld()) { return; }
+	// A failed join restores the browser with its own message and retry action.
+	PendingRoomNotice = (BrowserJoinAttempt || Reason.IsEmpty()) ? EHALRoomNotice::None : Notice;
 	SetConnectionMessage(Reason.ToString()); bReturningToEntry = true; bReturnToEntryLoadingPending = false;
 	ResetMatchResources();
 	const bool bHasReturnLoading = RoomToEntryLoadingClass && !RoomToEntryLoadingClass->HasAnyClassFlags(CLASS_Abstract|CLASS_Deprecated|CLASS_NewerVersionExists);
@@ -264,6 +273,9 @@ bool UHALNetworkGameInstance::TakeRoundTravel(const FString& Map, FHALRoundTrave
 }
 void UHALNetworkGameInstance::OpenEntryAfterDisconnect()
 {
+	// On network loss the engine may already have opened the entry map with ?closed.
+	// LoadComplete clears this flag. Reopening would discard the restored menu and its feedback.
+	if (!bReturningToEntry) { return; }
 	// A cancelled Join can still have a PendingNetGame. A local LoadMap must not inherit it as client state.
 	if (GEngine && GetWorld()) { GEngine->CancelPending(GetWorld()); }
 	if (!EntryMapPath.IsEmpty()) { UGameplayStatics::OpenLevel(this,FName(*EntryMapPath),true); }
@@ -297,8 +309,11 @@ void UHALNetworkGameInstance::OnNetworkFailure(UWorld* World, UNetDriver*, const
 	}
 	const FString Reason = !ErrorString.IsEmpty() ? ErrorString
 		: FString::Printf(TEXT("Network connection failed (%s)."), ENetworkFailure::ToString(FailureType));
-	SetConnectionMessage(Reason);
-	if (bPracticeRoomActive || bConnecting) { ReturnToEntry(FText::FromString(Reason)); }
+	if (bPracticeRoomActive || bConnecting)
+	{
+		ReturnToEntry(FText::FromString(Reason), bConnecting ? EHALRoomNotice::CreateFailed : EHALRoomNotice::Disconnected);
+	}
+	else { SetConnectionMessage(Reason); }
 }
 
 void UHALNetworkGameInstance::OnTravelFailure(UWorld* World, const ETravelFailure::Type FailureType, const FString& ErrorString)
@@ -310,6 +325,9 @@ void UHALNetworkGameInstance::OnTravelFailure(UWorld* World, const ETravelFailur
 	}
 	const FString Reason = !ErrorString.IsEmpty() ? ErrorString
 		: FString::Printf(TEXT("Could not open the destination (%s)."), ETravelFailure::ToString(FailureType));
-	SetConnectionMessage(Reason);
-	if (bPracticeRoomActive || bConnecting) { ReturnToEntry(FText::FromString(Reason)); }
+	if (bPracticeRoomActive || bConnecting)
+	{
+		ReturnToEntry(FText::FromString(Reason), bConnecting ? EHALRoomNotice::CreateFailed : EHALRoomNotice::LoadFailed);
+	}
+	else { SetConnectionMessage(Reason); }
 }

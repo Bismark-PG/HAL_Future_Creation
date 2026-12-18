@@ -237,7 +237,7 @@ void AHALPracticeRoomGameMode::ReturnRoomToEntry(AHALPlayerController* Host)
 	bReturningToEntry = true;
 	if (auto* GI = GetGameInstance<UHALNetworkGameInstance>()) { GI->BeginReturnToEntryPresentation(); }
 	S->GetRoom()->CloseForReturn();
-	const FText Reason = FText::FromString(TEXT("Host closed the room."));
+	const FText Reason = FText::FromString(HALMenuFeedback::HostClosedReason);
 	for (auto It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
 	{
 		auto* PC = Cast<AHALPlayerController>(It->Get());
@@ -246,7 +246,7 @@ void AHALPracticeRoomGameMode::ReturnRoomToEntry(AHALPlayerController* Host)
 	FTimerHandle ExitTimer;
 	GetWorldTimerManager().SetTimer(ExitTimer,FTimerDelegate::CreateWeakLambda(this,[this,Reason]
 	{
-		if (auto* GI = GetGameInstance<UHALNetworkGameInstance>()) { GI->ReturnToEntry(Reason); }
+		if (auto* GI = GetGameInstance<UHALNetworkGameInstance>()) { GI->ReturnToEntry(Reason, EHALRoomNotice::None); }
 	}),.5f,false);
 }
 void AHALPracticeRoomGameMode::Logout(AController* Exiting)

@@ -5,6 +5,7 @@
 #include "HALNetworkGameInstance.h"
 #include "HALMenuFeedback.h"
 #include "Components/Button.h"
+#include "Components/CanvasPanelSlot.h"
 #include "Components/Image.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
@@ -33,8 +34,58 @@ void UHALArcadeEntryWidget::PublishEntryView()
 	const bool bViewChanged=!bHasPublishedView || !FHALEntryView::StaticStruct()->CompareScriptStruct(&View,&PublishedView,0);
 	if (bViewChanged)
 	{
+		// The designer also writes View.Message to the idle label. Preserve a visible
+		// Japanese notice across unrelated updates without extending its deadline.
+		const FText ActiveNotice = StatusLabel && RoomStatusUntil > 0. ? StatusLabel->GetText() : FText::GetEmpty();
 		PublishedView=View; bHasPublishedView=true; ReceiveEntryView(View);
 		UpdateMainMenu();
+		if (View.bConnecting) { HideRoomStatus(); }
+		else if (!ActiveNotice.IsEmpty()) { StatusLabel->SetText(ActiveNotice); }
+	}
+
+	// Repeated failures may have identical views.
+	auto* GI = GetGameInstance<UHALNetworkGameInstance>();
+	if (!StatusLabel || !GI || RoomBrowser || View.bConnecting || GI->IsTravelLoadingVisible()) { return; }
+	const EHALRoomNotice Notice = GI->TakeRoomNotice();
+	if (Notice != EHALRoomNotice::None)
+	{
+		StatusLabel->SetText(HALMenuFeedback::RoomStatus(Notice));
+		StatusLabel->SetRenderOpacity(1.f);
+		StatusLabel->SetVisibility(ESlateVisibility::HitTestInvisible);
+		// The first world delta may include map load time. Measure screen time independently.
+		RoomStatusUntil = FPlatformTime::Seconds() + RoomStatusSeconds;
+	}
+	else if (RoomStatusUntil > 0. && FPlatformTime::Seconds() >= RoomStatusUntil) { HideRoomStatus(); }
+}
+
+void UHALArcadeEntryWidget::SetupRoomStatus()
+{
+	StatusLabel = Cast<UTextBlock>(GetWidgetFromName(TEXT("RoomStatusText")));
+	if (!StatusLabel) { return; }
+	HideRoomStatus();
+	// Reuse the menu's Japanese typeface and keep the message clear of the buttons.
+	FSlateFontInfo Font = Rows.IsEmpty() ? StatusLabel->GetFont() : Rows[0].Text->GetFont();
+	Font.Size = 24;
+	Font.OutlineSettings.OutlineSize = 3;
+	Font.OutlineSettings.OutlineColor = HALArcade::Ink();
+	StatusLabel->SetFont(Font);
+	StatusLabel->SetColorAndOpacity(FLinearColor::White);
+	if (auto* CanvasSlot = Cast<UCanvasPanelSlot>(StatusLabel->Slot))
+	{
+		CanvasSlot->SetAnchors(FAnchors(.26f, .095f));
+		CanvasSlot->SetAlignment(FVector2D(.5f, .5f));
+		CanvasSlot->SetOffsets(FMargin(0.f));
+		CanvasSlot->SetAutoSize(true);
+	}
+}
+
+void UHALArcadeEntryWidget::HideRoomStatus()
+{
+	RoomStatusUntil = 0.;
+	if (StatusLabel)
+	{
+		StatusLabel->SetVisibility(ESlateVisibility::Collapsed);
+		StatusLabel->SetRenderOpacity(0.f);
 	}
 }
 void UHALArcadeEntryWidget::OpenConnections()
@@ -63,10 +114,12 @@ void UHALArcadeEntryWidget::RestoreRoomBrowser(const FHALLANJoinAttempt& Attempt
 }
 bool UHALArcadeEntryWidget::MountRoomBrowser()
 {
-	const auto* GI = GetGameInstance<UHALNetworkGameInstance>();
+	auto* GI = GetGameInstance<UHALNetworkGameInstance>();
 	if (RoomBrowser || !GI || GI->IsConnecting() || !GetOwningPlayer()) { return false; }
 	RoomBrowser = CreateWidget<UHALLANRoomBrowserWidget>(GetOwningPlayer(), UHALLANRoomBrowserWidget::StaticClass());
 	if (!RoomBrowser) { return false; }
+	GI->TakeRoomNotice();
+	HideRoomStatus();
 	UpdateMainMenu();
 	RoomBrowser->Open(*this);
 	return true;
@@ -104,10 +157,14 @@ void UHALArcadeEntryWidget::NativeConstruct()
 	Super::NativeConstruct();
 	SetupMainMenu();
 	PublishEntryView();
+	// The first normal refresh, after construction, can now consume any pending notice.
+	SetupRoomStatus();
 	GetWorld()->GetTimerManager().SetTimer(RefreshTimer,this,&ThisClass::RefreshEntry,.1f,true);
 }
 void UHALArcadeEntryWidget::NativeDestruct()
 {
+	HideRoomStatus();
+	StatusLabel = nullptr;
 	if (FSlateApplication::IsInitialized()) { FSlateApplication::Get().OnApplicationActivationStateChanged().RemoveAll(this); }
 	for (FRow& Row : Rows)
 	{
