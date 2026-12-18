@@ -268,6 +268,59 @@ bool FHALGuidedFlightPresentationTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALBallFlightExpiryTest,"HAL.FutureCreation.Ball.FlightExpiryAndRecovery",
+	EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FHALBallFlightExpiryTest::RunTest(const FString&)
+{
+	const auto Options = UWorld::InitializationValues().CreatePhysicsScene(true).CreateNavigation(false)
+		.CreateAISystem(false).CreateFXSystem(false).ShouldSimulatePhysics(false);
+	auto* W = UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Options);
+	GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(W);
+	W->SetGameState(W->SpawnActor<AGameStateBase>());
+	auto* Ball = W->SpawnActor<ABasicBallActor>();
+	Ball->DispatchBeginPlay();
+	Ball->SetRole(ROLE_SimulatedProxy);
+	auto* View = Ball->GetBallPresentation();
+	FHALBallPresentationConfig Config;
+	View->Configure(Config);
+	W->TimeSeconds = 8.;
+	View->PrioritizeTransition(8.);
+	TestTrue(TEXT("Final state stays prioritized after the shot"), View->HasMotionPriority(8.1));
+	TestFalse(TEXT("A settled ball returns to normal priority"), View->HasMotionPriority(8. + Config.PriorityTailSeconds + .01));
+	auto Step = [&]() { FHALBallPresentationTestAccess::Tick(View, .016f); };
+	// The turn notification precedes the actor state. Never move the simulated body in this case.
+	FHALBallFlightSample Sample;
+	Sample.StateSequence = 1; Sample.Segment = 21; Sample.ServerSeconds = 7.85;
+	Sample.Position = FVector(0, 0, 400); Sample.Velocity = FVector(1000, 0, 0);
+	Ball->SetActorLocation(FVector(145, 0, 389), false, nullptr, ETeleportType::TeleportPhysics);
+	View->ReceiveFlight(Sample); Step();
+	TestEqual(TEXT("An in-budget sample projects immediately"), View->GetVisualMode(), EHALBallVisualMode::Flight);
+	const double Before = View->GetDisplayedRootPose().GetLocation().X;
+	Ball->SetActorLocation(FVector(160, 0, 389), false, nullptr, ETeleportType::TeleportPhysics);
+	FHALBallPresentationTestAccess::AgeFlightReceipt(*View, .075);
+	Step();
+	TestEqual(TEXT("150 ms transit plus 75 ms display time exhausts a 200 ms projection"), View->GetVisualMode(), EHALBallVisualMode::FlightHandoff);
+	TestTrue(TEXT("The first handoff frame follows a moving root"), View->GetDisplayedRootPose().GetLocation().X > Before);
+	for (int32 I=0; I<10; ++I) { Step(); }
+	W->TimeSeconds = 8.5;
+	Sample.ServerSeconds = 8.164;
+	Sample.Position.X = -200;
+	View->ReceiveFlight(Sample); Step();
+	TestEqual(TEXT("A later timestamp from a retired flight cannot rewind physics"), View->GetVisualMode(), EHALBallVisualMode::Physics);
+	TestTrue(TEXT("The stale sample leaves the visible ball on the root"), View->GetDisplayedRootPose().GetLocation().Equals(Ball->GetActorLocation(), .1));
+	Sample.ServerSeconds = 8.48; Sample.Position.X = 240;
+	View->ReceiveFlight(Sample); Step();
+	TestEqual(TEXT("A fresh point can recover the same segment after a gap"), View->GetVisualMode(), EHALBallVisualMode::Flight);
+	const double Recovered = View->GetDisplayedRootPose().GetLocation().X;
+	TestTrue(TEXT("Recovery closes the gap without a full-frame snap"), Recovered > 160. && Recovered < 200.);
+	Sample.Segment++; Sample.ServerSeconds = 8.49; Sample.Position.X = 250; Sample.Velocity.X = -1000;
+	View->ReceiveFlight(Sample); Step();
+	TestTrue(TEXT("A new authoritative bounce changes direction immediately"), View->GetDisplayedVelocity().X < 0. && View->GetDisplayedRootPose().GetLocation().X > 210.);
+	TestTrue(TEXT("An unconfirmed proxy body was never repositioned"), Ball->GetActorLocation().Equals(FVector(160, 0, 389), .1));
+	W->DestroyWorld(false); GEngine->DestroyWorldContext(W);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHALBallRelativeLifecycleTest,"HAL.FutureCreation.Ball.RelativeVisualLifecycleAndPhysicsIsolation",
 	EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
 bool FHALBallRelativeLifecycleTest::RunTest(const FString&)

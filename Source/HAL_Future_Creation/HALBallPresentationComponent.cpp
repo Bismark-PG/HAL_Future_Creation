@@ -322,6 +322,8 @@ void UHALBallPresentationComponent::UpdateClient(float DeltaTime)
 			BridgeCapturePosition(Previous, DisplayVelocity, bFromGrip, DeltaTime);
 		}
 		else { CaptureCorrectionRemaining = -1.f; }
+		// The confirmed turn may just have seeded the proxy, so record its post-seed pose.
+		HandoffStart = FTransform(Ball->GetActorQuat(), Ball->GetActorLocation());
 		ApplyDisplayPose();
 		return;
 	}
@@ -361,7 +363,11 @@ void UHALBallPresentationComponent::UpdateClient(float DeltaTime)
 	{
 		if (Mode == EHALBallVisualMode::Flight)
 		{
-			FlightOffset = DisplayPose.GetLocation() - PhysicsPose.GetLocation();
+			// Include the physics step on the first frame of the handoff. Using the current
+			// root for both ends would pin the mesh for one frame every time samples expire.
+			const FVector Travel = PhysicsPose.GetLocation() - HandoffStart.GetLocation();
+			const FVector Step = Travel.GetClampedToMaxSize(DisplayVelocity.Size() * DeltaTime);
+			FlightOffset = DisplayPose.GetLocation() + Step - PhysicsPose.GetLocation();
 			HandoffAge = 0.f;
 			SetMode(EHALBallVisualMode::FlightHandoff);
 		}

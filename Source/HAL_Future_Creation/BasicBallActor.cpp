@@ -124,12 +124,14 @@ float ABasicBallActor::GetNetPriority(const FVector& ViewPos, const FVector& Vie
 	AActor* ViewTarget, UActorChannel* InChannel, float Time, bool bLowBandwidth)
 {
 	const float BasePriority = Super::GetNetPriority(ViewPos, ViewDir, Viewer, ViewTarget, InChannel, Time, bLowBandwidth);
-	const bool bReleasePending = InChannel && LastControlEndNetSeconds >= 0.0
-		&& InChannel->LastUpdateTime <= LastControlEndNetSeconds;
-	if (RepState.State == EBasicBallState::Controlled || bReleasePending || (BallPresentation && BallPresentation->IsPublishingFastFlight()))
+	const bool bTransitionPending = InChannel && LastTransitionNetSeconds >= 0.0
+		&& InChannel->LastUpdateTime <= LastTransitionNetSeconds;
+	if (RepState.State == EBasicBallState::Controlled || bTransitionPending
+		|| (BallPresentation && BallPresentation->HasMotionPriority(GetWorld()->GetTimeSeconds())))
 	{
-		// Keep UE's per-connection time-since-last-update weighting, including for remote holders.
-		return FMath::Max(BasePriority, NetPriority * ActiveBallPriorityMultiplier * Time);
+		// The first update after a change outranks steady motion. Keep UE's per-connection ageing.
+		const float Weight = bTransitionPending ? 2.f * ActiveBallPriorityMultiplier : ActiveBallPriorityMultiplier;
+		return FMath::Max(BasePriority, NetPriority * Weight * Time);
 	}
 	return BasePriority;
 }
@@ -616,11 +618,12 @@ void ABasicBallActor::CommitRepState(const FBallRepState& NewState, const AActor
 	}
 	FBallRepState Committed = NewState;
 	if (Committed.State != EBasicBallState::Controlled) { Committed.CaptureStart = {}; }
-	if (PreviousState == EBasicBallState::Controlled && NewState.State != EBasicBallState::Controlled)
+	if (PreviousState != NewState.State || RepState.Holder != NewState.Holder)
 	{
 		if (const UNetDriver* Driver = GetNetDriver())
 		{
-			LastControlEndNetSeconds = Driver->GetElapsedTime();
+			LastTransitionNetSeconds = Driver->GetElapsedTime();
+			if (BallPresentation) { BallPresentation->PrioritizeTransition(GetWorld()->GetTimeSeconds()); }
 		}
 	}
 	if (NewState.State == EBasicBallState::Free && RepState.State != EBasicBallState::Free)

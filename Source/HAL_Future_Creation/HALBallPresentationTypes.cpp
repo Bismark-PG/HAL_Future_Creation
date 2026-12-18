@@ -30,7 +30,8 @@ bool FHALBallPresentationConfig::Validate(FString& Error) const
 	if (!In(SendRateHz,5,60) || !In(RelativeBlendSeconds,0,.25f) || !In(HandoffSeconds,.01f,.5f)
 		|| !In(CaptureCorrectionSpeed,500,20000) || !In(StaleSeconds,.1f,2) || !In(MaximumExtrapolationSeconds,0,.2f)
 		|| MaximumExtrapolationSeconds>StaleSeconds || !In(MaximumRelativeDistance,100,10000)
-		|| !In(FastFlightSpeed,100,5000) || !In(FlightSendRateHz,10,60) || !In(FlightExtrapolationSeconds,.05f,.35f))
+		|| !In(FastFlightSpeed,100,5000) || !In(FlightSendRateHz,10,60) || !In(FlightExtrapolationSeconds,.05f,.35f)
+		|| !In(RollingPrioritySpeed,5,500) || !In(PriorityTailSeconds,0,1.5f))
 	{ Error=TEXT("Ball Presentation requires finite bounded rates/times/distances and extrapolation <= stale timeout."); return false; }
 	return true;
 }

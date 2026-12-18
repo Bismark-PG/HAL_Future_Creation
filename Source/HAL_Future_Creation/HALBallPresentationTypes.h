@@ -44,6 +44,10 @@ struct HAL_FUTURE_CREATION_API FHALBallPresentationConfig
 	UPROPERTY(EditAnywhere, Category="Flight", meta=(ClampMin="10",ClampMax="60")) float FlightSendRateHz = 25.f;
 	/** Maximum time to project an unconfirmed trajectory ahead of its last known position. */
 	UPROPERTY(EditAnywhere, Category="Flight", meta=(ClampMin="0.05",ClampMax="0.35",Units="s")) float FlightExtrapolationSeconds = .20f;
+	/** Prioritize rolling physics above this speed without publishing extra flight samples. */
+	UPROPERTY(EditAnywhere, Category="Flight", meta=(ClampMin="5",ClampMax="500",Units="cm/s")) float RollingPrioritySpeed = 45.f;
+	/** Retain scheduling priority as a moving ball settles or becomes free after contact. */
+	UPROPERTY(EditAnywhere, Category="Flight", meta=(ClampMin="0",ClampMax="1.5",Units="s")) float PriorityTailSeconds = .55f;
 	bool Validate(FString& Error) const;
 };
 

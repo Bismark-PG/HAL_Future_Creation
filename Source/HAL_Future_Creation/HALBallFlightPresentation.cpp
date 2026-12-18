@@ -85,6 +85,14 @@ void UHALBallPresentationComponent::SampleAuthorityFlight()
 	// The explicit launch can run before Chaos has published this frame's velocities.
 	if (bObserveFastFlight && ReplicatedFlight.ServerSeconds == Now && ReplicatedFlight.StateSequence == Ball->GetBallStateSequence()) { return; }
 	const FVector Velocity = Ball->GetPhysicsRoot()->GetPhysicsLinearVelocity();
+	// Slow rolling uses the normal Chaos updates. Wake its replication on the first push and
+	// let the final correction compete for a slot even after the fast samples stop.
+	if (Velocity.SizeSquared() >= FMath::Square(Config.RollingPrioritySpeed))
+	{
+		if (!HasMotionPriority(Now) && PreviousFlightVelocity.SizeSquared() < FMath::Square(Config.RollingPrioritySpeed))
+		{ Ball->ForceNetUpdate(); }
+		PrioritizeTransition(Now);
+	}
 	const bool bFast = Velocity.SizeSquared() >= FMath::Square(Config.FastFlightSpeed);
 	const bool bTurn = (Velocity - PreviousFlightVelocity).SizeSquared() >= FMath::Square(Config.FastFlightSpeed);
 	const bool bNewSegment = bTurn || (bFast && !bObserveFastFlight)
@@ -165,20 +173,23 @@ void UHALBallPresentationComponent::ReceiveFlight(const FHALBallFlightSample& Sa
 		const double ClockTolerance = 1. / Config.FlightSendRateHz + FMath::Min(GetWorld()->GetDeltaSeconds(), 1.f / 30.f);
 		Age = FMath::Clamp(ServerNow - Sample.ServerSeconds, BaseAge, BaseAge + ClockTolerance);
 	}
-	ReceivedFlightAge = FMath::Clamp(float(Age), 0.f, Config.FlightExtrapolationSeconds);
+	ReceivedFlightAge = FMath::Max(0.f, float(Age));
 	const bool bWasPredicting = PendingShot && int32(Sample.StateSequence - PredictedFlight.StateSequence) > 0;
+	const bool bGuidanceStopped = Sample.IsGuided() && Sample.Velocity.IsZero();
+	const bool bExpired = !bGuidanceStopped && ReceivedFlightAge >= Config.FlightExtrapolationSeconds;
 	if (CVarBallFlightLog.GetValueOnGameThread() >= (Sample.Segment != AcceptedFlight.Segment ? 1 : 2))
 	{
 		UE_LOG(LogTemp,Log,TEXT("BallFlight receive %s segment=%u state=%u localState=%u server=%.3f clockAge=%.3f lead=%.3f predicted=%d"),
 			*Ball->GetName(),Sample.Segment,Sample.StateSequence,Ball->GetBallStateSequence(),Sample.ServerSeconds,ClockAge,ReceivedFlightAge,bWasPredicting);
 	}
-	const bool bGuidanceStopped = Sample.IsGuided() && Sample.Velocity.IsZero();
-	bReconcileFlight = !bGuidanceStopped && (bWasPredicting || (Mode == EHALBallVisualMode::Flight && Sample.Segment == AcceptedFlight.Segment));
 	if (bWasPredicting) { PendingShot = 0; }
+	// Retain ordering even for a late property, but never let it seed Chaos, resume a finished
+	// segment, or reset the visual offset while handing back to physics. A missile stop is final.
 	AcceptedFlight = Sample;
+	FlightReceiveTime = bExpired ? -1. : Receipt;
+	if (bExpired) { return; }
+	bReconcileFlight = !bGuidanceStopped && (bWasPredicting || Sample.Segment == DisplayedFlightSegment);
 	FlightOffset = FVector::ZeroVector;
-	// An old retained property may arrive when a client first becomes relevant to a stationary ball.
-	FlightReceiveTime = !bGuidanceStopped && ClockAge > FMath::Max(.5, 2. * Config.FlightExtrapolationSeconds + Transit) ? -1. : Receipt;
 }
 
 FVector UHALBallPresentationComponent::ProjectFlight(const FHALBallFlightSample& Sample, float Age, const AActor* Ignore, FVector& OutVelocity, bool& bClipped) const
@@ -226,7 +237,9 @@ FVector UHALBallPresentationComponent::ProjectFlight(const FHALBallFlightSample&
 			Query.AddIgnoredComponent(Hit.GetComponent());
 			continue;
 		}
-		bClipped = true;
+		// Horizontal deck contacts still allow tangential corrections. A wall, car or slope
+		// must cancel the offset so the displayed ball cannot follow the old path through it.
+		bClipped |= Normal.Z < .999;
 		Position = Hit.Location + Normal * (Hit.bStartPenetrating ? Hit.PenetrationDepth + .5 : .5);
 		if (Sample.IsGuided()) { break; } // Hold at the surface pending the authoritative impact cue.
 		Travel = FVector::VectorPlaneProject(Travel * (1.f - Hit.Time), Normal);
@@ -249,7 +262,7 @@ bool UHALBallPresentationComponent::UpdateFlight(float DeltaTime, const FTransfo
 			&& State == PredictedFlight.StateSequence;
 		const bool bReleased = View.State == EBasicBallState::Launched && State - PredictedFlight.StateSequence == 1;
 		const float Age = Now - PredictionStart;
-		if ((bSamePossession || bReleased) && Age <= 2.f * Config.FlightExtrapolationSeconds)
+		if ((bSamePossession || bReleased) && Age < Config.FlightExtrapolationSeconds)
 		{
 			DisplayPose = PhysicsPose;
 			DisplayPose.SetLocation(ProjectFlight(PredictedFlight, Age, PredictedHolder.Get(), DisplayVelocity, bClipped));
@@ -262,8 +275,9 @@ bool UHALBallPresentationComponent::UpdateFlight(float DeltaTime, const FTransfo
 		|| int32(AcceptedFlight.StateSequence - State) < 0 || (bHeld && State == AcceptedFlight.StateSequence)) { return false; }
 	const float Elapsed = (FPlatformTime::Seconds() - FlightReceiveTime) * GetWorld()->GetWorldSettings()->GetEffectiveTimeDilation();
 	const bool bGuidanceStopped = AcceptedFlight.IsGuided() && AcceptedFlight.Velocity.IsZero();
-	if (!bGuidanceStopped && Elapsed > Config.FlightExtrapolationSeconds) { return false; }
 	const float Age = ReceivedFlightAge + Elapsed;
+	// Projection and expiry must use the same origin, including time spent in transit.
+	if (!bGuidanceStopped && Age >= Config.FlightExtrapolationSeconds) { return false; }
 	const AActor* Ignore = bHeld ? View.Holder.Get() : (AcceptedFlight.IsGuided() ? View.LastLauncherPawn.Get() : nullptr);
 	const bool bEndExhaust = bGuidanceStopped && Mode == EHALBallVisualMode::Flight && !DisplayVelocity.IsZero();
 	const FVector Target = ProjectFlight(AcceptedFlight, Age, Ignore, DisplayVelocity, bClipped);
@@ -285,15 +299,19 @@ bool UHALBallPresentationComponent::UpdateFlight(float DeltaTime, const FTransfo
 		}
 	}
 	if (bClipped) { FlightOffset = FVector::ZeroVector; }
-	else if (bReconcileFlight && Mode == EHALBallVisualMode::Flight)
+	else if (bReconcileFlight)
 	{
-		const FVector Offset = DisplayPose.GetLocation() + DisplayVelocity * DeltaTime - Target;
+		// A new sample may recover the same flight during or just after handoff. Physics
+		// already includes this frame's motion when no visual override is active.
+		const FVector Offset = DisplayPose.GetLocation() + DisplayVelocity * (bVisualOverride ? DeltaTime : 0.f) - Target;
 		const FVector Direction = DisplayVelocity.GetSafeNormal();
-		const double Ahead = FMath::Max(0., Offset | Direction);
+		const double Along = Offset | Direction;
 		const double MaxLead = DisplayVelocity.Size() * Config.FlightExtrapolationSeconds;
-		FlightOffset = (Offset - Ahead * Direction).GetClampedToMaxSize(.5f * Body->GetScaledSphereRadius())
-			+ Direction * FMath::Min(Ahead, MaxLead);
+		FlightOffset = (Offset - Along * Direction).GetClampedToMaxSize(.5f * Body->GetScaledSphereRadius())
+			+ Direction * FMath::Clamp(Along, -MaxLead, MaxLead);
 	}
+	if (!AcceptedFlight.IsGuided() && FMath::IsNearlyZero(DisplayVelocity.Z)) { FlightOffset.Z = 0.; }
+	DisplayedFlightSegment = AcceptedFlight.Segment;
 	bReconcileFlight = false;
 	// Reconcile a small lead along an unchanged flight without reversing a still-forward ball.
 	const FVector Correction = FlightOffset * (1.f - FMath::Exp(-DeltaTime * Config.FlightSendRateHz));

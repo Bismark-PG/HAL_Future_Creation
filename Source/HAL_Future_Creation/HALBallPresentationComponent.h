@@ -34,7 +34,8 @@ public:
 	void PublishGuidance(const FHALBallFlightSample& Sample, bool bNewSegment);
 	void ReceiveFlight(const FHALBallFlightSample& Sample);
 	void ReceiveRelativePose(const FHALBallRelativePose& Sample);
-	bool IsPublishingFastFlight() const { return bObserveFastFlight; }
+	bool HasMotionPriority(double Now) const { return bObserveFastFlight || Now <= MotionPriorityUntil; }
+	void PrioritizeTransition(double Now) { MotionPriorityUntil = Now + Config.PriorityTailSeconds; }
 	bool HasFlightAfter(uint32 Sequence) const { return AcceptedFlight.Segment && int32(AcceptedFlight.StateSequence - Sequence) > 0; }
 	const FHALBallFlightSample& GetFlightSample() const { return ReplicatedFlight; }
 	FVector GetDisplayedVelocity() const;
@@ -92,8 +93,9 @@ private:
 	FVector PreviousFlightVelocity = FVector::ZeroVector;
 	bool bObserveFastFlight = false;
 	double FlightBurstEnd = -1.;
+	double MotionPriorityUntil = -1.;
 	FHALBallFlightSample AcceptedFlight, PredictedFlight;
-	uint32 PendingShot = 0, SeededSegment = 0, PortalBarrier = 0;
+	uint32 PendingShot = 0, SeededSegment = 0, DisplayedFlightSegment = 0, PortalBarrier = 0;
 	TWeakObjectPtr<const APawn> PredictedHolder;
 	double PredictionStart = -1., FlightReceiveTime = -1.;
 	float ReceivedFlightAge = 0.f;

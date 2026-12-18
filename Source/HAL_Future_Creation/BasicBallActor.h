@@ -286,8 +286,8 @@ private:
 	bool bResolvingDamageHit = false;
 	uint32 LastResolvedHitEventSequence = 0;
 	uint64 LastBecameFreeGameFrame = MAX_uint64;
-	// Net driver clock, shared with UActorChannel::LastUpdateTime. Each observer gets its own release update.
-	double LastControlEndNetSeconds = -1.0;
+	// Net driver clock, shared with UActorChannel::LastUpdateTime. Track unsent transitions per observer.
+	double LastTransitionNetSeconds = -1.0;
 	UFUNCTION() void OnRep_ElectricCharge();
 	void ConsumeElectricCharge();
 	void ProbeElectricWalls(const FVector& End);
